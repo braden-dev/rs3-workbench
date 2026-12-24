@@ -1,0 +1,70 @@
+# Settings come from the shell or a .env file beside this one.
+#
+#   mkdir -p data && docker compose up -d --build
+#
+# As it stands, only this machine can reach the app, and whoever uses this machine is its
+# administrator. To share it, say who may use it first: see "Who can reach it" in README.md.
+services:
+  workbench:
+    build: .
+    image: rs3-workbench
+    restart: unless-stopped
+    init: true
+    # Must own ./data on the host. Run `id` to check yours.
+    user: "${PUID:-1000}:${PGID:-1000}"
+    ports:
+      # Loopback by default. A reverse proxy or Tailscale Serve on this machine needs no more.
+      # To listen on a LAN or tailnet address, set RS3WB_BIND to that address (or 0.0.0.0 for
+      # all of them) in .env. The app then refuses to start until RS3WB_PRINCIPALS_FILE says
+      # who may use it, because everyone who can reach the port would otherwise be in charge.
+      - "${RS3WB_BIND:-127.0.0.1}:${RS3WB_PORT:-8000}:8000"
+    volumes:
+      # :Z lets the container in on SELinux hosts (Fedora, RHEL); elsewhere it does nothing.
+      - ./data:/data:Z
+    environment:
+      # Tells the app which address it is published on, which it can't see for itself. Keep it
+      # the same as the one under `ports`.
+      RS3WB_PUBLISHED_HOST: ${RS3WB_BIND:-127.0.0.1}
+      # Where connections from this machine come from, as the container sees them: the gateway
+      # set under `networks` below. Without a sign-in, only these are let in.
+      RS3WB_HOST_GATEWAY: ${RS3WB_HOST_GATEWAY:-10.213.83.1}
+      # Who may use it, once others can reach it. A path inside the container: a file you put
+      # in ./data is /data/principals.json.
+      RS3WB_PRINCIPALS_FILE: ${RS3WB_PRINCIPALS_FILE:-}
+      # Only behind a proxy that signs people in: the header it names them in, and the
+      # address it connects from.
+      RS3WB_IDENTITY_HEADER: ${RS3WB_IDENTITY_HEADER:-}
+      RS3WB_TRUSTED_PROXIES: ${RS3WB_TRUSTED_PROXIES:-}
+      # Where the model server is, as seen from inside the container. 127.0.0.1 would be the
+      # container itself, so use one of:
+      #   http://192.168.1.50:8888/v1            a GPU box on the LAN or tailnet
+      #   http://host.docker.internal:8888/v1    this same machine
+      # The model server has to listen on more than its own loopback address. Leave both
+      # empty to run with AI off; everything except written answers still works.
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      # Other model servers that may be added in the app, comma-separated. LLM_BASE_URL and
+      # the official Anthropic, OpenAI and OpenRouter addresses always may.
+      RS3WB_LLM_ALLOWED_URLS: ${RS3WB_LLM_ALLOWED_URLS:-}
+      # Keys are read from the environment only. They are never stored or shown.
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      # Comma-separated names this server answers to, e.g. rs3.example.ts.net,192.168.1.20
+      RS3WB_ALLOWED_HOSTS: ${RS3WB_ALLOWED_HOSTS:-}
+      # Only for a web client served from a different origin.
+      RS3WB_CORS_ORIGINS: ${RS3WB_CORS_ORIGINS:-}
+      # Sent to the wiki and Jagex in the User-Agent, so they can reach you. Optional.
+      RS3WB_UPSTREAM_CONTACT: ${RS3WB_UPSTREAM_CONTACT:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+networks:
+  default:
+    ipam:
+      config:
+        # Fixed, so that the app can tell this machine from another container. If the range is
+        # taken on your network, set both in .env; the gateway must lie inside the subnet.
+        - subnet: ${RS3WB_SUBNET:-10.213.83.0/24}
+          gateway: ${RS3WB_HOST_GATEWAY:-10.213.83.1}

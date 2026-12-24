@@ -1,0 +1,122 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, data } from "../../api/client";
+import { useSession } from "../../state/session";
+import { useNotify } from "../../state/toasts";
+import { Pending, StatusChip } from "../../ui/bits";
+import { formatAgo, formatNumber, useNow } from "../../ui/format";
+
+const BUCKET_LABELS: Record<string, string> = {
+  infobox_item: "Items",
+  recipe: "Recipes",
+  storeline: "Shops",
+  disassembly: "Disassembly",
+  dropsline: "Drops",
+  infobox_monster: "Monsters",
+  infobox_quest: "Quests",
+  infobox_artefact: "Artefacts",
+};
+const COVERAGE = {
+  full: { status: "met", label: "Complete" },
+  partial: { status: "unknown", label: "Partial" },
+  missing: { status: "unmet", label: "None" },
+} as const;
+
+export function WikiSettings() {
+  const client = useQueryClient();
+  const notify = useNotify();
+  const { is_admin } = useSession();
+  const now = useNow(60_000);
+  const status = useQuery({
+    queryKey: ["sync-status"],
+    queryFn: () => data(api.GET("/api/sync/status")),
+    refetchInterval: (query) => (query.state.data?.running ? 3000 : false),
+  });
+  // Nearly everything on screen comes from this data, so all of it is refetched.
+  const options = {
+    onError: (error: Error) => notify(error),
+    onSettled: () => client.invalidateQueries(),
+  };
+  const seed = useMutation({
+    mutationFn: () => data(api.POST("/api/sync/seed-fixtures")),
+    onSuccess: () => notify("Sample data loaded"),
+    ...options,
+  });
+  const refresh = useMutation({
+    mutationFn: () => data(api.POST("/api/sync/incremental")),
+    onSuccess: (report) =>
+      notify(
+        report.status === "failed"
+          ? new Error(`${report.error}. Your saved data is unchanged.`)
+          : `Checked ${formatNumber(report.changes_seen)} wiki changes; ` +
+              `${report.guides_refreshed.length + report.pages_refreshed.length} saved pages updated`,
+      ),
+    ...options,
+  });
+  const download = useMutation({
+    mutationFn: () => data(api.POST("/api/sync/buckets", { body: { buckets: [] } })),
+    onSuccess: () => notify("Downloading in the background. You can keep using the workbench."),
+    ...options,
+  });
+
+  if (!status.data) return <Pending error={status.error} onRetry={() => void status.refetch()} />;
+  const { buckets, last_sync, running, guides, teleports } = status.data;
+  const isBusy = running || seed.isPending || refresh.isPending || download.isPending;
+  return (
+    <section className="panel">
+      <header className="panel-head">
+        <h2>Wiki data</h2>
+        <small>
+          {running
+            ? "Syncing…"
+            : last_sync
+              ? `Last sync ${formatAgo(last_sync.finished_at, now)}`
+              : "Never synced"}
+        </small>
+      </header>
+      {last_sync?.status === "failed" && (
+        <p className="notice notice-error">The last sync failed: {last_sync.error}</p>
+      )}
+      <ul className="buckets">
+        {Object.entries(buckets).map(([name, bucket]) => (
+          <li key={name}>
+            <span>{BUCKET_LABELS[name] ?? name}</span>
+            <small>{formatNumber(bucket.rows)}</small>
+            <StatusChip
+              {...(bucket.is_stale
+                ? { status: "unknown", label: "Out of date" }
+                : COVERAGE[bucket.coverage])}
+            />
+          </li>
+        ))}
+      </ul>
+      <p className="muted">
+        {formatNumber(guides)} quest guides and {formatNumber(teleports)} teleports saved.
+      </p>
+      {is_admin && (
+        <div className="actions">
+          <button type="button" disabled={isBusy} onClick={() => refresh.mutate()}>
+            {refresh.isPending ? "Checking…" : "Check for changes"}
+          </button>
+          <button
+            type="button"
+            disabled={isBusy}
+            title="Thousands of records, fetched slowly so as not to burden the wiki"
+            onClick={() => download.mutate()}
+          >
+            Download everything
+          </button>
+          <button type="button" className="quiet" disabled={isBusy} onClick={() => seed.mutate()}>
+            Load sample data
+          </button>
+        </div>
+      )}
+      <p className="muted">
+        Game data from the{" "}
+        <a href="https://runescape.wiki" target="_blank" rel="noreferrer">
+          RuneScape Wiki
+        </a>
+        , CC BY-NC-SA 3.0. Not affiliated with Jagex.
+      </p>
+    </section>
+  );
+}

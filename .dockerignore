@@ -1,0 +1,12 @@
+# Only what the image is built from is sent to the builder.
+*
+!apps/api/pyproject.toml
+!apps/api/uv.lock
+!apps/api/.python-version
+!apps/api/rs3_workbench
+!apps/web
+!docs/*.yaml
+apps/web/node_modules
+apps/web/dist
+**/__pycache__
+**/.env*

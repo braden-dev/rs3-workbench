@@ -1,0 +1,249 @@
+"""What the model may look at, and what it may suggest.
+
+Read-only *tools* gather evidence. *Proposals* describe a change the player can apply with one
+click. Neither can write anything while the model is running.
+"""
+
+import asyncio
+import json
+import logging
+import sqlite3
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any, Literal, Protocol
+from uuid import uuid4
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from rs3_workbench.core.accounts import AccountContext
+from rs3_workbench.errors import WorkbenchError
+from rs3_workbench.llm.schemas import ActionProposal, ProposalType, ToolCall, ToolResult, ToolSpec
+
+log = logging.getLogger(__name__)
+
+EvidenceKind = Literal["item", "travel", "quest", "run", "routine", "page", "search"]
+PROPOSE_TOOL = "propose_action"
+MAX_PROPOSALS = 4
+
+
+class ToolArgs(BaseModel):
+    """Base for tool arguments. Unknown fields are errors, so the model can't, say, pass an
+    ``account_id``: whose data is read is decided by the request alone."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class EvidenceCard(BaseModel):
+    """Facts from the database. The model and the player are shown the same ones."""
+
+    id: str = ""
+    kind: EvidenceKind
+    title: str
+    facts: list[str]
+    # Item, quest or place name, for opening the matching inspector.
+    subject: str | None = None
+    url: str | None = None
+
+
+@dataclass
+class ToolContext:
+    """One question from one account, and everything gathered while answering it."""
+
+    account: AccountContext
+    now: datetime
+    run_id: str | None = None
+    evidence: list[EvidenceCard] = field(default_factory=list)
+    proposals: list[ActionProposal] = field(default_factory=list)
+
+    def cite(self, card: EvidenceCard) -> EvidenceCard:
+        """Number a card for citation, reusing the number if it was already shown."""
+        for existing in self.evidence:
+            if existing.model_copy(update={"id": ""}) == card:
+                return existing
+        cited = card.model_copy(update={"id": f"E{len(self.evidence) + 1}"})
+        self.evidence.append(cited)
+        return cited
+
+
+ToolHandler = Callable[[ToolContext, Any], list[EvidenceCard]]
+
+
+@dataclass(frozen=True)
+class Tool:
+    name: str
+    description: str
+    args: type[ToolArgs]
+    handler: ToolHandler
+
+
+class AppliedAction(BaseModel):
+    """What applying a proposal did, and what it takes to undo it."""
+
+    message: str
+    run_id: str | None = None
+    wishlist_item_id: str | None = None
+    # Both None when the change cannot be undone. ``undo`` is private to the handler: the state
+    # that was replaced. The version is the changed record's, right after the change.
+    undo: dict[str, Any] | None = None
+    post_apply_version: int | None = None
+
+
+class ProposalHandler(Protocol):
+    """One kind of change. ``apply`` and ``undo`` run inside the executor's transaction."""
+
+    proposal_type: ProposalType
+    description: str
+    payload: type[ToolArgs]
+
+    def prepare(self, ctx: ToolContext, payload: Any) -> tuple[str, int | None]:
+        """Check it makes sense now; return a summary and the run version it relies on."""
+        ...
+
+    def apply(
+        self,
+        conn: sqlite3.Connection,
+        account: AccountContext,
+        payload: Any,
+        expected_version: int | None,
+        now: str,
+    ) -> AppliedAction: ...
+
+    def undo(
+        self,
+        conn: sqlite3.Connection,
+        account: AccountContext,
+        undo: dict[str, Any],
+        post_apply_version: int,
+        now: str,
+    ) -> AppliedAction:
+        """Restore ``undo``, or raise ``StaleVersionError`` if the version has moved on."""
+        ...
+
+
+class _ProposeArgs(ToolArgs):
+    proposal_type: str
+    payload: dict[str, Any] = Field(default_factory=dict)
+
+
+class ToolRegistry:
+    def __init__(self) -> None:
+        self._tools: dict[str, Tool] = {}
+        self._proposals: dict[str, ProposalHandler] = {}
+
+    def add_tool(self, tool: Tool) -> None:
+        if tool.name in self._tools or tool.name == PROPOSE_TOOL:
+            raise ValueError(f"Tool '{tool.name}' is already registered")
+        self._tools[tool.name] = tool
+
+    def add_proposal(self, handler: ProposalHandler) -> None:
+        if handler.proposal_type in self._proposals:
+            raise ValueError(f"Proposal '{handler.proposal_type}' is already registered")
+        self._proposals[handler.proposal_type] = handler
+
+    def proposal_handler(self, proposal_type: str) -> ProposalHandler:
+        return self._proposals[proposal_type]
+
+    def specs(self) -> list[ToolSpec]:
+        specs = [
+            ToolSpec(
+                name=tool.name,
+                description=tool.description,
+                parameters=tool.args.model_json_schema(),
+            )
+            for tool in self._tools.values()
+        ]
+        if self._proposals:
+            specs.append(self._propose_spec())
+        return specs
+
+    async def execute(self, ctx: ToolContext, call: ToolCall) -> ToolResult:
+        """Run one call. Every failure becomes an error result the model can react to."""
+        try:
+            if call.parse_error:
+                raise _BadCallError(call.parse_error)
+            if call.name == PROPOSE_TOOL:
+                content = await asyncio.to_thread(self._propose, ctx, call.arguments)
+            else:
+                content = await asyncio.to_thread(self._look_up, ctx, call)
+            return ToolResult(call_id=call.id, name=call.name, content=content)
+        except (_BadCallError, WorkbenchError) as exc:
+            message = str(exc)
+        except ValidationError as exc:
+            message = "Invalid arguments: " + "; ".join(
+                f"{'.'.join(map(str, error['loc'])) or 'arguments'}: {error['msg']}"
+                for error in exc.errors()
+            )
+        except Exception:
+            log.exception("Tool %s failed", call.name)
+            message = "The tool failed unexpectedly"
+        return ToolResult(call_id=call.id, name=call.name, content=message, is_error=True)
+
+    def _look_up(self, ctx: ToolContext, call: ToolCall) -> str:
+        tool = self._tools.get(call.name)
+        if tool is None:
+            raise _BadCallError(f"There is no tool called '{call.name}'")
+        cards = tool.handler(ctx, tool.args.model_validate(call.arguments))
+        return render_cards([ctx.cite(card) for card in cards])
+
+    def _propose(self, ctx: ToolContext, arguments: dict[str, Any]) -> str:
+        args = _ProposeArgs.model_validate(arguments)
+        handler = self._proposals.get(args.proposal_type)
+        if handler is None:
+            raise _BadCallError(f"proposal_type must be one of: {', '.join(self._proposals)}")
+        if len(ctx.proposals) >= MAX_PROPOSALS:
+            raise _BadCallError("That is enough suggestions for one answer")
+        payload = handler.payload.model_validate(args.payload)
+        summary, version = handler.prepare(ctx, payload)
+        ctx.proposals.append(
+            ActionProposal(
+                id=str(uuid4()),
+                proposal_type=handler.proposal_type,
+                payload=payload.model_dump(mode="json"),
+                summary=summary,
+                account_id=ctx.account.account.id,
+                expected_version=version,
+            )
+        )
+        return f"Shown to the player as a button: {summary}. It is not applied unless they click."
+
+    def _propose_spec(self) -> ToolSpec:
+        kinds = "\n".join(
+            f"- {handler.proposal_type}: {handler.description} "
+            f"payload schema: {json.dumps(_compact_schema(handler.payload))}"
+            for handler in self._proposals.values()
+        )
+        return ToolSpec(
+            name=PROPOSE_TOOL,
+            description=(
+                "Offer the player a one-click change to their workspace. Use it only when they "
+                f"ask for something to be added, tracked or ticked off. Kinds:\n{kinds}"
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "proposal_type": {"type": "string", "enum": list(self._proposals)},
+                    "payload": {"type": "object"},
+                },
+                "required": ["proposal_type", "payload"],
+                "additionalProperties": False,
+            },
+        )
+
+
+class _BadCallError(Exception):
+    pass
+
+
+def render_cards(cards: list[EvidenceCard]) -> str:
+    if not cards:
+        return "Nothing found."
+    return "\n\n".join(
+        "\n".join([f"[{card.id}] {card.title}", *(f"- {fact}" for fact in card.facts)])
+        for card in cards
+    )
+
+
+def _compact_schema(model: type[BaseModel]) -> dict[str, Any]:
+    schema = model.model_json_schema()
+    return {"properties": schema["properties"], "required": schema.get("required", [])}

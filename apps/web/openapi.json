@@ -1,0 +1,6710 @@
+{
+  "components": {
+    "schemas": {
+      "Account": {
+        "properties": {
+          "account_mode": {
+            "$ref": "#/components/schemas/AccountMode"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "group_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Id"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "is_members": {
+            "title": "Is Members",
+            "type": "boolean"
+          },
+          "preferences": {
+            "additionalProperties": true,
+            "title": "Preferences",
+            "type": "object"
+          },
+          "qp": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Qp"
+          },
+          "qp_max": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Qp Max"
+          },
+          "quests": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/QuestProgress"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quests"
+          },
+          "rsn": {
+            "title": "Rsn",
+            "type": "string"
+          },
+          "skills": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/SkillLevel"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skills"
+          },
+          "synced_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Synced At"
+          },
+          "unlocks": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "title": "Unlocks",
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "rsn",
+          "account_mode",
+          "is_members",
+          "created_at"
+        ],
+        "title": "Account",
+        "type": "object"
+      },
+      "AccountChanges": {
+        "description": "Only the fields that are present change; ``group_id: null`` leaves the group.",
+        "properties": {
+          "account_mode": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AccountMode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "group_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Id"
+          },
+          "is_members": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Members"
+          },
+          "preferences": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preferences"
+          }
+        },
+        "title": "AccountChanges",
+        "type": "object"
+      },
+      "AccountDraft": {
+        "properties": {
+          "account_mode": {
+            "$ref": "#/components/schemas/AccountMode"
+          },
+          "group_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Id"
+          },
+          "is_members": {
+            "title": "Is Members",
+            "type": "boolean"
+          },
+          "rsn": {
+            "title": "Rsn",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rsn",
+          "account_mode",
+          "is_members"
+        ],
+        "title": "AccountDraft",
+        "type": "object"
+      },
+      "AccountMode": {
+        "enum": [
+          "main",
+          "ironman",
+          "hardcore_ironman",
+          "group_ironman",
+          "competitive_gim"
+        ],
+        "title": "AccountMode",
+        "type": "string"
+      },
+      "AcquisitionResult": {
+        "properties": {
+          "coverage": {
+            "$ref": "#/components/schemas/Coverage"
+          },
+          "craft_vs_buy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CraftVsBuy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "nodes_used": {
+            "title": "Nodes Used",
+            "type": "integer"
+          },
+          "root": {
+            "$ref": "#/components/schemas/ItemNode"
+          },
+          "suppressed": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Suppressed",
+            "type": "array"
+          },
+          "teammate_can_craft": {
+            "title": "Teammate Can Craft",
+            "type": "boolean"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "root",
+          "suppressed",
+          "craft_vs_buy",
+          "teammate_can_craft",
+          "nodes_used",
+          "truncated",
+          "coverage"
+        ],
+        "title": "AcquisitionResult",
+        "type": "object"
+      },
+      "ActionProposal": {
+        "description": "A change the model suggests. Nothing happens until the player applies it.",
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          },
+          "expected_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Version"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "title": "Payload",
+            "type": "object"
+          },
+          "proposal_type": {
+            "enum": [
+              "add_wishlist_item",
+              "push_detour",
+              "add_pin",
+              "set_step_checked"
+            ],
+            "title": "Proposal Type",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "proposal_type",
+          "payload",
+          "summary",
+          "account_id"
+        ],
+        "title": "ActionProposal",
+        "type": "object"
+      },
+      "ActivateStep": {
+        "properties": {
+          "expected_version": {
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "step_id": {
+            "title": "Step Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_version",
+          "step_id"
+        ],
+        "title": "ActivateStep",
+        "type": "object"
+      },
+      "AskRequest": {
+        "properties": {
+          "profile_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Id"
+          },
+          "question": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Question",
+            "type": "string"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          }
+        },
+        "required": [
+          "question"
+        ],
+        "title": "AskRequest",
+        "type": "object"
+      },
+      "AskResult": {
+        "properties": {
+          "cited": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Cited",
+            "type": "array"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceCard"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "mode": {
+            "enum": [
+              "ai",
+              "deterministic"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "proposals": {
+            "items": {
+              "$ref": "#/components/schemas/ActionProposal"
+            },
+            "title": "Proposals",
+            "type": "array"
+          },
+          "text": {
+            "default": "",
+            "title": "Text",
+            "type": "string"
+          },
+          "tool_rounds": {
+            "default": 0,
+            "title": "Tool Rounds",
+            "type": "integer"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/Usage"
+          }
+        },
+        "required": [
+          "mode",
+          "text",
+          "evidence",
+          "cited",
+          "proposals",
+          "error",
+          "tool_rounds",
+          "usage"
+        ],
+        "title": "AskResult",
+        "type": "object"
+      },
+      "Breadcrumb": {
+        "properties": {
+          "active_step_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Step Title"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "active_step_title"
+        ],
+        "title": "Breadcrumb",
+        "type": "object"
+      },
+      "BucketRequest": {
+        "properties": {
+          "buckets": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Buckets",
+            "type": "array"
+          }
+        },
+        "title": "BucketRequest",
+        "type": "object"
+      },
+      "BucketStatus": {
+        "properties": {
+          "coverage": {
+            "default": "missing",
+            "enum": [
+              "missing",
+              "partial",
+              "full"
+            ],
+            "title": "Coverage",
+            "type": "string"
+          },
+          "is_stale": {
+            "default": false,
+            "title": "Is Stale",
+            "type": "boolean"
+          },
+          "origin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Origin"
+          },
+          "rows": {
+            "title": "Rows",
+            "type": "integer"
+          },
+          "synced_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Synced At"
+          }
+        },
+        "required": [
+          "coverage",
+          "origin",
+          "synced_at",
+          "is_stale",
+          "rows"
+        ],
+        "title": "BucketStatus",
+        "type": "object"
+      },
+      "CheckStep": {
+        "properties": {
+          "checked": {
+            "title": "Checked",
+            "type": "boolean"
+          },
+          "expected_version": {
+            "title": "Expected Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expected_version",
+          "checked"
+        ],
+        "title": "CheckStep",
+        "type": "object"
+      },
+      "Coverage": {
+        "description": "Which wiki sources back this answer, so gaps read as gaps and not as \"impossible\".",
+        "properties": {
+          "complete": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Complete",
+            "type": "array"
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "partial": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Partial",
+            "type": "array"
+          }
+        },
+        "required": [
+          "complete",
+          "partial",
+          "missing"
+        ],
+        "title": "Coverage",
+        "type": "object"
+      },
+      "CraftVsBuy": {
+        "properties": {
+          "buy_gp": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Buy Gp"
+          },
+          "cheaper": {
+            "anyOf": [
+              {
+                "enum": [
+                  "buy",
+                  "craft",
+                  "equal"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cheaper"
+          },
+          "craft_gp": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Craft Gp"
+          },
+          "missing_prices": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Prices",
+            "type": "array"
+          }
+        },
+        "required": [
+          "buy_gp",
+          "craft_gp",
+          "cheaper",
+          "missing_prices"
+        ],
+        "title": "CraftVsBuy",
+        "type": "object"
+      },
+      "DeploymentMode": {
+        "enum": [
+          "local",
+          "server"
+        ],
+        "title": "DeploymentMode",
+        "type": "string"
+      },
+      "DoseConversion": {
+        "description": "Decanting: the same number of doses, in flasks of another size.",
+        "properties": {
+          "from_doses": {
+            "title": "From Doses",
+            "type": "integer"
+          },
+          "from_item": {
+            "title": "From Item",
+            "type": "string"
+          },
+          "from_quantity": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Quantity"
+          },
+          "to_doses": {
+            "title": "To Doses",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "from_item",
+          "from_doses",
+          "to_doses",
+          "from_quantity"
+        ],
+        "title": "DoseConversion",
+        "type": "object"
+      },
+      "DropChance": {
+        "description": "Per-kill odds as the wiki states them. Deliberately not turned into a kill count.",
+        "properties": {
+          "from_rare_drop_table": {
+            "default": false,
+            "title": "From Rare Drop Table",
+            "type": "boolean"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "string"
+          },
+          "rarity": {
+            "title": "Rarity",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rarity",
+          "quantity"
+        ],
+        "title": "DropChance",
+        "type": "object"
+      },
+      "EntityMatch": {
+        "properties": {
+          "match": {
+            "enum": [
+              "exact",
+              "alias",
+              "search"
+            ],
+            "title": "Match",
+            "type": "string"
+          },
+          "ref": {
+            "$ref": "#/components/schemas/EntityRef"
+          },
+          "score": {
+            "default": 0.0,
+            "title": "Score",
+            "type": "number"
+          }
+        },
+        "required": [
+          "ref",
+          "match"
+        ],
+        "title": "EntityMatch",
+        "type": "object"
+      },
+      "EntityRef": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "item",
+              "material",
+              "monster",
+              "quest",
+              "guide",
+              "shop",
+              "artefact",
+              "teleport",
+              "page"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "page_name": {
+            "title": "Page Name",
+            "type": "string"
+          },
+          "variant": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Variant"
+          }
+        },
+        "required": [
+          "kind",
+          "page_name",
+          "name"
+        ],
+        "title": "EntityRef",
+        "type": "object"
+      },
+      "Evidence": {
+        "properties": {
+          "page": {
+            "title": "Page",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "page",
+          "url"
+        ],
+        "title": "Evidence",
+        "type": "object"
+      },
+      "EvidenceCard": {
+        "description": "Facts from the database. The model and the player are shown the same ones.",
+        "properties": {
+          "facts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Facts",
+            "type": "array"
+          },
+          "id": {
+            "default": "",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "item",
+              "travel",
+              "quest",
+              "run",
+              "routine",
+              "page",
+              "search"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "subject": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subject"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "required": [
+          "kind",
+          "title",
+          "facts"
+        ],
+        "title": "EvidenceCard",
+        "type": "object"
+      },
+      "ExecutionResult": {
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "operation": {
+            "enum": [
+              "apply",
+              "undo"
+            ],
+            "title": "Operation",
+            "type": "string"
+          },
+          "post_apply_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Post Apply Version"
+          },
+          "proposal_id": {
+            "title": "Proposal Id",
+            "type": "string"
+          },
+          "replayed": {
+            "default": false,
+            "title": "Replayed",
+            "type": "boolean"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "wishlist_item_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wishlist Item Id"
+          }
+        },
+        "required": [
+          "proposal_id",
+          "operation",
+          "message"
+        ],
+        "title": "ExecutionResult",
+        "type": "object"
+      },
+      "FinishRun": {
+        "properties": {
+          "expected_version": {
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "outcome": {
+            "default": "completed",
+            "enum": [
+              "completed",
+              "archived"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_version"
+        ],
+        "title": "FinishRun",
+        "type": "object"
+      },
+      "Group": {
+        "properties": {
+          "allows_item_transfer": {
+            "title": "Allows Item Transfer",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/GroupMode"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "mode",
+          "allows_item_transfer"
+        ],
+        "title": "Group",
+        "type": "object"
+      },
+      "GroupDraft": {
+        "properties": {
+          "mode": {
+            "$ref": "#/components/schemas/GroupMode"
+          },
+          "name": {
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "mode"
+        ],
+        "title": "GroupDraft",
+        "type": "object"
+      },
+      "GroupMode": {
+        "enum": [
+          "group_ironman",
+          "competitive_gim",
+          "clan_party"
+        ],
+        "title": "GroupMode",
+        "type": "string"
+      },
+      "GuideSection": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ItemNeed"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "recommended": {
+            "items": {
+              "$ref": "#/components/schemas/ItemNeed"
+            },
+            "title": "Recommended",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "GuideSection",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "Health": {
+        "properties": {
+          "has_knowledge": {
+            "title": "Has Knowledge",
+            "type": "boolean"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/DeploymentMode"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "version",
+          "mode",
+          "has_knowledge"
+        ],
+        "title": "Health",
+        "type": "object"
+      },
+      "ItemNeed": {
+        "properties": {
+          "is_entity": {
+            "default": true,
+            "title": "Is Entity",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "quantity": {
+            "default": 1,
+            "title": "Quantity",
+            "type": "integer"
+          },
+          "related": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Related",
+            "type": "array"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "text"
+        ],
+        "title": "ItemNeed",
+        "type": "object"
+      },
+      "ItemNode": {
+        "properties": {
+          "best_cost_gp": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Best Cost Gp"
+          },
+          "blocked_routes": {
+            "items": {
+              "$ref": "#/components/schemas/Route"
+            },
+            "title": "Blocked Routes",
+            "type": "array"
+          },
+          "hidden_routes": {
+            "default": 0,
+            "title": "Hidden Routes",
+            "type": "integer"
+          },
+          "item": {
+            "title": "Item",
+            "type": "string"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity"
+          },
+          "routes": {
+            "items": {
+              "$ref": "#/components/schemas/Route"
+            },
+            "title": "Routes",
+            "type": "array"
+          },
+          "state": {
+            "enum": [
+              "resolved",
+              "no_known_source",
+              "cycle",
+              "budget_exhausted"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/Status"
+          },
+          "tradeable": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tradeable"
+          }
+        },
+        "required": [
+          "item",
+          "page",
+          "quantity",
+          "state",
+          "status",
+          "tradeable",
+          "routes",
+          "blocked_routes",
+          "hidden_routes",
+          "best_cost_gp"
+        ],
+        "title": "ItemNode",
+        "type": "object"
+      },
+      "ItemPrice": {
+        "description": "What an instant buy costs and an instant sale returns, with each trade's own time.",
+        "properties": {
+          "instant_buy": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instant Buy"
+          },
+          "instant_buy_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instant Buy At"
+          },
+          "instant_sell": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instant Sell"
+          },
+          "instant_sell_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instant Sell At"
+          },
+          "is_stale": {
+            "title": "Is Stale",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "instant_buy",
+          "instant_buy_at",
+          "instant_sell",
+          "instant_sell_at",
+          "is_stale"
+        ],
+        "title": "ItemPrice",
+        "type": "object"
+      },
+      "LaunchRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Version"
+          },
+          "parent_run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Run Id"
+          },
+          "quest": {
+            "maxLength": 150,
+            "minLength": 1,
+            "title": "Quest",
+            "type": "string"
+          }
+        },
+        "required": [
+          "quest"
+        ],
+        "title": "LaunchRequest",
+        "type": "object"
+      },
+      "LlmProfile": {
+        "properties": {
+          "adapter_type": {
+            "enum": [
+              "openai_compat",
+              "anthropic",
+              "cli_subscription",
+              "null"
+            ],
+            "title": "Adapter Type",
+            "type": "string"
+          },
+          "base_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Url"
+          },
+          "enable_thinking": {
+            "default": false,
+            "title": "Enable Thinking",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "is_builtin": {
+            "default": false,
+            "title": "Is Builtin",
+            "type": "boolean"
+          },
+          "is_default": {
+            "default": false,
+            "title": "Is Default",
+            "type": "boolean"
+          },
+          "model": {
+            "default": "",
+            "title": "Model",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "options": {
+            "$ref": "#/components/schemas/ProfileOptions"
+          }
+        },
+        "required": [
+          "name",
+          "adapter_type",
+          "id"
+        ],
+        "title": "LlmProfile",
+        "type": "object"
+      },
+      "ModelInfo": {
+        "properties": {
+          "display_name": {
+            "default": "",
+            "title": "Display Name",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "ModelInfo",
+        "type": "object"
+      },
+      "ModuleInfo": {
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "module_id": {
+            "title": "Module Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "module_id",
+          "display_name",
+          "description"
+        ],
+        "title": "ModuleInfo",
+        "type": "object"
+      },
+      "PinDraft": {
+        "properties": {
+          "expected_version": {
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "text": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          },
+          "trigger_step_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trigger Step Id"
+          }
+        },
+        "required": [
+          "expected_version",
+          "text"
+        ],
+        "title": "PinDraft",
+        "type": "object"
+      },
+      "PinState": {
+        "properties": {
+          "expected_version": {
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "resolved": {
+            "title": "Resolved",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "expected_version",
+          "resolved"
+        ],
+        "title": "PinState",
+        "type": "object"
+      },
+      "PrepReport": {
+        "properties": {
+          "difficulty": {
+            "title": "Difficulty",
+            "type": "string"
+          },
+          "guide_title": {
+            "title": "Guide Title",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ItemNeed"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "kills": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Kills",
+            "type": "array"
+          },
+          "length": {
+            "title": "Length",
+            "type": "string"
+          },
+          "quest_page": {
+            "title": "Quest Page",
+            "type": "string"
+          },
+          "recommended": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Recommended",
+            "type": "array"
+          },
+          "requirements": {
+            "items": {
+              "$ref": "#/components/schemas/Requirement"
+            },
+            "title": "Requirements",
+            "type": "array"
+          },
+          "sections": {
+            "items": {
+              "$ref": "#/components/schemas/PrepSection"
+            },
+            "title": "Sections",
+            "type": "array"
+          },
+          "source_revid": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Revid"
+          },
+          "start": {
+            "title": "Start",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/Status"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          },
+          "warn_combat": {
+            "default": false,
+            "title": "Warn Combat",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "quest_page",
+          "url",
+          "guide_title",
+          "start",
+          "difficulty",
+          "length",
+          "status",
+          "requirements",
+          "items",
+          "sections",
+          "recommended",
+          "kills"
+        ],
+        "title": "PrepReport",
+        "type": "object"
+      },
+      "PrepSection": {
+        "properties": {
+          "is_done": {
+            "default": false,
+            "title": "Is Done",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ItemNeed"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "recommended": {
+            "items": {
+              "$ref": "#/components/schemas/ItemNeed"
+            },
+            "title": "Recommended",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "items",
+          "recommended"
+        ],
+        "title": "PrepSection",
+        "type": "object"
+      },
+      "PreviewApproval": {
+        "description": "Consent to exactly one previewed result. The hash covers the run, its version, the\nguide's contents and what would be kept and lost; if any differ, it doesn't match.",
+        "properties": {
+          "parser_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parser Version"
+          },
+          "preview_hash": {
+            "title": "Preview Hash",
+            "type": "string"
+          }
+        },
+        "required": [
+          "parser_version",
+          "preview_hash"
+        ],
+        "title": "PreviewApproval",
+        "type": "object"
+      },
+      "ProfileDraft": {
+        "properties": {
+          "adapter_type": {
+            "enum": [
+              "openai_compat",
+              "anthropic",
+              "cli_subscription",
+              "null"
+            ],
+            "title": "Adapter Type",
+            "type": "string"
+          },
+          "base_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Url"
+          },
+          "enable_thinking": {
+            "default": false,
+            "title": "Enable Thinking",
+            "type": "boolean"
+          },
+          "model": {
+            "default": "",
+            "title": "Model",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "options": {
+            "$ref": "#/components/schemas/ProfileOptions"
+          }
+        },
+        "required": [
+          "name",
+          "adapter_type"
+        ],
+        "title": "ProfileDraft",
+        "type": "object"
+      },
+      "ProfileOptions": {
+        "additionalProperties": false,
+        "description": "Adapter-specific extras (``extra_config_json``).",
+        "properties": {
+          "cli": {
+            "default": "claude",
+            "enum": [
+              "claude",
+              "codex"
+            ],
+            "title": "Cli",
+            "type": "string"
+          },
+          "send_thinking_flag": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Send Thinking Flag"
+          }
+        },
+        "title": "ProfileOptions",
+        "type": "object"
+      },
+      "ProgressRequest": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "reset_key": {
+            "title": "Reset Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "count",
+          "reset_key"
+        ],
+        "title": "ProgressRequest",
+        "type": "object"
+      },
+      "ProviderHealth": {
+        "properties": {
+          "detail": {
+            "default": "",
+            "title": "Detail",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "title": "ProviderHealth",
+        "type": "object"
+      },
+      "ProviderStatus": {
+        "properties": {
+          "health": {
+            "$ref": "#/components/schemas/ProviderHealth"
+          },
+          "is_offline": {
+            "title": "Is Offline",
+            "type": "boolean"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/LlmProfile"
+          }
+        },
+        "required": [
+          "profile",
+          "is_offline",
+          "health"
+        ],
+        "title": "ProviderStatus",
+        "type": "object"
+      },
+      "PulseCard": {
+        "properties": {
+          "changes_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Changes At"
+          },
+          "detail": {
+            "default": "",
+            "title": "Detail",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "live",
+              "countdown",
+              "on_demand",
+              "retired",
+              "unavailable"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "value": {
+            "default": "",
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "state"
+        ],
+        "title": "PulseCard",
+        "type": "object"
+      },
+      "PushDetour": {
+        "properties": {
+          "expected_version": {
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "steps": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "Steps",
+            "type": "array"
+          },
+          "target_entity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Entity"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_version",
+          "title"
+        ],
+        "title": "PushDetour",
+        "type": "object"
+      },
+      "QuestProgress": {
+        "properties": {
+          "eligible": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eligible"
+          },
+          "qp": {
+            "default": 0,
+            "title": "Qp",
+            "type": "integer"
+          },
+          "quest_id": {
+            "title": "Quest Id",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "COMPLETED",
+              "STARTED",
+              "NOT_STARTED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "quest_id",
+          "title",
+          "status"
+        ],
+        "title": "QuestProgress",
+        "type": "object"
+      },
+      "QuestRequirements": {
+        "properties": {
+          "difficulty": {
+            "default": "",
+            "title": "Difficulty",
+            "type": "string"
+          },
+          "is_members": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Members"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ItemNeed"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "kills": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Kills",
+            "type": "array"
+          },
+          "length": {
+            "default": "",
+            "title": "Length",
+            "type": "string"
+          },
+          "other": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Other",
+            "type": "array"
+          },
+          "recommended": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Recommended",
+            "type": "array"
+          },
+          "skills": {
+            "items": {
+              "$ref": "#/components/schemas/SkillNeed"
+            },
+            "title": "Skills",
+            "type": "array"
+          },
+          "start": {
+            "default": "",
+            "title": "Start",
+            "type": "string"
+          }
+        },
+        "title": "QuestRequirements",
+        "type": "object"
+      },
+      "QuestSummary": {
+        "properties": {
+          "difficulty": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Difficulty"
+          },
+          "eligible": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eligible"
+          },
+          "has_guide": {
+            "default": false,
+            "title": "Has Guide",
+            "type": "boolean"
+          },
+          "is_members": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Members"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "page": {
+            "title": "Page",
+            "type": "string"
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "enum": [
+                  "COMPLETED",
+                  "STARTED",
+                  "NOT_STARTED"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Progress"
+          }
+        },
+        "required": [
+          "name",
+          "page"
+        ],
+        "title": "QuestSummary",
+        "type": "object"
+      },
+      "QuickGuide": {
+        "properties": {
+          "content_hash": {
+            "title": "Content Hash",
+            "type": "string"
+          },
+          "guide_title": {
+            "title": "Guide Title",
+            "type": "string"
+          },
+          "parser_version": {
+            "default": 1,
+            "title": "Parser Version",
+            "type": "integer"
+          },
+          "quest_page": {
+            "title": "Quest Page",
+            "type": "string"
+          },
+          "quest_revid": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quest Revid"
+          },
+          "requirements": {
+            "$ref": "#/components/schemas/QuestRequirements"
+          },
+          "sections": {
+            "items": {
+              "$ref": "#/components/schemas/GuideSection"
+            },
+            "title": "Sections",
+            "type": "array"
+          },
+          "source_page_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Page Id"
+          },
+          "source_revid": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Revid"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/StepDraft"
+            },
+            "title": "Steps",
+            "type": "array"
+          }
+        },
+        "required": [
+          "quest_page",
+          "guide_title",
+          "content_hash",
+          "requirements",
+          "sections",
+          "steps"
+        ],
+        "title": "QuickGuide",
+        "type": "object"
+      },
+      "ReconcileReport": {
+        "description": "How a refreshed guide lines up with a run in progress.",
+        "properties": {
+          "added": {
+            "items": {
+              "$ref": "#/components/schemas/StepChange"
+            },
+            "title": "Added",
+            "type": "array"
+          },
+          "ambiguous": {
+            "items": {
+              "$ref": "#/components/schemas/StepChange"
+            },
+            "title": "Ambiguous",
+            "type": "array"
+          },
+          "applied": {
+            "title": "Applied",
+            "type": "boolean"
+          },
+          "approval": {
+            "$ref": "#/components/schemas/PreviewApproval"
+          },
+          "matched": {
+            "title": "Matched",
+            "type": "integer"
+          },
+          "needs_confirmation": {
+            "title": "Needs Confirmation",
+            "type": "boolean"
+          },
+          "removed": {
+            "items": {
+              "$ref": "#/components/schemas/StepChange"
+            },
+            "title": "Removed",
+            "type": "array"
+          },
+          "run": {
+            "$ref": "#/components/schemas/Run"
+          }
+        },
+        "required": [
+          "applied",
+          "needs_confirmation",
+          "matched",
+          "added",
+          "removed",
+          "ambiguous",
+          "approval",
+          "run"
+        ],
+        "title": "ReconcileReport",
+        "type": "object"
+      },
+      "RefreshRequest": {
+        "properties": {
+          "approval": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PreviewApproval"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expected_version": {
+            "title": "Expected Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expected_version"
+        ],
+        "title": "RefreshRequest",
+        "type": "object"
+      },
+      "Requirement": {
+        "properties": {
+          "boostable": {
+            "default": false,
+            "title": "Boostable",
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "membership",
+              "skill",
+              "quest",
+              "quest_started",
+              "manual",
+              "other"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "level": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level"
+          },
+          "skill": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skill"
+          },
+          "status": {
+            "$ref": "#/components/schemas/Status"
+          },
+          "unlock_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unlock Key"
+          }
+        },
+        "required": [
+          "kind",
+          "label",
+          "status"
+        ],
+        "title": "Requirement",
+        "type": "object"
+      },
+      "Risk": {
+        "properties": {
+          "level": {
+            "enum": [
+              "none_known",
+              "elevated",
+              "unknown",
+              "dangerous"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "warn": {
+            "default": false,
+            "title": "Warn",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "level",
+          "reasons",
+          "warn"
+        ],
+        "title": "Risk",
+        "type": "object"
+      },
+      "Route": {
+        "properties": {
+          "batch_yield": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batch Yield"
+          },
+          "batches": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batches"
+          },
+          "blocked_by": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Blocked By",
+            "type": "array"
+          },
+          "chance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DropChance"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "conversion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DoseConversion"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "evidence": {
+            "$ref": "#/components/schemas/Evidence"
+          },
+          "facility": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Facility"
+          },
+          "inputs": {
+            "items": {
+              "$ref": "#/components/schemas/ItemNode"
+            },
+            "title": "Inputs",
+            "type": "array"
+          },
+          "is_probabilistic": {
+            "default": false,
+            "title": "Is Probabilistic",
+            "type": "boolean"
+          },
+          "method": {
+            "enum": [
+              "ge",
+              "shop",
+              "craft",
+              "gather",
+              "disassembly",
+              "drop"
+            ],
+            "title": "Method",
+            "type": "string"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "output_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Name"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ItemPrice"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "price_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Text"
+          },
+          "requirements": {
+            "items": {
+              "$ref": "#/components/schemas/Requirement"
+            },
+            "title": "Requirements",
+            "type": "array"
+          },
+          "risk": {
+            "$ref": "#/components/schemas/Risk"
+          },
+          "status": {
+            "$ref": "#/components/schemas/Status"
+          },
+          "teammates": {
+            "items": {
+              "$ref": "#/components/schemas/TeammateCapability"
+            },
+            "title": "Teammates",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "tools": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tools",
+            "type": "array"
+          },
+          "total_cost_gp": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Cost Gp"
+          },
+          "unit_cost": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Cost"
+          }
+        },
+        "required": [
+          "method",
+          "title",
+          "status",
+          "requirements",
+          "blocked_by",
+          "inputs",
+          "tools",
+          "facility",
+          "output_name",
+          "conversion",
+          "batch_yield",
+          "batches",
+          "is_probabilistic",
+          "chance",
+          "price",
+          "unit_cost",
+          "price_text",
+          "total_cost_gp",
+          "risk",
+          "teammates",
+          "notes",
+          "evidence"
+        ],
+        "title": "Route",
+        "type": "object"
+      },
+      "Routine": {
+        "properties": {
+          "cadence": {
+            "enum": [
+              "daily",
+              "weekly"
+            ],
+            "title": "Cadence",
+            "type": "string"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "is_custom": {
+            "title": "Is Custom",
+            "type": "boolean"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "requirement": {
+            "title": "Requirement",
+            "type": "string"
+          },
+          "target_count": {
+            "title": "Target Count",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "cadence",
+          "target_count",
+          "count",
+          "is_custom",
+          "requirement",
+          "note"
+        ],
+        "title": "Routine",
+        "type": "object"
+      },
+      "RoutineBoard": {
+        "properties": {
+          "cadence": {
+            "enum": [
+              "daily",
+              "weekly"
+            ],
+            "title": "Cadence",
+            "type": "string"
+          },
+          "reset_key": {
+            "title": "Reset Key",
+            "type": "string"
+          },
+          "resets_at": {
+            "title": "Resets At",
+            "type": "string"
+          },
+          "routines": {
+            "items": {
+              "$ref": "#/components/schemas/Routine"
+            },
+            "title": "Routines",
+            "type": "array"
+          }
+        },
+        "required": [
+          "cadence",
+          "reset_key",
+          "resets_at",
+          "routines"
+        ],
+        "title": "RoutineBoard",
+        "type": "object"
+      },
+      "RoutineDraft": {
+        "properties": {
+          "cadence": {
+            "enum": [
+              "daily",
+              "weekly"
+            ],
+            "title": "Cadence",
+            "type": "string"
+          },
+          "note": {
+            "default": "",
+            "maxLength": 300,
+            "title": "Note",
+            "type": "string"
+          },
+          "target_count": {
+            "default": 1,
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Target Count",
+            "type": "integer"
+          },
+          "title": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "cadence"
+        ],
+        "title": "RoutineDraft",
+        "type": "object"
+      },
+      "Run": {
+        "properties": {
+          "active_step_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Step Id"
+          },
+          "breadcrumbs": {
+            "items": {
+              "$ref": "#/components/schemas/Breadcrumb"
+            },
+            "title": "Breadcrumbs",
+            "type": "array"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by_account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By Account Id"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "module_id": {
+            "title": "Module Id",
+            "type": "string"
+          },
+          "module_state_version": {
+            "title": "Module State Version",
+            "type": "integer"
+          },
+          "open_detour_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Open Detour Id"
+          },
+          "parent_run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Run Id"
+          },
+          "parser_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parser Version"
+          },
+          "pins": {
+            "items": {
+              "$ref": "#/components/schemas/RunPin"
+            },
+            "title": "Pins",
+            "type": "array"
+          },
+          "source_page_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Page Id"
+          },
+          "source_revid": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Revid"
+          },
+          "state": {
+            "additionalProperties": true,
+            "title": "State",
+            "type": "object"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "paused",
+              "completed",
+              "archived"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/RunStep"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "steps_checked": {
+            "title": "Steps Checked",
+            "type": "integer"
+          },
+          "steps_total": {
+            "title": "Steps Total",
+            "type": "integer"
+          },
+          "target_entity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Entity"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "module_id",
+          "title",
+          "target_entity",
+          "parent_run_id",
+          "open_detour_id",
+          "status",
+          "version",
+          "steps_total",
+          "steps_checked",
+          "created_at",
+          "updated_at",
+          "created_by_account_id",
+          "module_state_version",
+          "source_page_id",
+          "source_revid",
+          "parser_version",
+          "active_step_id",
+          "state",
+          "steps",
+          "pins",
+          "breadcrumbs"
+        ],
+        "title": "Run",
+        "type": "object"
+      },
+      "RunPin": {
+        "properties": {
+          "due": {
+            "default": false,
+            "title": "Due",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "resolved": {
+            "title": "Resolved",
+            "type": "boolean"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "trigger_step_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trigger Step Id"
+          }
+        },
+        "required": [
+          "id",
+          "trigger_step_id",
+          "text",
+          "resolved"
+        ],
+        "title": "RunPin",
+        "type": "object"
+      },
+      "RunStep": {
+        "properties": {
+          "checked": {
+            "title": "Checked",
+            "type": "boolean"
+          },
+          "checked_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked At"
+          },
+          "detail": {
+            "additionalProperties": true,
+            "title": "Detail",
+            "type": "object"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "section": {
+            "title": "Section",
+            "type": "string"
+          },
+          "step_fingerprint": {
+            "title": "Step Fingerprint",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "step_fingerprint",
+          "section",
+          "title",
+          "detail",
+          "checked",
+          "checked_at"
+        ],
+        "title": "RunStep",
+        "type": "object"
+      },
+      "RunSummary": {
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "module_id": {
+            "title": "Module Id",
+            "type": "string"
+          },
+          "open_detour_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Open Detour Id"
+          },
+          "parent_run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Run Id"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "paused",
+              "completed",
+              "archived"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "steps_checked": {
+            "title": "Steps Checked",
+            "type": "integer"
+          },
+          "steps_total": {
+            "title": "Steps Total",
+            "type": "integer"
+          },
+          "target_entity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Entity"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "module_id",
+          "title",
+          "target_entity",
+          "parent_run_id",
+          "open_detour_id",
+          "status",
+          "version",
+          "steps_total",
+          "steps_checked",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "RunSummary",
+        "type": "object"
+      },
+      "Session": {
+        "properties": {
+          "is_admin": {
+            "title": "Is Admin",
+            "type": "boolean"
+          },
+          "principal_id": {
+            "title": "Principal Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "principal_id",
+          "is_admin"
+        ],
+        "title": "Session",
+        "type": "object"
+      },
+      "SkillLevel": {
+        "properties": {
+          "level": {
+            "title": "Level",
+            "type": "integer"
+          },
+          "xp": {
+            "title": "Xp",
+            "type": "number"
+          }
+        },
+        "required": [
+          "level",
+          "xp"
+        ],
+        "title": "SkillLevel",
+        "type": "object"
+      },
+      "SkillNeed": {
+        "properties": {
+          "ironman_only": {
+            "default": false,
+            "title": "Ironman Only",
+            "type": "boolean"
+          },
+          "level": {
+            "title": "Level",
+            "type": "integer"
+          },
+          "skill": {
+            "title": "Skill",
+            "type": "string"
+          }
+        },
+        "required": [
+          "skill",
+          "level"
+        ],
+        "title": "SkillNeed",
+        "type": "object"
+      },
+      "StartRun": {
+        "additionalProperties": false,
+        "properties": {
+          "steps": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "Steps",
+            "type": "array"
+          },
+          "target_entity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Entity"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "StartRun",
+        "type": "object"
+      },
+      "Status": {
+        "enum": [
+          "met",
+          "unknown",
+          "unmet"
+        ],
+        "title": "Status",
+        "type": "string"
+      },
+      "StepChange": {
+        "properties": {
+          "section": {
+            "title": "Section",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "was_checked": {
+            "default": false,
+            "title": "Was Checked",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "title",
+          "section"
+        ],
+        "title": "StepChange",
+        "type": "object"
+      },
+      "StepDraft": {
+        "properties": {
+          "detail": {
+            "additionalProperties": true,
+            "title": "Detail",
+            "type": "object"
+          },
+          "section": {
+            "default": "",
+            "title": "Section",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "StepDraft",
+        "type": "object"
+      },
+      "SyncReport": {
+        "properties": {
+          "bucket_rows": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Bucket Rows",
+            "type": "object"
+          },
+          "changes_seen": {
+            "default": 0,
+            "title": "Changes Seen",
+            "type": "integer"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "finished_at": {
+            "default": "",
+            "title": "Finished At",
+            "type": "string"
+          },
+          "guides_refreshed": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Guides Refreshed",
+            "type": "array"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "initialised",
+                  "incremental",
+                  "full_verification"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mode"
+          },
+          "needs_full_bucket_sync": {
+            "default": false,
+            "title": "Needs Full Bucket Sync",
+            "type": "boolean"
+          },
+          "pages_refreshed": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Pages Refreshed",
+            "type": "array"
+          },
+          "removed": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Removed",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "status",
+          "mode",
+          "changes_seen",
+          "guides_refreshed",
+          "pages_refreshed",
+          "bucket_rows",
+          "removed",
+          "needs_full_bucket_sync",
+          "warnings",
+          "error",
+          "finished_at"
+        ],
+        "title": "SyncReport",
+        "type": "object"
+      },
+      "SyncStatus": {
+        "properties": {
+          "buckets": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/BucketStatus"
+            },
+            "title": "Buckets",
+            "type": "object"
+          },
+          "guides": {
+            "title": "Guides",
+            "type": "integer"
+          },
+          "last_sync": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SyncReport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pages": {
+            "title": "Pages",
+            "type": "integer"
+          },
+          "running": {
+            "title": "Running",
+            "type": "boolean"
+          },
+          "teleports": {
+            "title": "Teleports",
+            "type": "integer"
+          },
+          "watermark": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Watermark"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "running",
+          "watermark",
+          "last_sync",
+          "buckets",
+          "guides",
+          "pages",
+          "teleports"
+        ],
+        "title": "SyncStatus",
+        "type": "object"
+      },
+      "TeammateCapability": {
+        "description": "A group member who could do this. Says nothing about whether they will.",
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          },
+          "rsn": {
+            "title": "Rsn",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/Status"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "account_id",
+          "rsn",
+          "status",
+          "summary"
+        ],
+        "title": "TeammateCapability",
+        "type": "object"
+      },
+      "TravelOption": {
+        "properties": {
+          "areas": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Areas",
+            "type": "array"
+          },
+          "availability": {
+            "enum": [
+              "available",
+              "unknown",
+              "locked"
+            ],
+            "title": "Availability",
+            "type": "string"
+          },
+          "destination": {
+            "title": "Destination",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "matched_on": {
+            "title": "Matched On",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "notes": {
+            "title": "Notes",
+            "type": "string"
+          },
+          "requirements": {
+            "items": {
+              "$ref": "#/components/schemas/Requirement"
+            },
+            "title": "Requirements",
+            "type": "array"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "destination",
+          "areas",
+          "tags",
+          "notes",
+          "url",
+          "availability",
+          "requirements",
+          "matched_on"
+        ],
+        "title": "TravelOption",
+        "type": "object"
+      },
+      "UndoRequest": {
+        "properties": {
+          "post_apply_version": {
+            "title": "Post Apply Version",
+            "type": "integer"
+          },
+          "proposal_id": {
+            "title": "Proposal Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "proposal_id",
+          "post_apply_version"
+        ],
+        "title": "UndoRequest",
+        "type": "object"
+      },
+      "Usage": {
+        "properties": {
+          "input_tokens": {
+            "default": 0,
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "output_tokens": {
+            "default": 0,
+            "title": "Output Tokens",
+            "type": "integer"
+          }
+        },
+        "title": "Usage",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      },
+      "Versioned": {
+        "properties": {
+          "expected_version": {
+            "title": "Expected Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expected_version"
+        ],
+        "title": "Versioned",
+        "type": "object"
+      },
+      "Watermark": {
+        "properties": {
+          "last_rc_id": {
+            "default": 0,
+            "title": "Last Rc Id",
+            "type": "integer"
+          },
+          "last_rc_timestamp": {
+            "title": "Last Rc Timestamp",
+            "type": "string"
+          }
+        },
+        "required": [
+          "last_rc_timestamp"
+        ],
+        "title": "Watermark",
+        "type": "object"
+      },
+      "WishlistChanges": {
+        "properties": {
+          "completed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "maximum": 1000000000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity"
+          }
+        },
+        "title": "WishlistChanges",
+        "type": "object"
+      },
+      "WishlistDraft": {
+        "properties": {
+          "group_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Id"
+          },
+          "item_name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Item Name",
+            "type": "string"
+          },
+          "note": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Note",
+            "type": "string"
+          },
+          "owner_type": {
+            "default": "account",
+            "enum": [
+              "account",
+              "group"
+            ],
+            "title": "Owner Type",
+            "type": "string"
+          },
+          "quantity": {
+            "default": 1,
+            "maximum": 1000000000.0,
+            "minimum": 1.0,
+            "title": "Quantity",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "item_name"
+        ],
+        "title": "WishlistDraft",
+        "type": "object"
+      },
+      "WishlistItem": {
+        "properties": {
+          "claimed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Claimed At"
+          },
+          "claimed_by_account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Claimed By Account Id"
+          },
+          "claimed_by_rsn": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Claimed By Rsn"
+          },
+          "completed": {
+            "title": "Completed",
+            "type": "boolean"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by_account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By Account Id"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "item_name": {
+            "title": "Item Name",
+            "type": "string"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "owner_id": {
+            "title": "Owner Id",
+            "type": "string"
+          },
+          "owner_type": {
+            "enum": [
+              "account",
+              "group"
+            ],
+            "title": "Owner Type",
+            "type": "string"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "integer"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "owner_type",
+          "owner_id",
+          "created_by_account_id",
+          "item_name",
+          "quantity",
+          "note",
+          "claimed_by_account_id",
+          "claimed_by_rsn",
+          "claimed_at",
+          "completed",
+          "version",
+          "created_at"
+        ],
+        "title": "WishlistItem",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "RS3 Workbench",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/accounts": {
+      "get": {
+        "operationId": "list_accounts_api_accounts_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Account"
+                  },
+                  "title": "Response List Accounts Api Accounts Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Accounts",
+        "tags": [
+          "accounts"
+        ]
+      },
+      "post": {
+        "operationId": "create_account_api_accounts_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Account"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Account",
+        "tags": [
+          "accounts"
+        ]
+      }
+    },
+    "/api/accounts/{account_id}": {
+      "delete": {
+        "operationId": "delete_account_api_accounts__account_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Account",
+        "tags": [
+          "accounts"
+        ]
+      },
+      "patch": {
+        "operationId": "update_account_api_accounts__account_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountChanges"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Account"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Account",
+        "tags": [
+          "accounts"
+        ]
+      }
+    },
+    "/api/accounts/{account_id}/sync": {
+      "post": {
+        "description": "Read skills and quests from Jagex. On failure the previous sync is kept.",
+        "operationId": "sync_account_api_accounts__account_id__sync_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Account"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sync Account",
+        "tags": [
+          "accounts"
+        ]
+      }
+    },
+    "/api/accounts/{account_id}/unlocks": {
+      "put": {
+        "description": "Record manual unlocks; ``null`` puts one back to \"unknown\".",
+        "operationId": "set_unlocks_api_accounts__account_id__unlocks_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "title": "Unlocks",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Account"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Unlocks",
+        "tags": [
+          "accounts"
+        ]
+      }
+    },
+    "/api/ask": {
+      "post": {
+        "operationId": "ask_api_ask_post",
+        "parameters": [
+          {
+            "description": "The character this client is showing",
+            "in": "query",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "description": "The character this client is showing",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AskRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AskResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ask",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/groups": {
+      "get": {
+        "operationId": "list_groups_api_groups_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Group"
+                  },
+                  "title": "Response List Groups Api Groups Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Groups",
+        "tags": [
+          "accounts"
+        ]
+      },
+      "post": {
+        "operationId": "create_group_api_groups_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Group"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Group",
+        "tags": [
+          "accounts"
+        ]
+      }
+    },
+    "/api/health": {
+      "get": {
+        "operationId": "health_api_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Health",
+        "tags": [
+          "world"
+        ]
+      }
+    },
+    "/api/items/acquisition": {
+      "get": {
+        "operationId": "acquisition_api_items_acquisition_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "item",
+            "required": true,
+            "schema": {
+              "maxLength": 120,
+              "minLength": 1,
+              "title": "Item",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "quantity",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 1000000000,
+              "minimum": 1,
+              "title": "Quantity",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ancestors",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 50,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ancestors"
+            }
+          },
+          {
+            "description": "The character this client is showing",
+            "in": "query",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "description": "The character this client is showing",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcquisitionResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Acquisition",
+        "tags": [
+          "items"
+        ]
+      }
+    },
+    "/api/items/fetch": {
+      "post": {
+        "description": "Pull one item's data from the wiki, for catalogues that aren't fully synced.",
+        "operationId": "fetch_from_wiki_api_items_fetch_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "item",
+            "required": true,
+            "schema": {
+              "maxLength": 120,
+              "minLength": 1,
+              "title": "Item",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "integer"
+                  },
+                  "title": "Response Fetch From Wiki Api Items Fetch Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Fetch From Wiki",
+        "tags": [
+          "items"
+        ]
+      }
+    },
+    "/api/items/search": {
+      "get": {
+        "operationId": "search_api_items_search_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "title": "Q",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/EntityMatch"
+                  },
+                  "title": "Response Search Api Items Search Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Search",
+        "tags": [
+          "items"
+        ]
+      }
+    },
+    "/api/llm/destinations": {
+      "get": {
+        "description": "The model servers that profiles may use. Set through the environment.",
+        "operationId": "list_destinations_api_llm_destinations_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Response List Destinations Api Llm Destinations Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Destinations",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/llm/models": {
+      "post": {
+        "description": "Ask a provider for its models, before the profile is saved.",
+        "operationId": "discover_models_api_llm_models_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ModelInfo"
+                  },
+                  "title": "Response Discover Models Api Llm Models Post",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Discover Models",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/llm/profiles": {
+      "get": {
+        "operationId": "list_profiles_api_llm_profiles_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LlmProfile"
+                  },
+                  "title": "Response List Profiles Api Llm Profiles Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Profiles",
+        "tags": [
+          "ai"
+        ]
+      },
+      "post": {
+        "operationId": "create_profile_api_llm_profiles_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LlmProfile"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Profile",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/llm/profiles/{profile_id}": {
+      "delete": {
+        "operationId": "delete_profile_api_llm_profiles__profile_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "profile_id",
+            "required": true,
+            "schema": {
+              "title": "Profile Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Profile",
+        "tags": [
+          "ai"
+        ]
+      },
+      "put": {
+        "operationId": "update_profile_api_llm_profiles__profile_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "profile_id",
+            "required": true,
+            "schema": {
+              "title": "Profile Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LlmProfile"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Profile",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/llm/profiles/{profile_id}/default": {
+      "post": {
+        "operationId": "make_default_api_llm_profiles__profile_id__default_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "profile_id",
+            "required": true,
+            "schema": {
+              "title": "Profile Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LlmProfile"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Make Default",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/llm/status": {
+      "get": {
+        "description": "The default provider and whether it answers right now.",
+        "operationId": "status_api_llm_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Status",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/modules": {
+      "get": {
+        "operationId": "modules_api_modules_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ModuleInfo"
+                  },
+                  "title": "Response Modules Api Modules Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Modules",
+        "tags": [
+          "world"
+        ]
+      }
+    },
+    "/api/proposals/apply": {
+      "post": {
+        "description": "Apply once; repeating the same proposal returns the first result.",
+        "operationId": "apply_proposal_api_proposals_apply_post",
+        "parameters": [
+          {
+            "description": "The character this client is showing",
+            "in": "query",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "description": "The character this client is showing",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActionProposal"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExecutionResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Apply Proposal",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/proposals/undo": {
+      "post": {
+        "operationId": "undo_proposal_api_proposals_undo_post",
+        "parameters": [
+          {
+            "description": "The character this client is showing",
+            "in": "query",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "description": "The character this client is showing",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UndoRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExecutionResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Undo Proposal",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/pulse": {
+      "get": {
+        "operationId": "pulse_api_pulse_get",
+        "parameters": [
+          {
+            "description": "The character this client is showing",
+            "in": "query",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "description": "The character this client is showing",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PulseCard"
+                  },
+                  "title": "Response Pulse Api Pulse Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Pulse",
+        "tags": [
+          "world"
+        ]
+      }
+    },
+    "/api/quests": {
+      "get": {
+        "operationId": "search_api_quests_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 100,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The character this client is showing",
+            "in": "query",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "description": "The character this client is showing",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/QuestSummary"
+                  },
+                  "title": "Response Search Api Quests Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Search",
+        "tags": [
+          "quests"
+        ]
+      }
+    },
+    "/api/quests/guide": {
+      "get": {
+        "operationId": "guide_api_quests_guide_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "quest",
+            "required": true,
+            "schema": {
+              "maxLength": 150,
+              "minLength": 1,
+              "title": "Quest",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuickGuide"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Guide",
+        "tags": [
+          "quests"
+        ]
+      }
+    },
+    "/api/quests/launch": {
+      "post": {
+        "operationId": "launch_api_quests_launch_post",
+        "parameters": [
+          {
+            "description": "The character this client is showing",
+            "in": "query",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "description": "The character this client is showing",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LaunchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Run"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Launch",
+        "tags": [
+          "quests"
+        ]
+      }
+    },
+    "/api/quests/prep": {
+      "get": {
+        "operationId": "prep_api_quests_prep_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "quest",
+            "required": true,
+            "schema": {
+              "maxLength": 150,
+              "minLength": 1,
+              "title": "Quest",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The character this client is showing",
+            "in": "query",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "description": "The character this client is showing",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrepReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Prep",
+        "tags": [
+          "quests"
+        ]
+      }
+    },
+    "/api/quests/runs/{run_id}/prep": {
+      "get": {
+        "operationId": "prep_for_run_api_quests_runs__run_id__prep_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The character this client is showing",
+            "in": "query",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "description": "The character this client is showing",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrepReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Prep For Run",
+        "tags": [
+          "quests"
+        ]
+      }
+    },
+    "/api/quests/runs/{run_id}/refresh-guide": {
+      "post": {
+        "operationId": "refresh_guide_api_quests_runs__run_id__refresh_guide_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The character this client is showing",
+            "in": "query",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "description": "The character this client is showing",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefreshRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReconcileReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Refresh Guide",
+        "tags": [
+          "quests"
+        ]
+      }
+    },
+    "/api/routines": {
+      "get": {
+        "operationId": "boards_api_routines_get",
+        "parameters": [
+          {
+            "description": "The character this client is showing",
+            "in": "query",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "description": "The character this client is showing",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RoutineBoard"
+                  },
+                  "title": "Response Boards Api Routines Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Boards",
+        "tags": [
+          "routines"
+        ]
+      },
+      "post": {
+        "operationId": "add_custom_api_routines_post",
+        "parameters": [
+          {
+            "description": "The character this client is showing",
+            "in": "query",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "description": "The character this client is showing",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoutineDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Routine"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Custom",
+        "tags": [
+          "routines"
+        ]
+      }
+    },
+    "/api/routines/{routine_id}": {
+      "delete": {
+        "operationId": "delete_custom_api_routines__routine_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "routine_id",
+            "required": true,
+            "schema": {
+              "title": "Routine Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The character this client is showing",
+            "in": "query",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "description": "The character this client is showing",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Custom",
+        "tags": [
+          "routines"
+        ]
+      }
+    },
+    "/api/routines/{routine_id}/progress": {
+      "put": {
+        "operationId": "set_progress_api_routines__routine_id__progress_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "routine_id",
+            "required": true,
+            "schema": {
+              "title": "Routine Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The character this client is showing",
+            "in": "query",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "description": "The character this client is showing",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProgressRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Routine"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Progress",
+        "tags": [
+          "routines"
+        ]
+      }
+    },
+    "/api/runs": {
+      "get": {
+        "operationId": "list_runs_api_runs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "include_closed",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Closed",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The character this client is showing",
+            "in": "query",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "description": "The character this client is showing",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RunSummary"
+                  },
+                  "title": "Response List Runs Api Runs Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Runs",
+        "tags": [
+          "runs"
+        ]
+      },
+      "post": {
+        "operationId": "start_run_api_runs_post",
+        "parameters": [
+          {
+            "description": "The character this client is showing",
+            "in": "query",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "description": "The character this client is showing",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartRun"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Run"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Run",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/runs/{run_id}": {
+      "get": {
+        "operationId": "get_run_api_runs__run_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The character this client is showing",
+            "in": "query",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "description": "The character this client is showing",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Run"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Run",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/runs/{run_id}/active-step": {
+      "put": {
+        "operationId": "set_active_step_api_runs__run_id__active_step_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The character this client is showing",
+            "in": "query",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "description": "The character this client is showing",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActivateStep"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Run"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Active Step",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/runs/{run_id}/detours": {
+      "post": {
+        "operationId": "push_detour_api_runs__run_id__detours_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The character this client is showing",
+            "in": "query",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "description": "The character this client is showing",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PushDetour"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Run"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Push Detour",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/runs/{run_id}/finish": {
+      "post": {
+        "description": "Close a run. For a detour this pops back, and the parent is returned.",
+        "operationId": "finish_run_api_runs__run_id__finish_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The character this client is showing",
+            "in": "query",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "description": "The character this client is showing",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FinishRun"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Run"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Finish Run",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/runs/{run_id}/pause": {
+      "post": {
+        "operationId": "pause_run_api_runs__run_id__pause_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The character this client is showing",
+            "in": "query",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "description": "The character this client is showing",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Versioned"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Run"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Pause Run",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/runs/{run_id}/pins": {
+      "post": {
+        "operationId": "add_pin_api_runs__run_id__pins_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The character this client is showing",
+            "in": "query",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "description": "The character this client is showing",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PinDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Run"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Pin",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/runs/{run_id}/pins/{pin_id}": {
+      "delete": {
+        "operationId": "delete_pin_api_runs__run_id__pins__pin_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "pin_id",
+            "required": true,
+            "schema": {
+              "title": "Pin Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "expected_version",
+            "required": true,
+            "schema": {
+              "title": "Expected Version",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The character this client is showing",
+            "in": "query",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "description": "The character this client is showing",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Run"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Pin",
+        "tags": [
+          "runs"
+        ]
+      },
+      "put": {
+        "operationId": "resolve_pin_api_runs__run_id__pins__pin_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "pin_id",
+            "required": true,
+            "schema": {
+              "title": "Pin Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The character this client is showing",
+            "in": "query",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "description": "The character this client is showing",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PinState"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Run"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Resolve Pin",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/runs/{run_id}/resume": {
+      "post": {
+        "operationId": "resume_run_api_runs__run_id__resume_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The character this client is showing",
+            "in": "query",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "description": "The character this client is showing",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Versioned"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Run"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Resume Run",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/runs/{run_id}/steps/{step_id}": {
+      "put": {
+        "operationId": "check_step_api_runs__run_id__steps__step_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "step_id",
+            "required": true,
+            "schema": {
+              "title": "Step Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The character this client is showing",
+            "in": "query",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "description": "The character this client is showing",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckStep"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Run"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check Step",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/search": {
+      "get": {
+        "operationId": "search_api_search_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "title": "Q",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/EntityMatch"
+                  },
+                  "title": "Response Search Api Search Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Search",
+        "tags": [
+          "world"
+        ]
+      }
+    },
+    "/api/session": {
+      "get": {
+        "operationId": "session_api_session_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Session",
+        "tags": [
+          "session"
+        ]
+      }
+    },
+    "/api/sync/buckets": {
+      "post": {
+        "description": "Download whole catalogues in the background; progress is in ``/sync/status``.",
+        "operationId": "full_buckets_api_sync_buckets_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BucketRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Full Buckets Api Sync Buckets Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Full Buckets",
+        "tags": [
+          "sync"
+        ]
+      }
+    },
+    "/api/sync/incremental": {
+      "post": {
+        "description": "Refresh what has changed on the wiki. A failed sync reports so and changes nothing.",
+        "operationId": "incremental_api_sync_incremental_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Incremental",
+        "tags": [
+          "sync"
+        ]
+      }
+    },
+    "/api/sync/seed-fixtures": {
+      "post": {
+        "description": "Load the small bundled sample of real wiki data. Never replaces a full sync.",
+        "operationId": "seed_fixtures_api_sync_seed_fixtures_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "integer"
+                  },
+                  "title": "Response Seed Fixtures Api Sync Seed Fixtures Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Seed Fixtures",
+        "tags": [
+          "sync"
+        ]
+      }
+    },
+    "/api/sync/status": {
+      "get": {
+        "operationId": "status_api_sync_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Status",
+        "tags": [
+          "sync"
+        ]
+      }
+    },
+    "/api/travel": {
+      "get": {
+        "description": "Teleports near a place, or by name.",
+        "operationId": "travel_api_travel_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The character this client is showing",
+            "in": "query",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "description": "The character this client is showing",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TravelOption"
+                  },
+                  "title": "Response Travel Api Travel Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Travel",
+        "tags": [
+          "world"
+        ]
+      }
+    },
+    "/api/travel/for-text": {
+      "get": {
+        "description": "Teleports for the places a sentence, such as a quest step, mentions.",
+        "operationId": "travel_for_text_api_travel_for_text_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "text",
+            "required": true,
+            "schema": {
+              "maxLength": 2000,
+              "title": "Text",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The character this client is showing",
+            "in": "query",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "description": "The character this client is showing",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TravelOption"
+                  },
+                  "title": "Response Travel For Text Api Travel For Text Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Travel For Text",
+        "tags": [
+          "world"
+        ]
+      }
+    },
+    "/api/wishlist": {
+      "get": {
+        "operationId": "list_wishlist_api_wishlist_get",
+        "parameters": [
+          {
+            "description": "The character this client is showing",
+            "in": "query",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "description": "The character this client is showing",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/WishlistItem"
+                  },
+                  "title": "Response List Wishlist Api Wishlist Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Wishlist",
+        "tags": [
+          "items"
+        ]
+      },
+      "post": {
+        "operationId": "add_to_wishlist_api_wishlist_post",
+        "parameters": [
+          {
+            "description": "The character this client is showing",
+            "in": "query",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "description": "The character this client is showing",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WishlistDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WishlistItem"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add To Wishlist",
+        "tags": [
+          "items"
+        ]
+      }
+    },
+    "/api/wishlist/{item_id}": {
+      "delete": {
+        "operationId": "delete_wishlist_item_api_wishlist__item_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "expected_version",
+            "required": true,
+            "schema": {
+              "title": "Expected Version",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The character this client is showing",
+            "in": "query",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "description": "The character this client is showing",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Wishlist Item",
+        "tags": [
+          "items"
+        ]
+      },
+      "patch": {
+        "operationId": "update_wishlist_item_api_wishlist__item_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "expected_version",
+            "required": true,
+            "schema": {
+              "title": "Expected Version",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The character this client is showing",
+            "in": "query",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "description": "The character this client is showing",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WishlistChanges"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WishlistItem"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Wishlist Item",
+        "tags": [
+          "items"
+        ]
+      }
+    },
+    "/api/wishlist/{item_id}/claim": {
+      "post": {
+        "operationId": "claim_api_wishlist__item_id__claim_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The character this client is showing",
+            "in": "query",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "description": "The character this client is showing",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WishlistItem"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Claim",
+        "tags": [
+          "items"
+        ]
+      }
+    },
+    "/api/wishlist/{item_id}/release": {
+      "post": {
+        "operationId": "release_api_wishlist__item_id__release_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The character this client is showing",
+            "in": "query",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "description": "The character this client is showing",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WishlistItem"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Release",
+        "tags": [
+          "items"
+        ]
+      }
+    }
+  }
+}

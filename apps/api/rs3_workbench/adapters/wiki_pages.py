@@ -1,0 +1,378 @@
+"""Wiki articles: quest quick guides parsed into steps, and an on-demand page cache."""
+
+import re
+from collections.abc import Iterable
+from dataclasses import dataclass
+from hashlib import sha256
+from typing import Any, TypeGuard
+from urllib.parse import quote
+
+from pydantic import BaseModel, Field
+
+from rs3_workbench.adapters import wikitext
+from rs3_workbench.adapters.wiki_bucket import chunked
+from rs3_workbench.adapters.wiki_http import PoliteClient
+from rs3_workbench.core.steps import DialogueChoice, ItemNeed, StepDraft
+from rs3_workbench.errors import NotFoundError, UpstreamError
+
+# Bump when parsing changes enough that cached guides should be rebuilt.
+PARSER_VERSION = 1
+QUICK_GUIDE_SUFFIX = "/Quick guide"
+MAX_TITLES_PER_REQUEST = 50
+MAX_EXTRACT_CHARS = 8000
+
+_LEADING_QUANTITY = re.compile(r"^\s*(\d[\d,]*)\s*(?:x\s+)?(?=\D)")
+_LIST_ITEM = re.compile(r"^([*#:]+)\s*(.*)$", re.DOTALL)
+_CHOICE = re.compile(r"^(\d)\s+(.+)$", re.DOTALL)
+_DIALOGUE_TEMPLATES = frozenset({"chat options", "chat option"})
+_BOILERPLATE_SECTIONS = frozenset({"", "overview", "rewards", "required for completing"})
+
+
+class SkillNeed(BaseModel):
+    skill: str
+    level: int
+    ironman_only: bool = False
+
+
+class QuestRequirements(BaseModel):
+    start: str = ""
+    difficulty: str = ""
+    length: str = ""
+    is_members: bool | None = None
+    skills: list[SkillNeed] = Field(default_factory=list)
+    # Non-skill prerequisites, verbatim: the wiki words these too freely to evaluate.
+    other: list[str] = Field(default_factory=list)
+    items: list[ItemNeed] = Field(default_factory=list)
+    recommended: list[str] = Field(default_factory=list)
+    kills: list[str] = Field(default_factory=list)
+
+
+class GuideSection(BaseModel):
+    title: str
+    items: list[ItemNeed] = Field(default_factory=list)
+    recommended: list[ItemNeed] = Field(default_factory=list)
+
+
+class QuickGuide(BaseModel):
+    quest_page: str
+    guide_title: str
+    source_page_id: int | None = None
+    source_revid: int | None = None
+    quest_revid: int | None = None
+    content_hash: str
+    parser_version: int = PARSER_VERSION
+    requirements: QuestRequirements
+    sections: list[GuideSection]
+    steps: list[StepDraft]
+
+    @property
+    def is_usable(self) -> bool:
+        """False when the page has a layout the parser found no steps in."""
+        return any(step.title.strip() for step in self.steps)
+
+
+@dataclass(frozen=True)
+class PageSource:
+    title: str
+    page_id: int
+    revid: int
+    text: str
+
+
+class WikiPage(BaseModel):
+    page_name: str
+    page_id: int
+    revid: int
+    content_hash: str
+    extract_text: str
+    sections: list[str]
+    source_url: str
+
+
+def wiki_url(title: str) -> str:
+    return "https://runescape.wiki/w/" + quote(title.replace(" ", "_"), safe="/:()',!")
+
+
+# --------------------------------------------------------------------------- parsing
+
+
+def parse_quick_guide(quest: PageSource | None, guide: PageSource) -> QuickGuide:
+    sections: list[GuideSection] = []
+    steps: list[StepDraft] = []
+    parent = ""
+    for section in wikitext.split_sections(wikitext.strip_comments(guide.text)):
+        if section.level == 2:
+            parent = section.title
+        title = section.title
+        if section.level > 2 and parent and parent.casefold() not in _BOILERPLATE_SECTIONS:
+            title = f"{parent} – {section.title}"
+        if title.casefold() in _BOILERPLATE_SECTIONS:
+            continue
+
+        entry = GuideSection(title=title)
+        section_steps: list[StepDraft] = []
+        for _, _, template in wikitext.iter_templates(section.body):
+            if template.key == "needed":
+                entry.items += parse_item_list(", ".join(template.positional))
+                entry.recommended += parse_item_list(template.named.get("recommended", ""))
+            elif template.key == "checklist":
+                section_steps += _parse_checklist(template.raw_body, title)
+        if section_steps or entry.items:
+            sections.append(entry)
+            steps += section_steps
+
+    digest = sha256(guide.text.encode())
+    if quest:
+        digest.update(b"\x00" + quest.text.encode())
+    return QuickGuide(
+        quest_page=quest.title if quest else guide.title.removesuffix(QUICK_GUIDE_SUFFIX),
+        guide_title=guide.title,
+        source_page_id=guide.page_id,
+        source_revid=guide.revid,
+        quest_revid=quest.revid if quest else None,
+        content_hash=digest.hexdigest(),
+        requirements=parse_quest_details(quest.text) if quest else QuestRequirements(),
+        sections=sections,
+        steps=steps,
+    )
+
+
+def _parse_checklist(body: str, section: str) -> list[StepDraft]:
+    steps = []
+    # Chat templates span lines, so only newlines outside templates separate steps.
+    for line in wikitext.split_top_level(body, "\n"):
+        match = _LIST_ITEM.match(line.strip())
+        if not match:
+            continue
+        markers, content = match.groups()
+        dialogue = _parse_dialogue(content)
+        title = wikitext.plain_text(content)
+        if not title:
+            continue
+        detail: dict[str, Any] = {}
+        if len(markers) > 1:
+            detail["indent"] = len(markers) - 1
+        if markers.endswith(":"):
+            detail["note"] = True
+        if dialogue:
+            detail["dialogue"] = [choice.model_dump(exclude_none=True) for choice in dialogue]
+        if linked := wikitext.links(content):
+            detail["links"] = [{"page": page, "label": label} for page, label in linked]
+        steps.append(StepDraft(section=section, title=title, detail=detail))
+    return steps
+
+
+def _parse_dialogue(content: str) -> list[DialogueChoice]:
+    choices = []
+    for _, _, template in wikitext.iter_templates(content):
+        if template.key not in _DIALOGUE_TEMPLATES:
+            continue
+        for argument in template.positional:
+            text = wikitext.plain_text(argument)
+            if match := _CHOICE.match(text):
+                choices.append(DialogueChoice(option=int(match[1]), text=match[2]))
+            elif text:
+                choices.append(DialogueChoice(text=text))
+    return choices
+
+
+def parse_item_list(source: str) -> list[ItemNeed]:
+    parts = (part.strip() for part in wikitext.split_top_level(source, ","))
+    return [need for part in parts if (need := parse_item(part))]
+
+
+def parse_item(source: str) -> ItemNeed | None:
+    text = wikitext.plain_text(source).rstrip(".")
+    if not text:
+        return None
+    match = _LEADING_QUANTITY.match(text)
+    quantity = int(match[1].replace(",", "")) if match else 1
+    pages = [page for page, _ in wikitext.links(source)]
+    if not pages:
+        return ItemNeed(name=text, quantity=quantity, text=text, is_entity=False)
+    return ItemNeed(name=pages[0], quantity=max(1, quantity), text=text, related=pages[1:])
+
+
+def parse_quest_details(text: str) -> QuestRequirements:
+    template = wikitext.find_template(wikitext.strip_comments(text), "Quest details")
+    if template is None:
+        return QuestRequirements()
+    fields = template.named
+    skills, other = _parse_requirement_lines(fields.get("requirements", ""), ironman_only=False)
+    iron_skills, iron_other = _parse_requirement_lines(fields.get("ironman", ""), ironman_only=True)
+    members = wikitext.plain_text(fields.get("members", "")).casefold()
+    return QuestRequirements(
+        start=wikitext.plain_text(fields.get("start", "")),
+        difficulty=wikitext.plain_text(fields.get("difficulty", "")),
+        length=wikitext.plain_text(fields.get("length", "")),
+        is_members={"yes": True, "no": False}.get(members),
+        skills=skills + iron_skills,
+        other=other + [f"Ironman: {line}" for line in iron_other],
+        items=[need for line in _bullets(fields.get("items", "")) if (need := parse_item(line))],
+        recommended=[wikitext.plain_text(line) for line in _bullets(fields.get("recommended", ""))],
+        kills=[wikitext.plain_text(line) for line in _bullets(fields.get("kills", ""))],
+    )
+
+
+def _bullets(source: str) -> list[str]:
+    """Top-level bullets only; nested ones elaborate on their parent."""
+    lines = wikitext.split_top_level(source, "\n")
+    return [m[2] for line in lines if (m := _LIST_ITEM.match(line.strip())) and len(m[1]) == 1]
+
+
+def _parse_requirement_lines(
+    source: str, *, ironman_only: bool
+) -> tuple[list[SkillNeed], list[str]]:
+    skills, other = [], []
+    for line in _bullets(source):
+        need = wikitext.find_template(line, "Skillreq")
+        remainder = wikitext.plain_text(line)
+        if need and len(need.positional) >= 2 and need.positional[1].isdigit():
+            skill, level = need.positional[0], int(need.positional[1])
+            skills.append(SkillNeed(skill=skill, level=level, ironman_only=ironman_only))
+            # "38 Cooking, or completion of X" has an alternative worth showing verbatim.
+            if remainder == f"{level} {skill}":
+                continue
+        if remainder:
+            other.append(remainder)
+    return skills, other
+
+
+# -------------------------------------------------------------------------- fetching
+
+
+class WikiPages:
+    def __init__(self, client: PoliteClient) -> None:
+        self._client = client
+
+    async def fetch_sources(self, titles: Iterable[str]) -> dict[str, PageSource | None]:
+        """Current wikitext per requested title; ``None`` when the page does not exist."""
+        pages = await self._query_revisions(titles, rvprop="ids|content", batch=10)
+        try:
+            return {
+                title: PageSource(
+                    page["title"],
+                    page["pageid"],
+                    page["revisions"][0]["revid"],
+                    page["revisions"][0]["slots"]["main"]["content"],
+                )
+                if page
+                else None
+                for title, page in pages.items()
+            }
+        except (KeyError, IndexError, TypeError) as exc:
+            raise UpstreamError("The wiki sent a page without its text") from exc
+
+    async def fetch_revids(self, titles: Iterable[str]) -> dict[str, int | None]:
+        """Latest revision id per title, up to 50 titles per request."""
+        pages = await self._query_revisions(
+            titles, rvprop="ids|timestamp", batch=MAX_TITLES_PER_REQUEST
+        )
+        return {t: page["revisions"][0]["revid"] if page else None for t, page in pages.items()}
+
+    async def fetch_titles(self, page_ids: Iterable[int]) -> dict[int, str | None]:
+        """Where each page lives now. An id survives a move, with or without a redirect."""
+        titles: dict[int, str | None] = {}
+        for chunk in chunked(sorted(set(page_ids)), MAX_TITLES_PER_REQUEST):
+            query = await self._query(
+                {"prop": "info", "pageids": "|".join(str(page_id) for page_id in chunk)}
+            )
+            found = {page.get("pageid"): page for page in query["pages"]}
+            for page_id in chunk:
+                page = found.get(page_id)
+                titles[page_id] = page["title"] if _exists(page, f"page {page_id}") else None
+        return titles
+
+    async def _query_revisions(
+        self, titles: Iterable[str], *, rvprop: str, batch: int
+    ) -> dict[str, dict[str, Any] | None]:
+        """Each title's page with its latest revision, or None for one that doesn't exist."""
+        found: dict[str, dict[str, Any] | None] = {}
+        for chunk in chunked(sorted(set(titles)), batch):
+            query = await self._query(
+                {
+                    "prop": "revisions",
+                    "rvprop": rvprop,
+                    "rvslots": "main",
+                    "redirects": 1,
+                    "titles": "|".join(chunk),
+                }
+            )
+            renamed = {
+                r["from"]: r["to"] for key in ("normalized", "redirects") for r in query[key]
+            }
+            # A page is listed again with each continuation, and only one has its revision.
+            pages: dict[str, dict[str, Any]] = {}
+            for page in filter(lambda page: "title" in page, query["pages"]):
+                pages[page["title"]] = pages.get(page["title"], {}) | page
+            for title in chunk:
+                resolved = title
+                for _ in range(3):  # normalisation, then at most a double redirect
+                    resolved = renamed.get(resolved, resolved)
+                page = pages.get(resolved)
+                if not _exists(page, f"'{title}'"):
+                    found[title] = None
+                elif page.get("revisions"):
+                    found[title] = page
+                else:
+                    raise UpstreamError(f"The wiki left out the revision of '{title}'")
+        return found
+
+    async def _query(self, params: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
+        """``action=query`` followed to its end, with the lists of every part joined."""
+        combined: dict[str, list[dict[str, Any]]] = {"pages": [], "normalized": [], "redirects": []}
+        continuation: dict[str, Any] = {}
+        while True:
+            payload = await self._client.wiki({"action": "query", **params, **continuation})
+            query = payload.get("query")
+            if not isinstance(query, dict) or not isinstance(query.get("pages"), list):
+                raise UpstreamError("The wiki's answer has no list of pages")
+            for key, values in combined.items():
+                values += query.get(key, [])
+            following = payload.get("continue") or {}
+            if not following:
+                return combined
+            if following == continuation:
+                raise UpstreamError("The wiki repeated a page of results")
+            continuation = following
+
+    async def fetch_guide(self, quest: str) -> QuickGuide:
+        quest = quest.removesuffix(QUICK_GUIDE_SUFFIX)
+        guide_title = quest + QUICK_GUIDE_SUFFIX
+        sources = await self.fetch_sources([quest, guide_title])
+        guide = sources[guide_title]
+        if guide is None:
+            raise NotFoundError(f"The wiki has no quick guide for '{quest}'")
+        return parse_quick_guide(sources[quest], guide)
+
+    async def fetch_page(self, title: str) -> WikiPage:
+        source = (await self.fetch_sources([title]))[title]
+        if source is None:
+            raise NotFoundError(f"The wiki has no page called '{title}'")
+        return page_from_source(source)
+
+
+def _exists(page: dict[str, Any] | None, what: str) -> TypeGuard[dict[str, Any]]:
+    """Only an explicit "missing" means a page is gone. One the wiki didn't mention is a fault in
+    the answer, and must not be taken for a deletion."""
+    if page is None:
+        raise UpstreamError(f"The wiki's answer left out {what}")
+    if page.get("invalid"):
+        raise NotFoundError(f"The wiki can't have a page called {what}")
+    return page.get("missing") is not True
+
+
+def page_from_source(source: PageSource) -> WikiPage:
+    sections = wikitext.split_sections(wikitext.strip_comments(source.text))
+    parts = [
+        f"{section.title}\n{wikitext.plain_text(section.body)}".strip() for section in sections
+    ]
+    return WikiPage(
+        page_name=source.title,
+        page_id=source.page_id,
+        revid=source.revid,
+        content_hash=sha256(source.text.encode()).hexdigest(),
+        extract_text="\n\n".join(part for part in parts if part)[:MAX_EXTRACT_CHARS],
+        sections=[section.title for section in sections if section.title],
+        source_url=wiki_url(source.title),
+    )

@@ -1,0 +1,275 @@
+"""Gate 5a: each provider adapter, against its real wire format."""
+
+import json
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import anthropic
+import httpx
+import httpx2
+import pytest
+
+from rs3_workbench.config import Settings
+from rs3_workbench.db.connection import open_workspace
+from rs3_workbench.llm.adapters.anthropic_api import AnthropicAPIAdapter
+from rs3_workbench.llm.adapters.null_provider import NullLLMAdapter
+from rs3_workbench.llm.adapters.openai_compat import OpenAICompatibleAdapter
+from rs3_workbench.llm.registry import ProviderRegistry
+from rs3_workbench.llm.schemas import (
+    ChatMessage,
+    ToolCall,
+    ToolResult,
+    ToolSpec,
+    TurnRequest,
+)
+
+TOOL = ToolSpec(name="look", description="Look", parameters={"type": "object", "properties": {}})
+
+
+def turn(**overrides: Any) -> TurnRequest:
+    values = {
+        "messages": [
+            ChatMessage(role="system", text="Be brief."),
+            ChatMessage(role="user", text="Hello"),
+        ],
+        "model": "test-model",
+        "deadline_s": 5,
+        **overrides,
+    }
+    return TurnRequest(**values)
+
+
+TWO_CALLS = [
+    ChatMessage(role="user", text="Hello"),
+    ChatMessage(
+        role="assistant",
+        text="Checking.",
+        tool_calls=[
+            ToolCall(id="a", name="look", arguments={"q": 1}),
+            ToolCall(id="b", name="look"),
+        ],
+    ),
+    ChatMessage(
+        role="tool",
+        tool_results=[
+            ToolResult(call_id="a", name="look", content="found"),
+            ToolResult(call_id="b", name="look", content="broke", is_error=True),
+        ],
+    ),
+    ChatMessage(role="user", text="Go on"),
+]
+
+
+async def test_null_provider_says_nothing() -> None:
+    adapter = NullLLMAdapter()
+    assert (await adapter.complete_turn(turn())).text == ""
+    assert await adapter.list_models() == []
+    assert (await adapter.health()).ok is True
+
+
+# ------------------------------------------------------------------ OpenAI-compatible
+
+
+class OpenAIServer:
+    def __init__(self, *replies: Any) -> None:
+        self.replies = list(replies)
+        self.requests: list[httpx.Request] = []
+
+    @property
+    def bodies(self) -> list[dict[str, Any]]:
+        return [json.loads(r.content) for r in self.requests if r.content]
+
+    def adapter(self, **options: Any) -> OpenAICompatibleAdapter:
+        def handle(request: httpx.Request) -> httpx.Response:
+            self.requests.append(request)
+            if request.url.path.endswith("/models"):
+                return httpx.Response(200, json={"data": [{"id": "first"}, {"id": "second"}]})
+            reply = self.replies.pop(0)
+            return reply if isinstance(reply, httpx.Response) else httpx.Response(200, json=reply)
+
+        transport = httpx.MockTransport(handle)
+        return OpenAICompatibleAdapter(base_url="http://pc:8888/v1", transport=transport, **options)
+
+
+def completion(content: str | None = None, *, finish: str = "stop", **message: Any) -> Any:
+    return {
+        "choices": [{"message": {"content": content, **message}, "finish_reason": finish}],
+        "usage": {"prompt_tokens": 7, "completion_tokens": 3},
+    }
+
+
+async def test_openai_text_turn() -> None:
+    server = OpenAIServer(completion("<think>hmm</think>\nHi there"))
+    response = await server.adapter().complete_turn(turn(enable_thinking=False))
+    assert (response.text, response.stop_reason) == ("Hi there", "end_turn")
+    assert response.usage.input_tokens == 7
+    (body,) = server.bodies
+    assert body["messages"][0] == {"role": "system", "content": "Be brief."}
+    assert body["chat_template_kwargs"] == {"enable_thinking": False}
+    assert "tools" not in body
+    assert "authorization" not in server.requests[0].headers
+
+
+async def test_openai_tool_round_trip() -> None:
+    call = {"id": "x", "type": "function", "function": {"name": "look", "arguments": '{"q": 2}'}}
+    broken = {"id": "y", "type": "function", "function": {"name": "look", "arguments": "{oops"}}
+    # Some local servers finish with "stop" even though they made calls.
+    server = OpenAIServer(completion(tool_calls=[call, broken]))
+    response = await server.adapter().complete_turn(turn(messages=TWO_CALLS, tools=[TOOL]))
+    assert response.stop_reason == "tool_use"
+    assert response.tool_calls[0].arguments == {"q": 2}
+    assert response.tool_calls[1].parse_error
+    messages = server.bodies[0]["messages"]
+    assert [m["role"] for m in messages] == ["user", "assistant", "tool", "tool", "user"]
+    assert [m["tool_call_id"] for m in messages[2:4]] == ["a", "b"]
+    assert messages[1]["tool_calls"][0]["function"]["arguments"] == '{"q": 1}'
+
+
+async def test_openai_uses_the_first_model_when_none_is_named() -> None:
+    server = OpenAIServer(completion("ok"))
+    adapter = server.adapter(api_key="secret")
+    await adapter.complete_turn(turn(model=""))
+    assert server.bodies[0]["model"] == "first"
+    assert server.requests[-1].headers["authorization"] == "Bearer secret"
+    assert [m.id for m in await adapter.list_models()] == ["first", "second"]
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        httpx.Response(500, json={"error": {"message": "out of memory"}}),
+        httpx.Response(200, json={"unexpected": True}),
+        httpx.Response(200, text="<html>"),
+    ],
+)
+async def test_openai_failures_are_reported_not_raised(reply: httpx.Response) -> None:
+    response = await OpenAIServer(reply).adapter().complete_turn(turn())
+    assert response.stop_reason == "error"
+    assert response.error
+
+
+# --------------------------------------------------------------------------- Anthropic
+
+
+class AnthropicServer:
+    def __init__(self, *replies: Any) -> None:
+        self.replies = list(replies)
+        self.bodies: list[dict[str, Any]] = []
+
+    def adapter(self) -> AnthropicAPIAdapter:
+        def handle(request: httpx2.Request) -> httpx2.Response:
+            self.bodies.append(json.loads(request.content))
+            reply = self.replies.pop(0)
+            return reply if isinstance(reply, httpx2.Response) else httpx2.Response(200, json=reply)
+
+        client = anthropic.DefaultAsyncHttpxClient(transport=httpx2.MockTransport(handle))
+        return AnthropicAPIAdapter(api_key="test-key", http_client=client)
+
+
+def anthropic_message(*content: dict[str, Any], stop: str = "end_turn") -> dict[str, Any]:
+    return {
+        "id": "msg_1",
+        "type": "message",
+        "role": "assistant",
+        "model": "claude-opus-5-6",
+        "content": list(content),
+        "stop_reason": stop,
+        "stop_sequence": None,
+        "usage": {"input_tokens": 11, "output_tokens": 5},
+    }
+
+
+async def test_anthropic_orders_tool_results_before_text() -> None:
+    server = AnthropicServer(anthropic_message({"type": "text", "text": "Done"}))
+    response = await server.adapter().complete_turn(turn(messages=TWO_CALLS, tools=[TOOL]))
+    assert (response.text, response.stop_reason) == ("Done", "end_turn")
+    _, assistant, user = server.bodies[0]["messages"]
+    assert [b["type"] for b in assistant["content"]] == ["text", "tool_use", "tool_use"]
+    # Both results and the next question share the one user turn that follows, results first.
+    assert user["role"] == "user"
+    assert [b["type"] for b in user["content"]] == ["tool_result", "tool_result", "text"]
+    assert [b["tool_use_id"] for b in user["content"][:2]] == ["a", "b"]
+    assert "is_error" not in user["content"][0]
+    assert user["content"][1]["is_error"] is True
+
+
+async def test_anthropic_replays_provider_blocks_verbatim() -> None:
+    blocks = [
+        {"type": "thinking", "thinking": "", "signature": "sig=="},
+        {"type": "text", "text": "Let me look."},
+        {"type": "tool_use", "id": "t1", "name": "look", "input": {"q": 1}},
+    ]
+    server = AnthropicServer(
+        anthropic_message(*blocks, stop="tool_use"),
+        anthropic_message({"type": "text", "text": "Found it"}),
+    )
+    adapter = server.adapter()
+    first = await adapter.complete_turn(turn(tools=[TOOL]))
+    assert first.stop_reason == "tool_use"
+    assert first.tool_calls == [ToolCall(id="t1", name="look", arguments={"q": 1})]
+    history = [
+        *turn().messages,
+        ChatMessage(
+            role="assistant",
+            text=first.text,
+            tool_calls=first.tool_calls,
+            provider_blocks=first.provider_blocks,
+        ),
+        ChatMessage(role="tool", tool_results=[ToolResult(call_id="t1", name="look", content="x")]),
+    ]
+    await adapter.complete_turn(turn(messages=history, tools=[TOOL], tool_choice="none"))
+    body = server.bodies[1]
+    assert body["system"] == "Be brief."
+    assert body["messages"][1]["content"] == blocks
+    assert body["tool_choice"] == {"type": "none"}
+    assert body["tools"]
+
+
+async def test_anthropic_thinking_is_never_explicitly_disabled() -> None:
+    done = anthropic_message({"type": "text", "text": "ok"})
+    server = AnthropicServer(done, done)
+    adapter = server.adapter()
+    await adapter.complete_turn(turn(enable_thinking=False))
+    await adapter.complete_turn(turn(enable_thinking=True))
+    off, on = server.bodies
+    assert "thinking" not in off
+    assert off["output_config"] == {"effort": "low"}
+    assert on["thinking"] == {"type": "adaptive"}
+    assert "temperature" not in on
+
+
+async def test_anthropic_refusals_and_errors() -> None:
+    error = {"type": "error", "error": {"type": "authentication_error", "message": "bad key"}}
+    server = AnthropicServer(anthropic_message(stop="refusal"), httpx2.Response(401, json=error))
+    adapter = server.adapter()
+    assert (await adapter.complete_turn(turn())).stop_reason == "refusal"
+    assert (await adapter.complete_turn(turn())).error == "Anthropic rejected the API key"
+    keyless = AnthropicAPIAdapter(api_key=None)
+    assert "ANTHROPIC_API_KEY" in ((await keyless.complete_turn(turn())).error or "")
+    assert (await keyless.health()).ok is False
+
+
+# ------------------------------------------------------------------------------- keys
+
+
+def test_keys_only_go_to_the_service_they_belong_to(
+    tmp_path: Path, make_settings: Callable[..., Settings], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("LLM_BASE_URL", "http://gpu-box:8888/v1")
+    monkeypatch.setenv("LLM_API_KEY", "local-key")
+    monkeypatch.setenv("OPENAI_API_KEY", "openai-key")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "anthropic-key")
+    workspace = open_workspace(tmp_path / "w.db")
+    registry = ProviderRegistry(workspace, make_settings())
+    workspace.close()
+    assert registry._key_for("http://gpu-box:8888/v1") == "local-key"
+    assert registry._key_for("https://api.openai.com/v1") == "openai-key"
+    assert registry._key_for("https://api.anthropic.com") == "anthropic-key"
+    for other in (
+        "https://evil.example/v1",
+        "http://api.openai.com/v1",
+        "https://api.openai.com.evil.example",
+        "http://gpu-box:9999/v1",
+    ):
+        assert registry._key_for(other) is None

@@ -1,0 +1,1114 @@
+# Curated RuneScape 3 teleports. Edit freely: the API reloads this file on every start.
+#
+# Checked against runescape.wiki (CC BY-NC-SA 3.0), December 2026.
+#
+#   areas                 place names the resolver matches against, most specific first
+#   tags                  what is useful about the destination
+#   unlock_requirements   every entry must hold. One of:
+#     { quest: "<title>" }                       completed; read from the character sync
+#     { quest_started: "<title>" }               at least started
+#     { skill: "<name>", level: <n> }
+#     { manual: "<unlock key>", label: "..." }   only the player knows; stays "unknown"
+#                                                until answered in the app
+#   aliases               extra search terms
+
+lodestones:
+  - id: lodestone-lumbridge
+    name: "Lumbridge lodestone"
+    kind: "lodestone"
+    page: "Lumbridge lodestone"
+    destination: "East of Lumbridge Castle"
+    is_members: false
+    areas: ["Lumbridge", "Lumbridge Castle"]
+    tags: ["bank", "cooking range"]
+    unlock_requirements: []
+  - id: lodestone-al-kharid
+    name: "Al Kharid lodestone"
+    kind: "lodestone"
+    page: "Al Kharid lodestone"
+    destination: "North of Al Kharid Palace"
+    is_members: false
+    areas: ["Al Kharid", "Shantay Pass", "Kharidian Desert"]
+    tags: ["bank"]
+    unlock_requirements:
+      - { manual: "lodestone:al-kharid", label: "Al Kharid lodestone activated" }
+  - id: lodestone-anachronia
+    name: "Anachronia lodestone"
+    kind: "lodestone"
+    page: "Anachronia lodestone"
+    destination: "Anachronia base camp"
+    is_members: true
+    areas: ["Anachronia"]
+    tags: ["herblore", "agility", "big game hunter"]
+    unlock_requirements:
+      - { manual: "lodestone:anachronia", label: "Anachronia lodestone activated" }
+  - id: lodestone-ardougne
+    name: "Ardougne lodestone"
+    kind: "lodestone"
+    page: "Ardougne lodestone"
+    destination: "North entrance of East Ardougne"
+    is_members: true
+    areas: ["Ardougne", "East Ardougne", "West Ardougne", "Kandarin"]
+    tags: ["market", "farming patch"]
+    unlock_requirements:
+      - { manual: "lodestone:ardougne", label: "Ardougne lodestone activated" }
+  - id: lodestone-ashdale
+    name: "Ashdale lodestone"
+    kind: "lodestone"
+    page: "Ashdale lodestone"
+    destination: "South-east of the Ashdale Caves"
+    is_members: false
+    areas: ["Ashdale"]
+    tags: ["agoroth"]
+    unlock_requirements:
+      - { manual: "lodestone:ashdale", label: "Ashdale lodestone activated" }
+  - id: lodestone-bandit-camp
+    name: "Bandit Camp lodestone"
+    kind: "lodestone"
+    page: "Bandit Camp lodestone"
+    destination: "South-east of the Desert Bandit Camp"
+    is_members: true
+    areas: ["Bandit Camp", "Kharidian Desert"]
+    tags: ["desert"]
+    unlock_requirements:
+      - { quest: "Desert Treasure" }
+      - { manual: "lodestone:bandit-camp", label: "Bandit Camp lodestone activated" }
+  - id: lodestone-burthorpe
+    name: "Burthorpe lodestone"
+    kind: "lodestone"
+    page: "Burthorpe lodestone"
+    destination: "Centre of Burthorpe, east of the Warriors' Guild"
+    is_members: false
+    areas: ["Burthorpe", "Warriors' Guild"]
+    tags: ["bank", "games room"]
+    unlock_requirements:
+      - { manual: "lodestone:burthorpe", label: "Burthorpe lodestone activated" }
+  - id: lodestone-canifis
+    name: "Canifis lodestone"
+    kind: "lodestone"
+    page: "Canifis lodestone"
+    destination: "Next to Mazchna in Canifis"
+    is_members: true
+    areas: ["Canifis", "Morytania", "Slayer Tower", "Mort Myre"]
+    tags: ["bank", "slayer"]
+    unlock_requirements:
+      - { manual: "lodestone:canifis", label: "Canifis lodestone activated" }
+  - id: lodestone-catherby
+    name: "Catherby lodestone"
+    kind: "lodestone"
+    page: "Catherby lodestone"
+    destination: "North of the Catherby fishing shop"
+    is_members: true
+    areas: ["Catherby", "White Wolf Mountain"]
+    tags: ["bank", "fishing", "farming patch"]
+    unlock_requirements:
+      - { manual: "lodestone:catherby", label: "Catherby lodestone activated" }
+  - id: lodestone-city-of-um
+    name: "City of Um lodestone"
+    kind: "lodestone"
+    page: "City of Um lodestone"
+    destination: "East of the Um ritual site"
+    is_members: false
+    areas: ["City of Um", "Underworld"]
+    tags: ["necromancy", "ritual site", "bank"]
+    aliases: ["Um"]
+    unlock_requirements:
+      - { manual: "lodestone:city-of-um", label: "City of Um lodestone activated" }
+  - id: lodestone-draynor-village
+    name: "Draynor Village lodestone"
+    kind: "lodestone"
+    page: "Draynor Village lodestone"
+    destination: "Crossroads north of Draynor Village"
+    is_members: false
+    areas: ["Draynor Village", "Wizards' Tower", "Draynor Manor"]
+    tags: ["bank", "fishing", "willow trees"]
+    aliases: ["Draynor"]
+    unlock_requirements:
+      - { manual: "lodestone:draynor-village", label: "Draynor Village lodestone activated" }
+  - id: lodestone-eagles-peak
+    name: "Eagles' Peak lodestone"
+    kind: "lodestone"
+    page: "Eagles' Peak lodestone"
+    destination: "West of the Tree Gnome Stronghold"
+    is_members: true
+    areas: ["Eagles' Peak", "Tree Gnome Stronghold", "Piscatoris"]
+    tags: ["hunter"]
+    unlock_requirements:
+      - { manual: "lodestone:eagles-peak", label: "Eagles' Peak lodestone activated" }
+  - id: lodestone-edgeville
+    name: "Edgeville lodestone"
+    kind: "lodestone"
+    page: "Edgeville lodestone"
+    destination: "West of the Edgeville General Store"
+    is_members: false
+    areas: ["Edgeville", "Wilderness Wall", "Barbarian Village", "Monastery"]
+    tags: ["bank", "wilderness"]
+    unlock_requirements:
+      - { manual: "lodestone:edgeville", label: "Edgeville lodestone activated" }
+  - id: lodestone-falador
+    name: "Falador lodestone"
+    kind: "lodestone"
+    page: "Falador lodestone"
+    destination: "Outside the north gate of Falador"
+    is_members: false
+    areas: ["Falador", "Asgarnia"]
+    tags: ["bank", "mining", "party room"]
+    unlock_requirements:
+      - { manual: "lodestone:falador", label: "Falador lodestone activated" }
+  - id: lodestone-fort-forinthry
+    name: "Fort Forinthry lodestone"
+    kind: "lodestone"
+    page: "Fort Forinthry lodestone"
+    destination: "South of Fort Forinthry"
+    is_members: true
+    areas: ["Fort Forinthry", "Jolly Boar Inn"]
+    tags: ["construction", "bank"]
+    unlock_requirements:
+      - { manual: "lodestone:fort-forinthry", label: "Fort Forinthry lodestone activated" }
+    notes: "Has to be built rather than just activated."
+  - id: lodestone-fremennik-province
+    name: "Fremennik Province lodestone"
+    kind: "lodestone"
+    page: "Fremennik Province lodestone"
+    destination: "East of Rellekka"
+    is_members: true
+    areas: ["Fremennik Province", "Rellekka", "Keldagrim"]
+    tags: ["fishing"]
+    aliases: ["Rellekka lodestone"]
+    unlock_requirements:
+      - { manual: "lodestone:fremennik-province", label: "Fremennik Province lodestone activated" }
+  - id: lodestone-karamja
+    name: "Karamja lodestone"
+    kind: "lodestone"
+    page: "Karamja lodestone"
+    destination: "South-west of Brimhaven, near Brimhaven Dungeon"
+    is_members: true
+    areas: ["Karamja", "Brimhaven", "Brimhaven Dungeon", "Tai Bwo Wannai"]
+    tags: ["fishing", "slayer"]
+    unlock_requirements:
+      - { manual: "lodestone:karamja", label: "Karamja lodestone activated" }
+  - id: lodestone-lunar-isle
+    name: "Lunar Isle lodestone"
+    kind: "lodestone"
+    page: "Lunar Isle lodestone"
+    destination: "South-west of the Lunar Isle bank"
+    is_members: true
+    areas: ["Lunar Isle", "Astral altar"]
+    tags: ["bank", "runecrafting"]
+    unlock_requirements:
+      - { quest: "Lunar Diplomacy" }
+      - { manual: "lodestone:lunar-isle", label: "Lunar Isle lodestone activated" }
+  - id: lodestone-menaphos
+    name: "Menaphos lodestone"
+    kind: "lodestone"
+    page: "Menaphos lodestone"
+    destination: "Centre of Menaphos"
+    is_members: true
+    areas: ["Menaphos", "Sophanem", "Shifting Tombs"]
+    tags: ["bank", "slayer"]
+    unlock_requirements:
+      - { quest_started: "The Jack of Spades" }
+      - { manual: "lodestone:menaphos", label: "Menaphos lodestone activated" }
+  - id: lodestone-ooglog
+    name: "Oo'glog lodestone"
+    kind: "lodestone"
+    page: "Oo'glog lodestone"
+    destination: "North wall of Oo'glog, near the Monastery of Ascension"
+    is_members: true
+    areas: ["Oo'glog", "Feldip Hills", "Monastery of Ascension"]
+    tags: ["bank", "spa"]
+    unlock_requirements:
+      - { manual: "lodestone:ooglog", label: "Oo'glog lodestone activated" }
+  - id: lodestone-port-sarim
+    name: "Port Sarim lodestone"
+    kind: "lodestone"
+    page: "Port Sarim lodestone"
+    destination: "South of Gerrant's Fishy Business"
+    is_members: false
+    areas: ["Port Sarim", "Rimmington", "Mudskipper Point"]
+    tags: ["fishing", "charter ship"]
+    unlock_requirements:
+      - { manual: "lodestone:port-sarim", label: "Port Sarim lodestone activated" }
+  - id: lodestone-prifddinas
+    name: "Prifddinas lodestone"
+    kind: "lodestone"
+    page: "Prifddinas lodestone"
+    destination: "Tower of Voices, Prifddinas"
+    is_members: true
+    areas: ["Prifddinas", "Tower of Voices", "Tirannwn"]
+    tags: ["bank", "voice of seren", "skilling hub"]
+    aliases: ["Priff"]
+    unlock_requirements:
+      - { quest: "Plague's End" }
+      - { manual: "lodestone:prifddinas", label: "Prifddinas lodestone activated" }
+  - id: lodestone-seers-village
+    name: "Seers' Village lodestone"
+    kind: "lodestone"
+    page: "Seers' Village lodestone"
+    destination: "South of the Forester's Arms"
+    is_members: true
+    areas: ["Seers' Village", "Camelot", "Kandarin", "Hemenster"]
+    tags: ["bank", "flax", "woodcutting"]
+    unlock_requirements:
+      - { manual: "lodestone:seers-village", label: "Seers' Village lodestone activated" }
+  - id: lodestone-taverley
+    name: "Taverley lodestone"
+    kind: "lodestone"
+    page: "Taverley lodestone"
+    destination: "South of the player-owned house portal"
+    is_members: false
+    areas: ["Taverley", "Taverley Dungeon", "White Wolf Mountain"]
+    tags: ["herblore", "summoning obelisk"]
+    unlock_requirements:
+      - { manual: "lodestone:taverley", label: "Taverley lodestone activated" }
+  - id: lodestone-tirannwn
+    name: "Tirannwn lodestone"
+    kind: "lodestone"
+    page: "Tirannwn lodestone"
+    destination: "Clearing with the Elf Tracker"
+    is_members: true
+    areas: ["Tirannwn", "Isafdar", "Tyras Camp", "Lletya"]
+    tags: ["elves"]
+    unlock_requirements:
+      - { quest_started: "Regicide" }
+      - { manual: "lodestone:tirannwn", label: "Tirannwn lodestone activated" }
+  - id: lodestone-varrock
+    name: "Varrock lodestone"
+    kind: "lodestone"
+    page: "Varrock lodestone"
+    destination: "South gate of Varrock"
+    is_members: false
+    areas: ["Varrock", "Misthalin", "Blue Moon Inn", "Champions' Guild"]
+    tags: ["bank", "rune shop", "smithing"]
+    unlock_requirements:
+      - { manual: "lodestone:varrock", label: "Varrock lodestone activated" }
+  - id: lodestone-wendlewick
+    name: "Wendlewick lodestone"
+    kind: "lodestone"
+    page: "Wendlewick lodestone"
+    destination: "North of the Wendlewick lighthouse"
+    is_members: false
+    areas: ["Wendlewick", "Havenhythe"]
+    tags: ["havenhythe"]
+    unlock_requirements:
+      - { quest: "Visions of Havenhythe" }
+      - { manual: "lodestone:wendlewick", label: "Wendlewick lodestone activated" }
+  - id: lodestone-wilderness-crater
+    name: "Wilderness Crater lodestone"
+    kind: "lodestone"
+    page: "Wilderness Crater lodestone"
+    destination: "South of the crater, level 15 Wilderness"
+    is_members: false
+    areas: ["Wilderness", "Wilderness Crater"]
+    tags: ["wilderness", "dangerous"]
+    unlock_requirements:
+      - { manual: "lodestone:wilderness-crater", label: "Wilderness Crater lodestone activated" }
+    notes: "Lands in the Wilderness."
+  - id: lodestone-yanille
+    name: "Yanille lodestone"
+    kind: "lodestone"
+    page: "Yanille lodestone"
+    destination: "Outside the west gate of Yanille"
+    is_members: true
+    areas: ["Yanille", "Wizards' Guild", "Castle Wars"]
+    tags: ["bank", "magic shop"]
+    unlock_requirements:
+      - { manual: "lodestone:yanille", label: "Yanille lodestone activated" }
+
+teleports:
+  - id: ardougne-cloak-monastery
+    name: "Ardougne cloak 1 – Kandarin Monastery"
+    kind: "achievement_reward"
+    page: "Ardougne cloak 1"
+    destination: "Kandarin Monastery, south of Ardougne"
+    is_members: true
+    areas: ["Kandarin Monastery", "Ardougne", "Ardougne Monastery"]
+    tags: ["prayer altar", "fairy ring nearby"]
+    aliases: ["Ardy cloak"]
+    unlock_requirements:
+      - { manual: "item:ardougne-cloak-1", label: "Ardougne cloak 1 (Easy Ardougne achievements)" }
+    notes: "Unlimited. Fairy ring DJP is a short walk away."
+  - id: ardougne-cloak-farm
+    name: "Ardougne cloak 2 – Manor Farm"
+    kind: "achievement_reward"
+    page: "Ardougne cloak 2"
+    destination: "Manor Farm, north of East Ardougne"
+    is_members: true
+    areas: ["Manor Farm", "Ardougne"]
+    tags: ["farming patch", "player-owned farm", "spirit tree nearby"]
+    aliases: ["Ardy cloak"]
+    unlock_requirements:
+      - { manual: "item:ardougne-cloak-2", label: "Ardougne cloak 2 (Medium Ardougne achievements)" }
+  - id: duelling-hets-oasis
+    name: "Ring of duelling – Het's Oasis"
+    kind: "enchanted_jewellery"
+    page: "Ring of duelling"
+    destination: "Het's Oasis"
+    is_members: true
+    areas: ["Het's Oasis", "Al Kharid", "Kharidian Desert"]
+    tags: ["agility"]
+    unlock_requirements:
+      - { manual: "item:ring-of-duelling", label: "A charged ring of duelling" }
+  - id: duelling-castle-wars
+    name: "Ring of duelling – Castle Wars"
+    kind: "enchanted_jewellery"
+    page: "Ring of duelling"
+    destination: "Castle Wars lobby"
+    is_members: true
+    areas: ["Castle Wars", "Yanille", "Feldip Hills"]
+    tags: ["bank"]
+    unlock_requirements:
+      - { manual: "item:ring-of-duelling", label: "A charged ring of duelling" }
+  - id: duelling-warforge
+    name: "Ring of duelling – Warforge Dig Site"
+    kind: "enchanted_jewellery"
+    page: "Ring of duelling"
+    destination: "Warforge Dig Site, southern Feldip Hills"
+    is_members: true
+    areas: ["Warforge Dig Site", "Feldip Hills"]
+    tags: ["archaeology", "spirit tree nearby"]
+    unlock_requirements:
+      - { manual: "item:ring-of-duelling", label: "A charged ring of duelling" }
+  - id: slaying-sumona
+    name: "Ring of slaying – Sumona"
+    kind: "enchanted_jewellery"
+    page: "Ring of slaying"
+    destination: "Sumona in Pollnivneach"
+    is_members: true
+    areas: ["Pollnivneach", "Kharidian Desert"]
+    tags: ["slayer master", "slayer"]
+    unlock_requirements:
+      - { manual: "item:ring-of-slaying", label: "A charged ring of slaying" }
+  - id: slaying-tower
+    name: "Ring of slaying – Slayer Tower"
+    kind: "enchanted_jewellery"
+    page: "Ring of slaying"
+    destination: "Morytania Slayer Tower"
+    is_members: true
+    areas: ["Slayer Tower", "Morytania", "Canifis"]
+    tags: ["slayer"]
+    unlock_requirements:
+      - { manual: "item:ring-of-slaying", label: "A charged ring of slaying" }
+  - id: slaying-fremennik
+    name: "Ring of slaying – Fremennik Slayer Dungeon"
+    kind: "enchanted_jewellery"
+    page: "Ring of slaying"
+    destination: "Fremennik Slayer Dungeon"
+    is_members: true
+    areas: ["Fremennik Slayer Dungeon", "Fremennik Province"]
+    tags: ["slayer"]
+    unlock_requirements:
+      - { manual: "item:ring-of-slaying", label: "A charged ring of slaying" }
+  - id: slaying-tarn
+    name: "Ring of slaying – Tarn's Lair"
+    kind: "enchanted_jewellery"
+    page: "Ring of slaying"
+    destination: "Tarn's Lair, Morytania"
+    is_members: true
+    areas: ["Tarn's Lair", "Lair of Tarn Razorlor", "Morytania"]
+    tags: ["slayer"]
+    unlock_requirements:
+      - { manual: "item:ring-of-slaying", label: "A charged ring of slaying" }
+      - { quest: "Haunted Mine" }
+  - id: ring-of-kinship
+    name: "Ring of kinship – Daemonheim"
+    kind: "quest_or_reward_item"
+    page: "Ring of kinship"
+    destination: "Daemonheim"
+    is_members: false
+    areas: ["Daemonheim"]
+    tags: ["dungeoneering", "bank"]
+    unlock_requirements:
+      - { manual: "item:ring-of-kinship", label: "Ring of kinship" }
+    notes: "Unlimited, and works for free players."
+  - id: games-barbarian-outpost
+    name: "Games necklace – Barbarian Outpost"
+    kind: "enchanted_jewellery"
+    page: "Games necklace"
+    destination: "Barbarian Outpost"
+    is_members: true
+    areas: ["Barbarian Outpost"]
+    tags: ["agility", "barbarian assault"]
+    unlock_requirements:
+      - { manual: "item:games-necklace", label: "A charged games necklace" }
+  - id: games-troll-invasion
+    name: "Games necklace – Troll Invasion"
+    kind: "enchanted_jewellery"
+    page: "Games necklace"
+    destination: "Troll Invasion, Burthorpe"
+    is_members: true
+    areas: ["Burthorpe", "Troll Invasion"]
+    tags: ["minigame"]
+    unlock_requirements:
+      - { manual: "item:games-necklace", label: "A charged games necklace" }
+  - id: games-corporeal-beast
+    name: "Games necklace – Corporeal Beast"
+    kind: "enchanted_jewellery"
+    page: "Games necklace"
+    destination: "Corporeal Beast cave"
+    is_members: true
+    areas: ["Corporeal Beast"]
+    tags: ["boss", "dangerous"]
+    unlock_requirements:
+      - { manual: "item:games-necklace", label: "A charged games necklace" }
+      - { quest: "Summer's End" }
+  - id: games-tears-of-guthix
+    name: "Games necklace – Tears of Guthix"
+    kind: "enchanted_jewellery"
+    page: "Games necklace"
+    destination: "Tears of Guthix cave"
+    is_members: true
+    areas: ["Tears of Guthix", "Lumbridge Swamp Caves"]
+    tags: ["weekly", "minigame"]
+    unlock_requirements:
+      - { manual: "item:games-necklace", label: "A charged games necklace" }
+      - { quest: "Tears of Guthix" }
+  - id: games-agoroth
+    name: "Games necklace – Agoroth"
+    kind: "enchanted_jewellery"
+    page: "Games necklace"
+    destination: "Agoroth, Ashdale Caves"
+    is_members: true
+    areas: ["Agoroth", "Ashdale"]
+    tags: ["weekly", "boss", "bank"]
+    unlock_requirements:
+      - { manual: "item:games-necklace", label: "A charged games necklace" }
+      - { quest: "A Shadow over Ashdale" }
+  - id: skills-fishing
+    name: "Skills necklace – Fishing Guild"
+    kind: "enchanted_jewellery"
+    page: "Skills necklace"
+    destination: "Fishing Guild"
+    is_members: true
+    areas: ["Fishing Guild", "Hemenster"]
+    tags: ["fishing", "bank"]
+    unlock_requirements:
+      - { manual: "item:skills-necklace", label: "A charged skills necklace" }
+  - id: skills-mining
+    name: "Skills necklace – Mining Guild"
+    kind: "enchanted_jewellery"
+    page: "Skills necklace"
+    destination: "Above the Mining Guild, south-east Falador"
+    is_members: true
+    areas: ["Mining Guild", "Artisans' Workshop", "Falador"]
+    tags: ["mining", "smithing", "runite"]
+    unlock_requirements:
+      - { manual: "item:skills-necklace", label: "A charged skills necklace" }
+    notes: "Entering the guild needs 60 Mining. The Artisans' Workshop is just to the east."
+  - id: skills-crafting
+    name: "Skills necklace – Crafting Guild"
+    kind: "enchanted_jewellery"
+    page: "Skills necklace"
+    destination: "Crafting Guild"
+    is_members: true
+    areas: ["Crafting Guild", "Rimmington"]
+    tags: ["crafting"]
+    unlock_requirements:
+      - { manual: "item:skills-necklace", label: "A charged skills necklace" }
+  - id: skills-cooking
+    name: "Skills necklace – Cooks' Guild"
+    kind: "enchanted_jewellery"
+    page: "Skills necklace"
+    destination: "Cooks' Guild, west Varrock"
+    is_members: true
+    areas: ["Cooks' Guild", "Cooking Guild", "Grand Exchange", "Varrock"]
+    tags: ["cooking"]
+    unlock_requirements:
+      - { manual: "item:skills-necklace", label: "A charged skills necklace" }
+  - id: skills-invention
+    name: "Skills necklace – Invention Guild"
+    kind: "enchanted_jewellery"
+    page: "Skills necklace"
+    destination: "Invention Guild"
+    is_members: true
+    areas: ["Invention Guild"]
+    tags: ["invention"]
+    unlock_requirements:
+      - { manual: "item:skills-necklace", label: "A charged skills necklace" }
+  - id: skills-farming
+    name: "Skills necklace – Farming Guild"
+    kind: "enchanted_jewellery"
+    page: "Skills necklace"
+    destination: "Farming Guild"
+    is_members: true
+    areas: ["Farming Guild"]
+    tags: ["farming"]
+    unlock_requirements:
+      - { manual: "item:skills-necklace", label: "A charged skills necklace" }
+  - id: skills-runecrafting
+    name: "Skills necklace – Runecrafting Guild"
+    kind: "enchanted_jewellery"
+    page: "Skills necklace"
+    destination: "Runecrafting Guild, Wizards' Tower"
+    is_members: true
+    areas: ["Runecrafting Guild", "Wizards' Tower"]
+    tags: ["runecrafting"]
+    unlock_requirements:
+      - { manual: "item:skills-necklace", label: "A charged skills necklace" }
+  - id: glory-edgeville
+    name: "Amulet of glory – Edgeville"
+    kind: "enchanted_jewellery"
+    page: "Amulet of glory"
+    destination: "Edgeville"
+    is_members: true
+    areas: ["Edgeville"]
+    tags: ["bank", "wilderness"]
+    aliases: ["Glory"]
+    unlock_requirements:
+      - { manual: "item:amulet-of-glory", label: "A charged amulet of glory" }
+  - id: glory-karamja
+    name: "Amulet of glory – Karamja"
+    kind: "enchanted_jewellery"
+    page: "Amulet of glory"
+    destination: "Musa Point, Karamja"
+    is_members: true
+    areas: ["Karamja", "Musa Point"]
+    tags: ["fishing"]
+    aliases: ["Glory"]
+    unlock_requirements:
+      - { manual: "item:amulet-of-glory", label: "A charged amulet of glory" }
+  - id: glory-draynor
+    name: "Amulet of glory – Draynor Village"
+    kind: "enchanted_jewellery"
+    page: "Amulet of glory"
+    destination: "Draynor Village"
+    is_members: true
+    areas: ["Draynor Village"]
+    tags: ["bank"]
+    aliases: ["Glory"]
+    unlock_requirements:
+      - { manual: "item:amulet-of-glory", label: "A charged amulet of glory" }
+  - id: glory-al-kharid
+    name: "Amulet of glory – Al Kharid"
+    kind: "enchanted_jewellery"
+    page: "Amulet of glory"
+    destination: "Shantay Pass, Al Kharid"
+    is_members: true
+    areas: ["Al Kharid", "Shantay Pass", "Kharidian Desert"]
+    tags: ["bank", "magic carpet"]
+    aliases: ["Glory"]
+    unlock_requirements:
+      - { manual: "item:amulet-of-glory", label: "A charged amulet of glory" }
+  - id: combat-warriors
+    name: "Combat bracelet – Warriors' Guild"
+    kind: "enchanted_jewellery"
+    page: "Combat bracelet"
+    destination: "Warriors' Guild"
+    is_members: true
+    areas: ["Warriors' Guild", "Burthorpe"]
+    tags: ["combat"]
+    unlock_requirements:
+      - { manual: "item:combat-bracelet", label: "A charged combat bracelet" }
+  - id: combat-ranging
+    name: "Combat bracelet – Ranging Guild"
+    kind: "enchanted_jewellery"
+    page: "Combat bracelet"
+    destination: "Ranging Guild"
+    is_members: true
+    areas: ["Ranging Guild", "Hemenster", "Seers' Village"]
+    tags: ["ranged"]
+    unlock_requirements:
+      - { manual: "item:combat-bracelet", label: "A charged combat bracelet" }
+  - id: wealth-ge
+    name: "Ring of wealth – Grand Exchange"
+    kind: "enchanted_jewellery"
+    page: "Ring of wealth"
+    destination: "Grand Exchange, Varrock"
+    is_members: true
+    areas: ["Grand Exchange", "Varrock", "Cooks' Guild"]
+    tags: ["bank", "grand exchange"]
+    aliases: ["RoW"]
+    unlock_requirements:
+      - { manual: "item:ring-of-wealth", label: "A charged ring of wealth" }
+    notes: "Ring of Fortune and Luck of the Dwarves share this teleport without charges."
+  - id: wealth-miscellania
+    name: "Ring of wealth – Miscellania"
+    kind: "enchanted_jewellery"
+    page: "Ring of wealth"
+    destination: "Miscellania"
+    is_members: true
+    areas: ["Miscellania", "Etceteria"]
+    tags: ["kingdom"]
+    unlock_requirements:
+      - { manual: "item:ring-of-wealth", label: "A charged ring of wealth" }
+      - { quest: "Throne of Miscellania" }
+  - id: travellers-outpost
+    name: "Traveller's necklace – The Outpost"
+    kind: "enchanted_jewellery"
+    page: "Traveller's necklace"
+    destination: "The Outpost, north-west of Ardougne"
+    is_members: true
+    areas: ["The Outpost", "Ardougne", "Arandar"]
+    tags: ["world gate nearby"]
+    unlock_requirements:
+      - { manual: "item:travellers-necklace", label: "A charged traveller's necklace" }
+  - id: travellers-wizards-tower
+    name: "Traveller's necklace – Wizards' Tower"
+    kind: "enchanted_jewellery"
+    page: "Traveller's necklace"
+    destination: "Wizards' Tower"
+    is_members: true
+    areas: ["Wizards' Tower"]
+    tags: ["runecrafting"]
+    unlock_requirements:
+      - { manual: "item:travellers-necklace", label: "A charged traveller's necklace" }
+  - id: digsite-pendant
+    name: "Dig Site pendant – Varrock Dig Site"
+    kind: "enchanted_jewellery"
+    page: "Dig Site pendant"
+    destination: "Varrock Dig Site"
+    is_members: true
+    areas: ["Varrock Dig Site", "Exam Centre", "Senntisten"]
+    tags: ["archaeology"]
+    unlock_requirements:
+      - { manual: "item:digsite-pendant", label: "A charged Dig Site pendant" }
+      - { quest: "The Dig Site" }
+  - id: luck-of-the-dwarves-keldagrim
+    name: "Luck of the Dwarves – Keldagrim"
+    kind: "enchanted_jewellery"
+    page: "Luck of the Dwarves"
+    destination: "Keldagrim"
+    is_members: true
+    areas: ["Keldagrim"]
+    tags: ["bank", "blast furnace"]
+    aliases: ["LotD"]
+    unlock_requirements:
+      - { manual: "item:luck-of-the-dwarves", label: "Luck of the Dwarves" }
+      - { manual: "visited:keldagrim", label: "Keldagrim introduction seen" }
+  - id: passage-of-the-abyss
+    name: "Passage of the abyss"
+    kind: "enchanted_jewellery"
+    page: "Passage of the abyss"
+    destination: "Wherever the jewellery stored in it goes"
+    is_members: true
+    areas: ["Configurable"]
+    tags: ["utility"]
+    aliases: ["PotA"]
+    unlock_requirements:
+      - { manual: "item:passage-of-the-abyss", label: "Passage of the abyss" }
+    notes: "Holds up to six kinds of compactable jewellery. Making one needs 118 Invention."
+  - id: archaeology-journal
+    name: "Archaeology journal – Archaeology Campus"
+    kind: "quest_or_reward_item"
+    page: "Archaeology journal"
+    destination: "Archaeology Guild, east of Varrock"
+    is_members: false
+    areas: ["Archaeology Campus", "Archaeology Guild", "Varrock Dig Site", "Exam Centre"]
+    tags: ["archaeology", "bank"]
+    unlock_requirements:
+      - { manual: "item:archaeology-journal", label: "Archaeology journal" }
+    notes: "Unlimited, and works for free players."
+  - id: wars-retreat
+    name: "War's Retreat Teleport"
+    kind: "spell"
+    page: "War's Retreat Teleport"
+    destination: "War's Retreat"
+    is_members: false
+    areas: ["War's Retreat"]
+    tags: ["bank", "boss portals", "prayer altar"]
+    aliases: ["Wars"]
+    unlock_requirements:
+      - { manual: "spell:wars-retreat", label: "War's Retreat Teleport unlocked (10 boss kills)" }
+  - id: max-guild
+    name: "Max guild Teleport"
+    kind: "spell"
+    page: "Max guild Teleport"
+    destination: "Max Guild, Prifddinas"
+    is_members: true
+    areas: ["Max Guild", "Prifddinas"]
+    tags: ["bank", "boss portal", "skill portals"]
+    aliases: ["Max guild"]
+    unlock_requirements:
+      - { quest: "Plague's End" }
+      - { manual: "spell:max-guild", label: "Max guild Teleport (level 99 in all skills)" }
+  - id: drakan-medallion-darkmeyer
+    name: "Drakan's medallion – Darkmeyer"
+    kind: "quest_or_reward_item"
+    page: "Drakan's medallion"
+    destination: "Darkmeyer"
+    is_members: true
+    areas: ["Darkmeyer", "Morytania"]
+    tags: ["prayer altar", "thieving"]
+    unlock_requirements:
+      - { quest: "The Branches of Darkmeyer" }
+  - id: drakan-medallion-burgh
+    name: "Drakan's medallion – Burgh de Rott"
+    kind: "quest_or_reward_item"
+    page: "Drakan's medallion"
+    destination: "Burgh de Rott"
+    is_members: true
+    areas: ["Burgh de Rott", "Morytania"]
+    tags: ["bank"]
+    unlock_requirements:
+      - { quest: "The Branches of Darkmeyer" }
+  - id: drakan-medallion-barrows
+    name: "Drakan's medallion – Barrows"
+    kind: "quest_or_reward_item"
+    page: "Drakan's medallion"
+    destination: "Barrows"
+    is_members: true
+    areas: ["Barrows", "Mort'ton", "Morytania"]
+    tags: ["boss"]
+    unlock_requirements:
+      - { quest: "The Branches of Darkmeyer" }
+  - id: ectophial
+    name: "Ectophial"
+    kind: "quest_or_reward_item"
+    page: "Ectophial"
+    destination: "Ectofuntus, Port Phasmatys"
+    is_members: true
+    areas: ["Port Phasmatys", "Ectofuntus", "Morytania"]
+    tags: ["bank", "farming patch", "charter ship", "fairy ring nearby"]
+    unlock_requirements:
+      - { quest: "Ghosts Ahoy" }
+    notes: "Unlimited. Fairy ring ALQ is close by."
+  - id: enchanted-lyre
+    name: "Enchanted lyre – Rellekka"
+    kind: "quest_or_reward_item"
+    page: "Enchanted lyre"
+    destination: "Rellekka docks"
+    is_members: true
+    areas: ["Rellekka", "Fremennik Province"]
+    tags: ["fishing"]
+    unlock_requirements:
+      - { quest: "The Fremennik Trials" }
+      - { manual: "item:enchanted-lyre", label: "A charged enchanted lyre" }
+  - id: explorers-ring-cabbage
+    name: "Explorer's ring 3 – cabbage patch"
+    kind: "achievement_reward"
+    page: "Explorer's ring 3"
+    destination: "Cabbage patch south of Falador"
+    is_members: true
+    areas: ["Falador", "Falador farm", "Port Sarim", "Artisans' Workshop"]
+    tags: ["farming patch", "dairy churn"]
+    aliases: ["Cabbage port"]
+    unlock_requirements:
+      - { manual: "item:explorers-ring-3", label: "Explorer's ring 3 (Medium Lumbridge achievements)" }
+  - id: karamja-gloves
+    name: "Karamja gloves 3 – Shilo Village mine"
+    kind: "achievement_reward"
+    page: "Karamja gloves 3"
+    destination: "Gem mine under Shilo Village"
+    is_members: true
+    areas: ["Shilo Village", "Karamja"]
+    tags: ["mining", "gems"]
+    unlock_requirements:
+      - { manual: "item:karamja-gloves-3", label: "Karamja gloves 3 (Hard Karamja achievements)" }
+  - id: desert-amulet
+    name: "Desert amulet 2 – Nardah"
+    kind: "achievement_reward"
+    page: "Desert amulet 2"
+    destination: "Nardah"
+    is_members: true
+    areas: ["Nardah", "Kharidian Desert"]
+    tags: ["herblore", "prayer altar"]
+    unlock_requirements:
+      - { manual: "item:desert-amulet-2", label: "Desert amulet 2 (Medium Desert achievements)" }
+  - id: morytania-legs
+    name: "Morytania legs 2 – slime pit"
+    kind: "achievement_reward"
+    page: "Morytania legs 2"
+    destination: "Slime pit beneath the Ectofuntus"
+    is_members: true
+    areas: ["Ectofuntus", "Port Phasmatys", "Morytania"]
+    tags: ["prayer"]
+    unlock_requirements:
+      - { manual: "item:morytania-legs-2", label: "Morytania legs 2 (Medium Morytania achievements)" }
+  - id: tirannwn-quiver-lletya
+    name: "Tirannwn quiver 1 – Lletya"
+    kind: "achievement_reward"
+    page: "Tirannwn quiver 1"
+    destination: "Lletya"
+    is_members: true
+    areas: ["Lletya", "Tirannwn", "Isafdar"]
+    tags: ["bank", "elves"]
+    unlock_requirements:
+      - { manual: "item:tirannwn-quiver-1", label: "Tirannwn quiver 1 (Easy Tirannwn achievements)" }
+  - id: crystal-teleport-seed
+    name: "Crystal teleport seed – Lletya"
+    kind: "quest_or_reward_item"
+    page: "Crystal teleport seed"
+    destination: "Lletya"
+    is_members: true
+    areas: ["Lletya", "Tirannwn", "Isafdar"]
+    tags: ["bank", "elves"]
+    unlock_requirements:
+      - { quest_started: "Mourning's End Part I" }
+      - { manual: "item:crystal-teleport-seed", label: "A charged crystal teleport seed" }
+  - id: wicked-hood
+    name: "Wicked hood – Runecrafting Guild"
+    kind: "quest_or_reward_item"
+    page: "Wicked hood"
+    destination: "Runecrafting Guild, Wizards' Tower"
+    is_members: true
+    areas: ["Runecrafting Guild", "Wizards' Tower"]
+    tags: ["runecrafting", "rune altars"]
+    unlock_requirements:
+      - { manual: "item:wicked-hood", label: "Wicked hood" }
+  - id: tokkul-zo
+    name: "TokKul-Zo – TzHaar City"
+    kind: "quest_or_reward_item"
+    page: "TokKul-Zo"
+    destination: "TzHaar City"
+    is_members: true
+    areas: ["TzHaar City", "Fight Cave", "Karamja"]
+    tags: ["bank", "fairy ring nearby"]
+    unlock_requirements:
+      - { quest: "The Elder Kiln" }
+    notes: "Needs a charge to be held, but does not spend any."
+  - id: skull-of-remembrance
+    name: "Skull of Remembrance – Black Knights' Fortress"
+    kind: "quest_or_reward_item"
+    page: "Skull of Remembrance"
+    destination: "Black Knights' Fortress"
+    is_members: true
+    areas: ["Black Knights' Fortress", "Ice Mountain"]
+    tags: ["bank"]
+    unlock_requirements:
+      - { quest: "The Death of Chivalry" }
+  - id: invitation-box
+    name: "Invitation box – Empyrean Citadel"
+    kind: "quest_or_reward_item"
+    page: "Invitation box"
+    destination: "Empyrean Citadel"
+    is_members: true
+    areas: ["Empyrean Citadel", "Silvarea"]
+    tags: ["quest", "city"]
+    unlock_requirements:
+      - { quest: "Missing, Presumed Death" }
+  - id: cape-of-legends
+    name: "Cape of legends – Legends' Guild"
+    kind: "quest_or_reward_item"
+    page: "Cape of legends"
+    destination: "Legends' Guild"
+    is_members: true
+    areas: ["Legends' Guild", "Ardougne"]
+    tags: ["jewellery recharge"]
+    unlock_requirements:
+      - { quest: "Legends' Quest" }
+  - id: spell-varrock
+    name: "Varrock Teleport"
+    kind: "spell"
+    page: "Varrock Teleport"
+    destination: "Varrock square"
+    is_members: false
+    areas: ["Varrock", "Blue Moon Inn"]
+    tags: ["bank"]
+    unlock_requirements:
+      - { skill: "Magic", level: 25 }
+  - id: spell-camelot
+    name: "Camelot Teleport"
+    kind: "spell"
+    page: "Camelot Teleport"
+    destination: "Outside Camelot"
+    is_members: true
+    areas: ["Camelot", "Seers' Village"]
+    tags: ["bank"]
+    unlock_requirements:
+      - { skill: "Magic", level: 45 }
+  - id: spell-ardougne
+    name: "Ardougne Teleport"
+    kind: "spell"
+    page: "Ardougne Teleport"
+    destination: "East Ardougne market"
+    is_members: true
+    areas: ["Ardougne", "East Ardougne"]
+    tags: ["market"]
+    unlock_requirements:
+      - { skill: "Magic", level: 51 }
+      - { quest: "Plague City" }
+  - id: spell-south-feldip
+    name: "South Feldip Hills Teleport"
+    kind: "spell"
+    page: "South Feldip Hills Teleport"
+    destination: "Southern Feldip Hills"
+    is_members: true
+    areas: ["Feldip Hills", "Warforge Dig Site"]
+    tags: ["spirit tree nearby"]
+    unlock_requirements:
+      - { skill: "Magic", level: 10 }
+  - id: fairy-ring-bkr
+    name: "Fairy ring BKR"
+    kind: "network"
+    page: "Fairy ring"
+    destination: "Mort Myre, south of Canifis"
+    is_members: true
+    areas: ["Mort Myre", "Canifis", "Morytania"]
+    tags: ["fairy ring", "farming"]
+    aliases: ["BKR"]
+    unlock_requirements:
+      - { quest_started: "A Fairy Tale II - Cure a Queen" }
+    notes: "Needs a dramen or lunar staff until A Fairy Tale III is completed."
+  - id: fairy-ring-ajr
+    name: "Fairy ring AJR"
+    kind: "network"
+    page: "Fairy ring"
+    destination: "Slayer cave south-east of Rellekka"
+    is_members: true
+    areas: ["Fremennik Slayer Dungeon", "Fremennik Province"]
+    tags: ["fairy ring", "slayer"]
+    aliases: ["AJR"]
+    unlock_requirements:
+      - { quest_started: "A Fairy Tale II - Cure a Queen" }
+    notes: "Needs a dramen or lunar staff until A Fairy Tale III is completed."
+  - id: fairy-ring-biq
+    name: "Fairy ring BIQ"
+    kind: "network"
+    page: "Fairy ring"
+    destination: "Near the Kalphite Hive"
+    is_members: true
+    areas: ["Kalphite Hive", "Shantay Pass", "Kharidian Desert"]
+    tags: ["fairy ring", "boss", "slayer"]
+    aliases: ["BIQ"]
+    unlock_requirements:
+      - { quest_started: "A Fairy Tale II - Cure a Queen" }
+    notes: "Needs a dramen or lunar staff until A Fairy Tale III is completed."
+  - id: fairy-ring-blr
+    name: "Fairy ring BLR"
+    kind: "network"
+    page: "Fairy ring"
+    destination: "Legends' Guild"
+    is_members: true
+    areas: ["Legends' Guild", "Ardougne"]
+    tags: ["fairy ring"]
+    aliases: ["BLR"]
+    unlock_requirements:
+      - { quest_started: "A Fairy Tale II - Cure a Queen" }
+    notes: "Needs a dramen or lunar staff until A Fairy Tale III is completed."
+  - id: fairy-ring-ciq
+    name: "Fairy ring CIQ"
+    kind: "network"
+    page: "Fairy ring"
+    destination: "North-west of Yanille"
+    is_members: true
+    areas: ["Yanille", "Tree Gnome Village", "Castle Wars"]
+    tags: ["fairy ring", "farming patch"]
+    aliases: ["CIQ"]
+    unlock_requirements:
+      - { quest_started: "A Fairy Tale II - Cure a Queen" }
+    notes: "Needs a dramen or lunar staff until A Fairy Tale III is completed."
+  - id: fairy-ring-cip
+    name: "Fairy ring CIP"
+    kind: "network"
+    page: "Fairy ring"
+    destination: "Miscellania"
+    is_members: true
+    areas: ["Miscellania"]
+    tags: ["fairy ring", "kingdom"]
+    aliases: ["CIP"]
+    unlock_requirements:
+      - { quest_started: "A Fairy Tale II - Cure a Queen" }
+      - { quest: "The Fremennik Trials" }
+    notes: "Needs a dramen or lunar staff until A Fairy Tale III is completed."
+  - id: fairy-ring-dkr
+    name: "Fairy ring DKR"
+    kind: "network"
+    page: "Fairy ring"
+    destination: "Edgeville"
+    is_members: true
+    areas: ["Edgeville", "Grand Exchange"]
+    tags: ["fairy ring", "bank"]
+    aliases: ["DKR"]
+    unlock_requirements:
+      - { quest_started: "A Fairy Tale II - Cure a Queen" }
+    notes: "Needs a dramen or lunar staff until A Fairy Tale III is completed."
+  - id: fairy-ring-dlr
+    name: "Fairy ring DLR"
+    kind: "network"
+    page: "Fairy ring"
+    destination: "Poison Waste, south of Isafdar"
+    is_members: true
+    areas: ["Poison Waste", "Isafdar", "Tirannwn"]
+    tags: ["fairy ring"]
+    aliases: ["DLR"]
+    unlock_requirements:
+      - { quest_started: "A Fairy Tale II - Cure a Queen" }
+    notes: "Needs a dramen or lunar staff until A Fairy Tale III is completed."
+  - id: fairy-ring-djs
+    name: "Fairy ring DJS"
+    kind: "network"
+    page: "Fairy ring"
+    destination: "Prifddinas, Clan Amlodd"
+    is_members: true
+    areas: ["Prifddinas"]
+    tags: ["fairy ring", "summoning obelisk"]
+    aliases: ["DJS"]
+    unlock_requirements:
+      - { quest_started: "A Fairy Tale II - Cure a Queen" }
+      - { quest: "Plague's End" }
+    notes: "Needs a dramen or lunar staff until A Fairy Tale III is completed."
+  - id: fairy-ring-alq
+    name: "Fairy ring ALQ"
+    kind: "network"
+    page: "Fairy ring"
+    destination: "Haunted Woods, east of Canifis"
+    is_members: true
+    areas: ["Haunted Woods", "Port Phasmatys", "Morytania"]
+    tags: ["fairy ring"]
+    aliases: ["ALQ"]
+    unlock_requirements:
+      - { quest_started: "A Fairy Tale II - Cure a Queen" }
+    notes: "Needs a dramen or lunar staff until A Fairy Tale III is completed."
+  - id: fairy-ring-blp
+    name: "Fairy ring BLP"
+    kind: "network"
+    page: "Fairy ring"
+    destination: "TzHaar area"
+    is_members: true
+    areas: ["TzHaar City", "Fight Cave"]
+    tags: ["fairy ring", "boss"]
+    aliases: ["BLP"]
+    unlock_requirements:
+      - { quest_started: "A Fairy Tale II - Cure a Queen" }
+    notes: "Needs a dramen or lunar staff until A Fairy Tale III is completed."
+  - id: spirit-tree-tree-gnome-village
+    name: "Spirit tree – Tree Gnome Village"
+    kind: "network"
+    page: "Spirit tree"
+    destination: "Tree Gnome Village"
+    is_members: true
+    areas: ["Tree Gnome Village"]
+    tags: ["spirit tree"]
+    unlock_requirements:
+      - { quest: "Tree Gnome Village" }
+  - id: spirit-tree-tree-gnome-stronghold
+    name: "Spirit tree – Tree Gnome Stronghold"
+    kind: "network"
+    page: "Spirit tree"
+    destination: "Tree Gnome Stronghold"
+    is_members: true
+    areas: ["Tree Gnome Stronghold"]
+    tags: ["spirit tree"]
+    unlock_requirements:
+      - { quest: "Tree Gnome Village" }
+      - { quest: "The Grand Tree" }
+  - id: spirit-tree-battlefield-of-khazard
+    name: "Spirit tree – Battlefield of Khazard"
+    kind: "network"
+    page: "Spirit tree"
+    destination: "Battlefield of Khazard"
+    is_members: true
+    areas: ["Battlefield of Khazard", "West Ardougne", "Ourania altar"]
+    tags: ["spirit tree"]
+    unlock_requirements:
+      - { quest: "Tree Gnome Village" }
+  - id: spirit-tree-grand-exchange
+    name: "Spirit tree – Grand Exchange"
+    kind: "network"
+    page: "Spirit tree"
+    destination: "Grand Exchange"
+    is_members: true
+    areas: ["Grand Exchange", "Varrock"]
+    tags: ["spirit tree"]
+    unlock_requirements:
+      - { quest: "Tree Gnome Village" }
+  - id: spirit-tree-south-feldip-hills
+    name: "Spirit tree – South Feldip Hills"
+    kind: "network"
+    page: "Spirit tree"
+    destination: "South Feldip Hills"
+    is_members: true
+    areas: ["Feldip Hills", "Warforge Dig Site"]
+    tags: ["spirit tree"]
+    unlock_requirements:
+      - { quest: "Tree Gnome Village" }

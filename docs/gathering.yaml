@@ -1,0 +1,98 @@
+# Curated gathering sources. The wiki's Bucket data covers recipes, shops and drops but not
+# "mine it" or "chop it", so self-sufficient accounts would otherwise be sent the long way round.
+#
+# Levels checked against runescape.wiki (CC BY-NC-SA 3.0), December 2026.
+
+sources:
+  - item: "Copper ore"
+    title: "Mine copper rocks"
+    page: "Copper rock"
+    is_members: false
+    skills: [{ name: Mining, level: 1 }]
+    tools: ["Pickaxe"]
+  - item: "Tin ore"
+    title: "Mine tin rocks"
+    page: "Tin rock"
+    is_members: false
+    skills: [{ name: Mining, level: 1 }]
+    tools: ["Pickaxe"]
+  - item: "Iron ore"
+    title: "Mine iron rocks"
+    page: "Iron rock"
+    is_members: false
+    skills: [{ name: Mining, level: 10 }]
+    tools: ["Pickaxe"]
+  - item: "Coal"
+    title: "Mine coal rocks"
+    page: "Coal rock"
+    is_members: false
+    skills: [{ name: Mining, level: 20 }]
+    tools: ["Pickaxe"]
+  - item: "Mithril ore"
+    title: "Mine mithril rocks"
+    page: "Mithril rock"
+    is_members: false
+    skills: [{ name: Mining, level: 30 }]
+    tools: ["Pickaxe"]
+  - item: "Adamantite ore"
+    title: "Mine adamantite rocks"
+    page: "Adamantite rock"
+    is_members: false
+    skills: [{ name: Mining, level: 40 }]
+    tools: ["Pickaxe"]
+  - item: "Luminite"
+    title: "Mine luminite rocks"
+    page: "Luminite rock"
+    is_members: false
+    skills: [{ name: Mining, level: 40 }]
+    tools: ["Pickaxe"]
+  - item: "Runite ore"
+    title: "Mine runite rocks"
+    page: "Runite rock"
+    is_members: false
+    skills: [{ name: Mining, level: 50 }]
+    tools: ["Pickaxe"]
+    note: "The Mining Guild has runite rocks but needs 60 Mining to enter."
+  - item: "Logs"
+    title: "Chop trees"
+    page: "Tree"
+    is_members: false
+    skills: [{ name: Woodcutting, level: 1 }]
+    tools: ["Hatchet"]
+  - item: "Oak logs"
+    title: "Chop oak trees"
+    page: "Oak"
+    is_members: false
+    skills: [{ name: Woodcutting, level: 10 }]
+    tools: ["Hatchet"]
+  - item: "Willow logs"
+    title: "Chop willow trees"
+    page: "Willow"
+    is_members: false
+    skills: [{ name: Woodcutting, level: 20 }]
+    tools: ["Hatchet"]
+  - item: "Maple logs"
+    title: "Chop maple trees"
+    page: "Maple"
+    is_members: false
+    skills: [{ name: Woodcutting, level: 40 }]
+    tools: ["Hatchet"]
+  - item: "Yew logs"
+    title: "Chop yew trees"
+    page: "Yew"
+    is_members: false
+    skills: [{ name: Woodcutting, level: 70 }]
+    tools: ["Hatchet"]
+  - item: "Magic logs"
+    title: "Chop magic trees"
+    page: "Magic tree"
+    is_members: true
+    skills: [{ name: Woodcutting, level: 80 }]
+    tools: ["Hatchet"]
+  - item: "Snape grass"
+    title: "Grow snape grass in an allotment"
+    page: "Snape grass"
+    is_members: true
+    skills: [{ name: Farming, level: 34 }]
+    tools: ["Snape grass seed (3)"]
+    note: "It also spawns on the ground in a few places."

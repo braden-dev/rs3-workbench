@@ -1,0 +1,10 @@
+{
+  "infobox_item": [
+    {"page_name": "Test egg", "item_name": "Test egg", "item_id": [900001], "is_members_only": false, "tradeable": true, "version_anchor": "DEFAULT"},
+    {"page_name": "Test hen", "item_name": "Test hen", "item_id": [900002], "is_members_only": false, "tradeable": true, "version_anchor": "DEFAULT"}
+  ],
+  "recipe": [
+    {"page_name": "Test egg", "is_members_only": false, "production_main_output": ["Test egg"], "production_json": "{\"outputs\":[{\"page\":\"Test egg\",\"name\":\"Test egg\",\"quantity\":\"1\"}],\"materials\":[{\"page\":\"Test hen\",\"name\":\"Test hen\",\"quantity\":\"1\"}],\"skills\":[],\"members\":\"No\",\"quest\":\"\"}"},
+    {"page_name": "Test hen", "is_members_only": false, "production_main_output": ["Test hen"], "production_json": "{\"outputs\":[{\"page\":\"Test hen\",\"name\":\"Test hen\",\"quantity\":\"1\"}],\"materials\":[{\"page\":\"Test egg\",\"name\":\"Test egg\",\"quantity\":\"1\"}],\"skills\":[],\"members\":\"No\",\"quest\":\"\"}"}
+  ]
+}

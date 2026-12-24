@@ -1,0 +1,143 @@
+"""The composition root: everything the app is made of, wired in one place."""
+
+import asyncio
+from collections.abc import Coroutine
+from dataclasses import dataclass, field
+from typing import Any
+
+import httpx
+
+from rs3_workbench.adapters.jagex_platform import JagexPlatformClient
+from rs3_workbench.adapters.weird_gloop import WeirdGloopClient
+from rs3_workbench.adapters.wiki_bucket import BucketClient
+from rs3_workbench.adapters.wiki_http import PoliteClient
+from rs3_workbench.adapters.wiki_pages import WikiPages
+from rs3_workbench.clock import Clock, utcnow
+from rs3_workbench.config import Settings
+from rs3_workbench.core.accounts import AccountStore
+from rs3_workbench.core.acquisition import AcquisitionResolver
+from rs3_workbench.core.entities import EntityResolver
+from rs3_workbench.core.prices import PriceService
+from rs3_workbench.core.runs import RunEngine
+from rs3_workbench.core.travel import TravelResolver
+from rs3_workbench.curated import load_curated
+from rs3_workbench.db.connection import Database, open_knowledge, open_workspace
+from rs3_workbench.llm.core_tools import register_core_tools
+from rs3_workbench.llm.orchestrator import AgentOrchestrator
+from rs3_workbench.llm.proposals import ProposalExecutor
+from rs3_workbench.llm.registry import ProviderRegistry
+from rs3_workbench.llm.tool_registry import ToolRegistry
+from rs3_workbench.modules.ask_evidence import EvidenceFinder
+from rs3_workbench.modules.base import ActivityModule
+from rs3_workbench.modules.items.module import ItemsModule
+from rs3_workbench.modules.items.wishlist import WishlistStore
+from rs3_workbench.modules.quests.module import QuestsModule
+from rs3_workbench.modules.quests.service import QuestService
+from rs3_workbench.modules.routines.module import RoutinesModule
+from rs3_workbench.modules.routines.tracker import RoutineTracker
+from rs3_workbench.modules.routines.voice_of_seren import VoiceOfSerenService
+from rs3_workbench.sync.incremental import WikiSync
+
+
+@dataclass
+class Services:
+    settings: Settings
+    clock: Clock
+    knowledge: Database
+    workspace: Database
+    upstream: PoliteClient
+    accounts: AccountStore
+    runs: RunEngine
+    entities: EntityResolver
+    travel: TravelResolver
+    jagex: JagexPlatformClient
+    sync: WikiSync
+    modules: list[ActivityModule]
+    tools: ToolRegistry
+    providers: ProviderRegistry
+    orchestrator: AgentOrchestrator
+    proposals: ProposalExecutor
+
+    _background: set[asyncio.Task[Any]] = field(default_factory=set)
+
+    def start_background(self, work: Coroutine[Any, Any, Any]) -> None:
+        task = asyncio.create_task(work)
+        self._background.add(task)  # the event loop alone would let it be collected
+        task.add_done_callback(self._background.discard)
+
+    async def aclose(self) -> None:
+        for task in self._background:
+            task.cancel()
+        await asyncio.gather(*self._background, return_exceptions=True)
+        await self.upstream.aclose()
+        self.knowledge.close()
+        self.workspace.close()
+
+
+def build_services(
+    settings: Settings,
+    *,
+    clock: Clock = utcnow,
+    upstream_transport: httpx.AsyncBaseTransport | None = None,
+    llm_transport: httpx.AsyncBaseTransport | None = None,
+) -> Services:
+    """Open both databases and wire everything up. The transports are seams for tests."""
+    workspace = open_workspace(settings.workspace_db_path)
+    knowledge = open_knowledge(settings.knowledge_db_path)
+    load_curated(knowledge, settings.docs_dir)
+
+    upstream = PoliteClient(
+        user_agent=settings.user_agent,
+        min_interval_s=settings.upstream_min_interval_s,
+        max_retries=settings.upstream_max_retries,
+        timeout_s=settings.upstream_timeout_s,
+        transport=upstream_transport,
+    )
+    gloop = WeirdGloopClient(upstream)
+    sync = WikiSync(knowledge, upstream, BucketClient(upstream), WikiPages(upstream), clock)
+
+    runs = RunEngine(workspace, clock)
+    entities = EntityResolver(knowledge)
+    travel = TravelResolver(knowledge)
+    acquisition = AcquisitionResolver(knowledge, clock)
+    tracker = RoutineTracker(workspace, clock)
+    tracker.publish_built_ins()
+
+    items = ItemsModule(
+        entities,
+        acquisition,
+        PriceService(knowledge, gloop, clock),
+        WishlistStore(workspace, clock),
+        sync,
+    )
+    quests = QuestsModule(QuestService(knowledge, sync, runs))
+    routines = RoutinesModule(tracker, VoiceOfSerenService(knowledge, gloop, clock))
+    # New modules are added here; routes, tools, pulse cards and /api/modules follow.
+    modules: list[ActivityModule] = [quests, items, routines]
+
+    tools = ToolRegistry()
+    register_core_tools(tools, entities, travel, runs)
+    for module in modules:
+        module.register_tools(tools)
+
+    evidence = EvidenceFinder(entities, acquisition, travel, runs, quests)
+    return Services(
+        settings=settings,
+        clock=clock,
+        knowledge=knowledge,
+        workspace=workspace,
+        upstream=upstream,
+        accounts=AccountStore(workspace, clock),
+        runs=runs,
+        entities=entities,
+        travel=travel,
+        jagex=JagexPlatformClient(upstream),
+        sync=sync,
+        modules=modules,
+        tools=tools,
+        providers=ProviderRegistry(workspace, settings, clock, transport=llm_transport),
+        orchestrator=AgentOrchestrator(
+            tools, evidence.gather, deadline_s=settings.llm_deadline_s, clock=clock
+        ),
+        proposals=ProposalExecutor(workspace, tools, clock),
+    )

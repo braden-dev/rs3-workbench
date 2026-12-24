@@ -1,4 +1,4 @@
-# RS3 Workbench — Architecture & Implementation Blueprint (Rev 2 — Post-Architecture Review)
+# RS3 Workbench — Architecture & Implementation Blueprint (Rev 3 — Post-Phase 1 Review)
 
 ## 1. Goals & Non-Goals
 
@@ -6,25 +6,33 @@
 1. **Eliminate the "5-tab loop" for RuneScape 3** across quests, item acquisition, skilling milestones, minigames/D&Ds, and daily routines.
 2. **Account-Mode-Agnostic Core with Explicit Policies & Ownership:**
    - Supports multiple characters in one workspace: **Main (`main`)**, **Ironman (`ironman`)**, **Hardcore Ironman (`hardcore_ironman`)**, **Group Ironman (`group_ironman`)**, and **Competitive Group Ironman (`competitive_gim`)**.
-   - **Per-client character selection (never global `is_active`):** Each client selects its active `account_id` locally and passes it explicitly on API requests and cache keys so a phone or second browser tab never hijacks a desktop session.
+   - **Per-client character selection (never global `is_active`):** Each client selects its active `account_id` locally and passes it explicitly on API requests and cache keys so a phone or second browser tab never hijacks a desktop session. **Naming an `account_id` selects a character; it never grants access to it.** The authenticated principal must be permitted to use it (see *Principals* below).
    - **Explicit `is_members` flag** per account (mode never implies membership).
    - **Optional `groups` layer** with explicit `allows_item_transfer: bool` (e.g. `true` for `group_ironman` / `competitive_gim`, `false` for `clan_party`). An unlinked GIM (`group_id = NULL`) stays strictly self-sufficient.
-   - **Single-owner scoping:** Every Run and Wishlist item has exactly one owner (`owner_type: 'account' | 'group'`, `owner_id`), plus separate `created_by_account_id` and `claimed_by_account_id` fields. Joining a group never exposes personal runs or private wishlists; wishlist claiming is atomic (`UPDATE ... WHERE claimed_by_account_id IS NULL`) with `409 Conflict` on race.
+   - **Single-owner scoping:** Every Run and Wishlist item has exactly one owner (`owner_type`, `owner_id`), plus separate `created_by_account_id` and `claimed_by_account_id` fields. Joining a group never exposes personal runs or private wishlists; wishlist claiming is atomic (`UPDATE ... WHERE claimed_by_account_id IS NULL`) with `409 Conflict` on race.
+   - **Runs are personal; shared run editing is deferred.** Only wishlist items may be group-owned. One shared run row would mean one cursor and one detour stack for the whole group, so one player's detour would pause everyone. Sharing runs needs per-participant cursors first. The `owner_type` column on `runs` stays for that; the API rejects `owner_type` when starting a run and doesn't show group-owned rows. The Group Wishlist and Teammate Capability checks are live.
+   - **Membership is decided inside the write transaction.** Every write reloads the account and its group under the write lock; the context a request arrived with only says who is asking. Creates and proposals carry the `group_id` they were meant for, and `409` if the player has since left or switched. Leaving a group releases all of the player's claims there, completed items included. Letting a character into a group is judged against the group it is in *at that moment*, so repeating a former `group_id` can't restore it, and the wishlist is read in the same snapshot as the membership that allows it.
 3. **Transportable Dual-Mode Deployment:**
-   - **Home-server mode (primary):** Single Docker container (`FastAPI` serving API + built React PWA, single API/sync process owning a writable `./data` volume) reachable over LAN or Tailscale from Linux (Wayland), Windows, and mobile.
-   - **Standalone local mode:** Identical codebase runs locally bound to `127.0.0.1` by default with zero external services (no Postgres, Redis, or broker). Remote teammate access uses authenticated HTTPS (reverse proxy / Tailscale HTTPS — also required for remote PWA service workers). Ready for a future Tauri shell with zero UI rewrite.
+   - **Home-server mode (primary):** Single Docker container (`FastAPI` serving API + built React PWA, single API/sync process owning a writable `./data` volume) published on `127.0.0.1` by default. Opening it to a LAN or tailnet, for Linux (Wayland), Windows and mobile clients, is an explicit opt-in that requires a principals file.
+   - **Standalone local mode:** Identical codebase runs locally bound to `127.0.0.1` by default with zero external services (no Postgres, Redis, or broker). Remote teammate access uses authenticated HTTPS (reverse proxy / Tailscale HTTPS — also required for remote PWA service workers), with each person mapped to a principal. Ready for a future Tauri shell with zero UI rewrite.
+   - **Principals (`core/principal.py`, `api/auth.py`):** every request except `/api/health` resolves to a `Principal(principal_id, is_admin, permitted_accounts)`.
+     - *Standalone* (reachable from its own machine only): one implicit local administrator, for connections from loopback or, in a container, from the one address configured as the host's gateway (`RS3WB_HOST_GATEWAY`, pinned by `docker-compose.yml`). Forwarded requests and all other peers, such as neighbouring containers, are refused.
+     - *Shared* (anything else): `RS3WB_PRINCIPALS_FILE` maps each person to permitted characters. They prove who they are with a bearer token (only its SHA-256 is stored), or by an identity header that is believed only from `RS3WB_TRUSTED_PROXIES`.
+     - The app **refuses to start** if it is exposed without a principals file, or if any proxy setting is there without the rest (header, trusted proxies, principals file, allowed hosts). This is checked before standalone mode is considered, so half a sign-in setup never becomes an implicit administrator.
+     - **The web client keeps nothing from one principal to the next (`state/identity.tsx`).** On a `401`, a sign-in or sign-out, a token change in another tab, or another `principal_id` from `/api/session`, the query client is cleared and *replaced*, the selected character forgotten and the whole tree remounted. Late answers land in the discarded client.
+     - A character the principal may not use is `404`, exactly like one that doesn't exist. Creating and deleting characters, creating groups, admitting characters to groups, provider configuration and wiki syncs are for administrators (`403`). Anyone may leave a group.
 4. **Pluggable Activity Modules:** One shared core engine (`Entity`, `Run` + Detour Stack, `AcquisitionResolver`, `TravelResolver`) extended by clean, isolated domain modules (`items`, `quests`, `routines`, and later `skilling`, `minigames`, `pvm`).
 5. **Hexagonal LLM Architecture:** Strict `LLMPort` single-turn boundary (`complete_turn(request: TurnRequest) -> TurnResponse`) so models, providers, SDKs, and transports swap cleanly:
    - First-class local PC models via `OpenAICompatibleAdapter` (`llama-swap` / Qwen 4 35B-A3B, `llama.cpp`, Ollama, vLLM, LM Studio) with live `/v1/models` discovery and configurable `enable_thinking`.
    - Direct cloud APIs (`AnthropicAPIAdapter` preserving strict Anthropic tool block ordering, plus OpenAI/OpenRouter via `OpenAICompatibleAdapter`).
-   - Guarded, local-only opt-in `CLISubscriptionAdapter` (`claude` / `codex` CLI — disabled by default, never enabled for multi-user/teammate relay, isolated env/cwd, single-shot stdin, no tools/hooks/MCP, capped streams, process-group reaping on timeout/cancel, separate Claude JSON vs Codex JSONL parsers).
+   - Guarded, local-only opt-in `CLISubscriptionAdapter` (`claude` only — disabled by default, fails closed; see section 5).
    - `NullLLMAdapter` so every deterministic feature runs cleanly with AI off.
 6. **Incremental Wiki Freshness (No Full Re-Scrapes):** Targeted structured Bucket API sync + on-demand page caching kept fresh via MediaWiki `recentchanges` hints (watermarked, overlapped, `rcid`-deduplicated) + batched `revid` & `content_hash` verification.
 
 ### Non-Goals (MVP)
 - No game-client memory reading, packet sniffing, screen capture/OCR dependency (Wayland-safe), or automated game input.
 - No naive full-wiki scrape or vector database until measured query misses justify embeddings.
-- No silent LLM writes or LLM-invented numbers (all facts render from SQLite/APIs; all LLM state edits are versioned, idempotent `ActionProposal`s).
+- No silent LLM writes or LLM-invented numbers (all facts render from SQLite/APIs, and a figure in an AI answer is shown only if the evidence it cites contains it; all LLM state edits are versioned, idempotent `ActionProposal`s).
 
 ---
 
@@ -32,14 +40,16 @@
 
 Two separate SQLite files under `./data/` (both in WAL mode, managed by **one** API/sync process; **no cross-file atomic commits** and **never** replacing an open DB file on disk):
 
-- Every connection executes `PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;` and verifies SQLite `fts5` support on startup.
+- Every connection sets `foreign_keys = ON` and `busy_timeout = 5000`. Startup verifies `fts5`, and that `PRAGMA journal_mode = WAL` *returned* `wal`: SQLite reports the mode it ended up in instead of failing.
+- **Single-writer serialization (`db/connection.py`):** each database has exactly one connection that writes or checkpoints, behind a process-wide lock. Readers are separate, `query_only`, and never checkpoint. An OS file lock (`db/instance_lock.py`) stops a second process from opening the same files. This is a correctness rule, not a tuning choice: SQLite before 3.51.3 (and the 3.50.7 / 3.44.6 backports) can corrupt a WAL database when two connections write or checkpoint at the same instant ([the WAL-reset bug](https://sqlite.org/wal.html#the_wal_reset_bug)), and Python often ships an older one. The linked `sqlite3.sqlite_version` is checked and logged at startup.
+- **The Docker image builds a fixed SQLite** from a checksummed release, and the build fails unless Python actually loads it.
 - Migrations run serialized on startup; workspace DB backs up cleanly via SQLite Online Backup API before schema upgrades.
 - **`workspace.db` must remain 100% readable and resumable even when `knowledge.db` is empty, missing, or mid-sync.**
 
 ### Plane 1 & 2: `data/knowledge.db` (Disposable, Rebuildable, Transactional Stage-and-Publish)
 Updated in place via transactional replacement of complete per-source row sets (only after pagination succeeds—never leaving half-populated tables):
 
-- **Structured Bucket Catalog** (from `runescape.wiki/api.php?action=bucket`, checking JSON `"error"` even on HTTP 200, paginating with ordered `limit(500).offset(...)`):
+- **Structured Bucket Catalog** (from `runescape.wiki/api.php?action=bucket`, checking JSON `"error"` even on HTTP 200, paginating by page name; see section 3):
   - `items` (`page_name`, `item_name`, `item_ids_json`, `is_members_only`, `tradeable`, `stackable`, `bankable`, `disassembleable`, `examine`, `value`, `source_hash`)
   - `recipes` (`page_name`, `sequence`, `production_output_json`, `production_main_output_json`, `uses_material_json`, `uses_tool_json`, `uses_skill_json`, `uses_facility_json`, `is_boostable_json`, `is_members_only`, `production_json`, `source_hash`)
   - `store_lines` (`page_name`, `sold_item`, `store_buy_price`, `store_currency_json`, `store_stock`, `stock_limitation`, `store_location`, `is_historical`, `is_members_only`, `store_notes`, `source_hash`)
@@ -63,13 +73,13 @@ Updated in place via transactional replacement of complete per-source row sets (
 ### Plane 3: `data/workspace.db` (Precious User, Character & Optional Group State)
 - `groups` (`id`, `name`, `mode` [`group_ironman`, `competitive_gim`, `clan_party`], `allows_item_transfer` [bool], `created_at`)
 - `accounts` (`id`, `rsn`, `account_mode` [`main`, `ironman`, `hardcore_ironman`, `group_ironman`, `competitive_gim`], `is_members` [bool], `group_id` [nullable FK → `groups.id`], `skills_json`, `quests_json`, `qp`, `synced_at`, `unlocks_json`, `preferences_json`, `created_at`)
-- `runs` (`id`, `owner_type` [`account` | `group`], `owner_id`, `created_by_account_id`, `module_id`, `module_state_version`, `title`, `target_entity`, `parent_run_id` [same-owner FK], `status` [`active`, `paused`, `completed`, `archived`], `source_page_id`, `source_revid`, `parser_version`, `active_step_id` [stable local step ID], `state_json`, `version` [optimistic lock int], `created_at`, `updated_at`)
+- `runs` (`id`, `owner_type` [`account` | `group` (reserved; see 1.2)], `owner_id`, `created_by_account_id`, `module_id`, `module_state_version`, `title`, `target_entity`, `parent_run_id` [same-owner FK], `status` [`active`, `paused`, `completed`, `archived`], `source_page_id`, `source_revid`, `parser_version`, `active_step_id` [stable local step ID], `state_json`, `version` [optimistic lock int], `created_at`, `updated_at`)
 - `run_steps` (`id` [stable UUID], `run_id`, `step_fingerprint`, `sort_order`, `section`, `title`, `detail_json`, `checked`, `checked_at`) — **snapshotted at run creation/reconciliation so `workspace.db` resumes cleanly even if `knowledge.db` is empty or refreshed**.
 - `run_pins` (`id`, `run_id`, `trigger_step_id` [nullable FK → `run_steps.id`], `text`, `resolved`, `created_at`)
 - `wishlist_items` (`id`, `owner_type` [`account` | `group`], `owner_id`, `created_by_account_id`, `item_name`, `quantity`, `note`, `claimed_by_account_id` [nullable], `claimed_at`, `completed`, `version`, `created_at`)
 - `routine_definitions` & `routine_completions` (scoped by `account_id`, keyed by UTC reset bucket `YYYY-MM-DD` / `YYYY-Www`)
 - `llm_profiles` (`id`, `name`, `adapter_type` [`openai_compat`, `anthropic`, `cli_subscription`, `null`], `base_url`, `model`, `enable_thinking`, `extra_config_json`, `is_default`, `created_at`)
-- `proposal_executions` (`idempotency_key` PK, `account_id`, `proposal_type`, `result_json`, `executed_at`) — ensures idempotent Apply/Undo.
+- `proposal_executions` (PK (`actor_account_id`, `proposal_id`, `operation` [`apply`, `undo`]), `proposal_type`, `request_hash`, `result_json`, `executed_at`) — idempotent Apply/Undo, private to the character that acted. `result_json` keeps the state that was replaced (whether a step was already checked, and when; the prior cursor) and `post_apply_version`.
 
 ---
 
@@ -79,12 +89,18 @@ Treat `recentchanges` as a **change hint**, not an infallible sole truth (since 
 
 1. **Polite Upstream Client (`adapters/wiki_http.py`):**
    - Descriptive contactable `User-Agent`, strict serial pacing (1 in-flight request per host), bounded retries with exponential backoff and `Retry-After` handling, explicit JSON error checking even on HTTP 200.
+   - **Bucket pagination continues from a page name, not an offset.** Buckets have no unique row key, and rows of one wiki page tie in the sort, so offsets can repeat one and skip another. Each request restarts at the first name that may have been cut off, and takes whole groups. The rows already seen of a cut-off page must all come back, in any order. A repeated, skipping, lossy or malformed page fails the sync, and nothing of it is published.
+   - **A repeated row, or two versions of one item variant, also fails the sync.** `page_name_sub` is fetched because it is all that distinguishes some variants. The exceptions are `storeline`, `dropsline` and `infobox_monster`, where the wiki itself lists hundreds of lines twice, word for word: those are published once.
    - Always support **local snapshot / fixture import** so development, tests, and offline use never require hammering `runescape.wiki`.
 2. **Watermarked Incremental Sync (`sync/incremental.py`):**
    - Freeze server time before seeding; query `recentchanges` (`rcdir=older`, slight overlap window), follow all `continue` tokens, deduplicate by `rcid`, and advance watermark **only after durable commit**.
+   - **A page is deleted only if the wiki says `"missing": true`.** One that an answer leaves out, or a revision without its row, fails the sync and leaves the data and watermark as they were.
+   - Moved pages are re-fetched by `page_id`, whether or not the move left a redirect, and partially cached buckets follow them too.
    - Track edits, moves, and deletions via `page_id` and aliases; intersect changed titles with tracked guides, cached `wiki_pages`, and tracked Bucket pages; re-fetch only affected records.
    - For active/pinned guides or after retention gaps (>30 days offline), batch up to 50 titles per `prop=revisions&rvprop=ids|timestamp` call, compare `revid` + `content_hash`, and periodically refresh hot guides to catch template/Lua drift.
-   - Reconciling a refreshed guide against an in-progress `Run` preserves checked states by matching `step_fingerprint` when unique and flags ambiguous edits for user confirmation rather than silently overwriting progress.
+   - Reconciling a refreshed guide against an in-progress `Run` preserves checked states by matching `step_fingerprint` when unique and flags ambiguous edits for user confirmation rather than silently overwriting progress. Repeated wording is always ambiguous, never paired up by order (unless the whole list is unchanged).
+   - **Confirmation covers exactly one preview.** It carries `expected_version`, `parser_version` and a `preview_hash` over the run, the guide's contents and what would be kept and lost. If the wiki or the run has changed since, the answer is `409 stale_preview` or `stale_version`, and the player looks again.
+   - **A guide is validated before it is saved.** One without steps never replaces, or becomes, the cached copy.
 
 ---
 
@@ -100,10 +116,13 @@ Treat `recentchanges` as a **change hint**, not an infallible sole truth (since 
 - **`RunEngine`:**
   - Enforces single owner, same-owner `parent_run_id`, and one active leaf per character in a version-checked transaction (`409 Conflict` on stale `expected_version`).
   - Pushing a detour pauses the parent at its exact `active_step_id`; popping/completing restores the parent cleanly.
+  - **While a detour is open, the parent's steps and cursor are frozen:** ticking, moving the cursor and reconciling the guide are `409`, from the API and from AI proposals alike.
+  - In the client, one selector (`features/run/displayedRun.ts`) decides which run is on screen, and the Run tab, the Ask bar and item detours all use it.
 - **`AcquisitionResolver` (Eligibility-First DAG):**
   - Evaluates **eligibility at every recipe depth** (`is_members`, `ge_policy`, skill & quest prerequisites, `has_transfer_group`) **before** ranking.
   - Path-local cycle detection + hard total node budget (`max_nodes`) + separate modeling of **reusable tools**, **batch yields**, and **probabilistic drops** (never turning drop rates into guaranteed kill counts).
   - Missing GE prices remain `None` (never treated as `0 gp` free routes!).
+  - **Variants are exact.** A recipe for *Super restore (3)* is not a recipe for *Super restore (4)*. Potions may bridge the two with an explicit `DoseConversion` (decanting), which rounds the doses up to whole batches *before* pricing: 3 × (4) is twelve doses, so four batches of (3). It applies only to Herblore potions on the same page; jewellery charges don't convert. A mismatched variant never counts towards craft-vs-buy or a teammate's capability.
   - Ranks eligible paths by active `AccountPolicy`:
     - **Main:** Live GE instant buy/sell (showing trade age & null-safe) + craft-vs-buy comparison first, then shops, recipes, disassembly, drops.
     - **Ironman / HCIM:** Shops → Craft/Gather Tree → Disassembly → Drops (highlighting HCIM risk / unknown risk).
@@ -142,11 +161,14 @@ class LLMPort(Protocol):
 - **Adapters (`llm/adapters/`):**
   1. `OpenAICompatibleAdapter` — First-class local PC support (`llama-swap` / Qwen 4 35B-A3B, `llama.cpp`, Ollama, vLLM, LM Studio) + OpenAI/OpenRouter. Probes `/v1/models`, passes `chat_template_kwargs.enable_thinking` when configured.
   2. `AnthropicAPIAdapter` — Direct Anthropic Messages API preserving exact `tool_use` / `tool_result` block ordering.
-  3. `CLISubscriptionAdapter` — **Local-only, explicitly opt-in, disabled by default** (refuses to execute if `allow_local_cli_adapter` is false or request is a shared-server teammate relay). Single-shot stdin, isolated temp working dir & stripped env, tools/hooks/MCP disabled, capped stdout/stderr, process-group kill on timeout/cancel, separate parsers for Claude JSON vs Codex JSONL.
+  3. `CLISubscriptionAdapter` — **Local-only, explicitly opt-in, disabled by default, and fails closed.** It refuses unless the workbench is standalone in local mode, the request comes directly from this machine, and the character is in no group (`is_shared_context`; loopback alone doesn't make a request personal). It also refuses any CLI that can't be shown to be isolated: `claude` must *document*, in its installed `--help`, every flag used, and in the entry for `--safe-mode` the plain statement that managed hooks and plugins are disabled. Silence, a qualified statement, or any other sentence about managed settings that isn't recognised counts against it. No managed settings may be installed; `codex` is always refused. Current `claude` versions state that managed hooks still apply, so they are refused. When it does run: empty temporary home and working dir, stripped env plus `CLAUDE_CODE_OAUTH_TOKEN`, single-shot stdin, tools/hooks/MCP off, capped stdout/stderr, process-group kill on timeout/cancel.
   4. `NullLLMAdapter` — Clean deterministic fallback when offline.
+- **Approved destinations (`llm/destinations.py`):** the server makes provider requests from inside the home network, so base URLs, `/v1/models` discovery included, are limited to `LLM_BASE_URL`, `RS3WB_LLM_ALLOWED_URLS` and the official APIs. That list comes from the environment only, is checked again on every use, and redirects are not followed.
 - **Orchestrator & Guardrails (`llm/orchestrator.py`):**
   - Owns bounded read-only tool loop (max 2 rounds, deadline enforced, Pydantic-validated tool args, authorized to the request's `account_id`).
-  - Renders numeric/factual cards from cited SQLite evidence; binds `ActionProposal` Apply/Undo to `(account_id, owner scope, expected_version, idempotency_key)`.
+  - Renders numeric/factual cards from cited SQLite evidence.
+  - **Grounds every figure (`llm/grounding.py`):** each number in an answer, spelled out or not, must appear in a card that its sentence cites, as the same kind of quantity (coins, level, percentage, odds, or a count of the same thing: a 14 gp price doesn't support "14 ore"). Sentences that fail, or cite a card that doesn't exist, are withheld, not just their citation, and the answer says so. If nothing is left, the deterministic cards are the answer.
+  - Binds `ActionProposal` Apply to `(actor, owner scope and group_id, expected_version)`, and Undo to the `post_apply_version` that Apply returned. Clients send that stored version, never the latest one, so an edit made in between is a `409` and is not overwritten.
 
 ---
 
@@ -158,5 +180,7 @@ Phase 1 is complete when automated tests and a live local run verify the entire 
 3. Launch a quest Run (snapshotting steps), check off steps, inspect an item & travel route, push a Detour sub-run, pop back to the exact quest step, and verify stale-version writes return `409 Conflict`.
 4. Switch characters per client without mutating another client's active character; claim a shared Group Wishlist item concurrently and prove atomic single-winner (`409` for the loser).
 5. Restart the app (reopen DBs) AND verify resumption even if `knowledge.db` is empty or upstream sync fails.
-6. Verify hexagonal `llm/` adapters (`NullLLMAdapter`, `OpenAICompatibleAdapter`, `AnthropicAPIAdapter`, guarded `CLISubscriptionAdapter`), bounded tool loop, and idempotent `ActionProposal` apply.
-7. Frontend (`apps/web`) builds cleanly (`pnpm typecheck && pnpm build`), backend passes `pytest` + `ruff`, and `docker-compose.yml` + standalone local launch both work cleanly.
+6. Verify hexagonal `llm/` adapters (`NullLLMAdapter`, `OpenAICompatibleAdapter`, `AnthropicAPIAdapter`, guarded `CLISubscriptionAdapter`), bounded tool loop, grounded figures, and idempotent `ActionProposal` apply.
+7. Frontend (`apps/web`) builds cleanly (`pnpm typecheck && pnpm test && pnpm build`), backend passes `pytest` + `ruff`, and `docker-compose.yml` + standalone local launch both work cleanly.
+8. With two distinct principals, neither can read, write or delete the other's characters or configure providers, and an exposed server without a principals file refuses to start. In one browser, `A → 401 → B` within 30 seconds shows B nothing of A's.
+9. `apps/api/tests/blockers/` passes: one module for each blocking finding of the Phase 1 review.
