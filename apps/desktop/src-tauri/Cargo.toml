@@ -1,0 +1,31 @@
+[package]
+name = "rs3-workbench-desktop"
+version = "0.1.0"
+description = "RS3 Workbench as a desktop app"
+edition = "2021"
+rust-version = "1.92"
+resolver = "3" # picks dependencies that this Rust version can build
+publish = false
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = [] }
+tauri-plugin-opener = "2"
+tauri-plugin-single-instance = "2"
+url = "2"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+codegen-units = 1
+lto = true
+strip = true

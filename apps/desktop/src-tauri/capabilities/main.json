@@ -1,0 +1,14 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "What the workbench's own page may ask of the desktop app",
+  "windows": ["main"],
+  "permissions": [
+    "allow-desktop-api-request",
+    "allow-get-desktop-state",
+    "allow-set-always-on-top",
+    "allow-set-connection-mode",
+    "allow-test-remote-server",
+    { "identifier": "opener:allow-open-url", "allow": [{ "url": "https://*" }] }
+  ]
+}

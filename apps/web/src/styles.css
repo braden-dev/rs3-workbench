@@ -206,6 +206,24 @@ input[type="radio"] {
   white-space: nowrap;
 }
 
+.badge-button {
+  min-height: 0;
+  background: none;
+}
+
+.badge-button[aria-pressed="true"] {
+  color: var(--gold);
+}
+
+.path {
+  overflow-wrap: anywhere;
+}
+
+/* Clear of the tabs that stay at the top. */
+#desktop-connection {
+  scroll-margin-top: 3.5rem;
+}
+
 .mode-hardcore_ironman {
   border-color: var(--unmet);
   color: var(--unmet);
@@ -394,6 +412,17 @@ input[type="radio"] {
 
 .empty {
   color: var(--muted);
+}
+
+/* Shown while loading too, which nearly always is over before this would do more than flash. */
+.welcome > .panel {
+  animation: appear 0s 0.4s backwards;
+}
+
+@keyframes appear {
+  from {
+    visibility: hidden;
+  }
 }
 
 .notice {

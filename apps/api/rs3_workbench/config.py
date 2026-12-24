@@ -6,8 +6,11 @@
 
 Either is *standalone* (one person, no sign-in) while only its own machine can reach it.
 Everything else needs ``principals_file``; see ``api/auth.py``.
+
+The desktop app runs ``local`` mode as a frozen child process; see ``sidecar.py``.
 """
 
+import sys
 from enum import StrEnum
 from functools import cached_property
 from ipaddress import ip_address
@@ -18,7 +21,16 @@ from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 PACKAGE_DIR = Path(__file__).resolve().parent
-REPO_ROOT = PACKAGE_DIR.parents[2]
+
+
+def resource_root() -> Path:
+    """The checkout. In a PyInstaller build, the directory it unpacked the same layout into."""
+    if getattr(sys, "frozen", False):
+        return Path(sys._MEIPASS)  # type: ignore[attr-defined]
+    return PACKAGE_DIR.parents[2]
+
+
+REPO_ROOT = resource_root()
 
 
 class DeploymentMode(StrEnum):
@@ -42,10 +54,19 @@ class Settings(BaseSettings):
 
     mode: DeploymentMode = DeploymentMode.LOCAL
     host: str = "127.0.0.1"
-    port: int = 8000
+    # 0 lets the operating system pick a free one.
+    port: int = Field(8000, ge=0, le=65535)
     data_dir: Path = Path("data")
-    docs_dir: Path = REPO_ROOT / "docs"
-    web_dist_dir: Path = REPO_ROOT / "apps" / "web" / "dist"
+    docs_dir: Path = Field(default_factory=lambda: resource_root() / "docs")
+    web_dist_dir: Path = Field(default_factory=lambda: resource_root() / "apps" / "web" / "dist")
+
+    # Set by the desktop app, whose child process this then is.
+    sidecar_mode: bool = False
+    # The model server chosen in it, or that there is to be none. Apart from LLM_BASE_URL,
+    # which goes on saying whose key LLM_API_KEY is. A flag, since a blank variable is ignored
+    # and would bring LLM_BASE_URL back.
+    desktop_llm_url: str | None = None
+    desktop_llm_disabled: bool = False
 
     # Who may use a workbench that other machines can reach.
     principals_file: Path | None = None
@@ -98,6 +119,25 @@ class Settings(BaseSettings):
     @cached_property
     def workspace_db_path(self) -> Path:
         return self.data_dir / "workspace.db"
+
+    @property
+    def model_server_url(self) -> str | None:
+        """Where the built-in AI profile sends questions. None when that is switched off."""
+        if self.desktop_llm_disabled:
+            return None
+        return self.desktop_llm_url or self.llm_base_url
+
+    @property
+    def llm_api_key_url(self) -> str | None:
+        """The server that LLM_API_KEY is for, whichever one is in use.
+
+        Once the desktop app decides on the server, the default address of LLM_BASE_URL says
+        nothing about the key any more: only one that was really set does.
+        """
+        is_chosen_elsewhere = self.desktop_llm_disabled or self.desktop_llm_url
+        if is_chosen_elsewhere and "llm_base_url" not in self.model_fields_set:
+            return None
+        return self.llm_base_url
 
     @property
     def is_standalone(self) -> bool:

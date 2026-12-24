@@ -12,10 +12,11 @@ import pytest
 
 from rs3_workbench.config import Settings
 from rs3_workbench.db.connection import open_workspace
+from rs3_workbench.errors import ForbiddenError
 from rs3_workbench.llm.adapters.anthropic_api import AnthropicAPIAdapter
 from rs3_workbench.llm.adapters.null_provider import NullLLMAdapter
 from rs3_workbench.llm.adapters.openai_compat import OpenAICompatibleAdapter
-from rs3_workbench.llm.registry import ProviderRegistry
+from rs3_workbench.llm.registry import ProfileDraft, ProviderRegistry
 from rs3_workbench.llm.schemas import (
     ChatMessage,
     ToolCall,
@@ -273,3 +274,58 @@ def test_keys_only_go_to_the_service_they_belong_to(
         "http://gpu-box:9999/v1",
     ):
         assert registry._key_for(other) is None
+
+
+@pytest.mark.parametrize(
+    ("desktop", "contacted", "keyed"),
+    [
+        ({}, "http://a:8888/v1", True),
+        ({"DESKTOP_LLM_URL": "http://a:8888/v1"}, "http://a:8888/v1", True),
+        ({"DESKTOP_LLM_URL": "http://b:8888/v1"}, "http://b:8888/v1", False),
+        ({"DESKTOP_LLM_URL": "http://a:9999/v1"}, "http://a:9999/v1", False),
+        ({"DESKTOP_LLM_URL": "", "DESKTOP_LLM_DISABLED": "1"}, None, False),
+        ({"DESKTOP_LLM_URL": "http://b:8888/v1", "DESKTOP_LLM_DISABLED": "1"}, None, False),
+    ],
+)
+def test_the_desktop_apps_server_does_not_inherit_the_key(
+    tmp_path: Path,
+    make_settings: Callable[..., Settings],
+    monkeypatch: pytest.MonkeyPatch,
+    desktop: dict[str, str],
+    contacted: str | None,
+    keyed: bool,
+) -> None:
+    monkeypatch.setenv("LLM_BASE_URL", "http://a:8888/v1")
+    monkeypatch.setenv("LLM_API_KEY", "key-of-a")
+    for name, value in desktop.items():
+        monkeypatch.setenv(f"RS3WB_{name}", value)
+    workspace = open_workspace(tmp_path / "w.db")
+    try:
+        registry = ProviderRegistry(workspace, make_settings())
+        default = registry.profile()
+        assert (default.id, default.base_url) == ("env" if contacted else "off", contacted)
+        assert registry._key_for(contacted or "http://b:8888/v1") == ("key-of-a" if keyed else None)
+        # A saved profile may still name the key's own server, and use the key there.
+        assert registry._key_for("http://a:8888/v1") == "key-of-a"
+        registry.destinations.require("http://a:8888/v1")
+        if contacted is None:
+            assert isinstance(registry.adapter(registry.make_default("env")), NullLLMAdapter)
+            with pytest.raises(ForbiddenError, match="No model server"):
+                registry.adapter(ProfileDraft(name="No address", adapter_type="openai_compat"))
+    finally:
+        workspace.close()
+
+
+def test_a_key_without_a_server_is_not_for_whatever_the_desktop_app_uses(
+    tmp_path: Path, make_settings: Callable[..., Settings], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("LLM_API_KEY", "whose")
+    default = "http://127.0.0.1:8888/v1"
+    workspace = open_workspace(tmp_path / "w.db")
+    try:
+        # Without the app, the documented default address is the one it goes with.
+        assert ProviderRegistry(workspace, make_settings())._key_for(default) == "whose"
+        settings = make_settings(desktop_llm_url=default)
+        assert ProviderRegistry(workspace, settings)._key_for(default) is None
+    finally:
+        workspace.close()

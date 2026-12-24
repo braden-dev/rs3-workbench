@@ -43,7 +43,8 @@ def origin(url: str) -> tuple[str, str | None, int | None]:
 
 class ApprovedDestinations:
     def __init__(self, settings: Settings) -> None:
-        extra = [*settings.llm_allowed_urls, settings.llm_base_url]
+        named = (settings.model_server_url, settings.llm_api_key_url)
+        extra = [*settings.llm_allowed_urls, *(url for url in named if url)]
         try:
             configured = [check_url(url) for url in extra]
         except ValueError as exc:

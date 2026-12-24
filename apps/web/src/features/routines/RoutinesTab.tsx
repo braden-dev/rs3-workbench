@@ -1,3 +1,4 @@
+import { ConnectionSettings } from "../../desktop/ConnectionSettings";
 import { AccountSettings } from "../settings/AccountSettings";
 import { ProviderSettings } from "../settings/ProviderSettings";
 import { WikiSettings } from "../settings/WikiSettings";
@@ -9,6 +10,7 @@ export function RoutinesTab() {
   return (
     <>
       <Routines />
+      <ConnectionSettings />
       <AccountSettings />
       {is_admin && <ProviderSettings />}
       <WikiSettings />

@@ -15,7 +15,7 @@ from starlette.responses import Response
 from starlette.staticfiles import StaticFiles
 from starlette.types import Scope
 
-from rs3_workbench import __version__
+from rs3_workbench import __version__, sidecar
 from rs3_workbench.api.auth import Authenticator
 from rs3_workbench.api.deps import get_principal
 from rs3_workbench.api.errors import install_error_handlers
@@ -59,7 +59,7 @@ def create_app(
 
     if (settings.web_dist_dir / "index.html").is_file():
         app.mount("/", WebClient(settings.web_dist_dir))
-    else:
+    elif not settings.sidecar_mode:  # the desktop app brings its own
         log.warning("No web build at %s; serving the API only", settings.web_dist_dir)
     return app
 
@@ -97,6 +97,9 @@ def export_openapi() -> None:
 def run() -> None:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     settings = Settings()
+    if settings.sidecar_mode:
+        sidecar.serve(settings, create_app)
+        return
     # proxy_headers off: access checks need the real peer. One worker: see db/connection.py.
     uvicorn.run(create_app(settings), host=settings.host, port=settings.port, proxy_headers=False)
 

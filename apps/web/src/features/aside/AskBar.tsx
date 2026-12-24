@@ -1,7 +1,8 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useAccountParam, useAction } from "../../api/hooks";
 import { api, data, type ActionProposal, type AskResult, type EvidenceCard } from "../../api/client";
+import { useWorkbenchMutation } from "../../state/identity";
 import { useNotify } from "../../state/toasts";
 import { useWorkspace } from "../../state/workspace";
 import { useDisplayedRun } from "../run/displayedRun";
@@ -16,7 +17,7 @@ export function AskBar() {
     queryFn: () => data(api.GET("/api/llm/status")),
     refetchInterval: 120_000,
   });
-  const ask = useMutation({
+  const ask = useWorkbenchMutation({
     mutationFn: (text: string) =>
       data(
         api.POST("/api/ask", {

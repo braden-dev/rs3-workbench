@@ -23,6 +23,10 @@ dev = [
     "pytest-asyncio>=0.24",
     "ruff>=0.8",
 ]
+# Only for scripts/build_sidecar.py, which freezes the API for the desktop app.
+packaging = [
+    "pyinstaller>=6.11",
+]
 
 [build-system]
 requires = ["hatchling"]

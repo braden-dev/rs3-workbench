@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import { api, data, type Account } from "../api/client";
+import { useIsCurrent } from "./identity";
 
 const KEY = "rs3wb.account";
 
@@ -29,17 +30,22 @@ interface AccountState {
 const AccountContext = createContext<AccountState | null>(null);
 
 export function AccountProvider({ children }: { children: ReactNode }) {
+  const isCurrent = useIsCurrent();
   const [selectedId, setSelectedId] = useState(remembered);
   const query = useQuery({
     queryKey: ["accounts"],
     queryFn: () => data(api.GET("/api/accounts")),
   });
 
-  const select = useCallback((accountId: string) => {
-    sessionStorage.setItem(KEY, accountId);
-    localStorage.setItem(KEY, accountId);
-    setSelectedId(accountId);
-  }, []);
+  const select = useCallback(
+    (accountId: string) => {
+      if (!isCurrent()) return; // it would replace the choice of whoever is here now
+      sessionStorage.setItem(KEY, accountId);
+      localStorage.setItem(KEY, accountId);
+      setSelectedId(accountId);
+    },
+    [isCurrent],
+  );
 
   const value = useMemo(() => {
     const accounts = query.data ?? [];

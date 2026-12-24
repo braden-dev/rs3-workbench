@@ -1,9 +1,10 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import type { components } from "../../api/schema";
 import { accountKey } from "../../api/hooks";
 import { api, data, type AccountMode, type GroupMode } from "../../api/client";
 import { useAccount } from "../../state/account";
+import { useIsCurrent, useWorkbenchMutation } from "../../state/identity";
 import { useSession, useSignOut } from "../../state/session";
 import { useNotify } from "../../state/toasts";
 import { Field } from "../../ui/bits";
@@ -34,13 +35,13 @@ export function AccountSettings() {
     void client.invalidateQueries({ queryKey: accountKey(account.id) });
   };
   const path = { account_id: account.id };
-  const update = useMutation({
+  const update = useWorkbenchMutation({
     mutationFn: (changes: components["schemas"]["AccountChanges"]) =>
       data(api.PATCH("/api/accounts/{account_id}", { params: { path }, body: changes })),
     onError: (error) => notify(error),
     onSettled: refresh,
   });
-  const remove = useMutation({
+  const remove = useWorkbenchMutation({
     mutationFn: () => data(api.DELETE("/api/accounts/{account_id}", { params: { path } })),
     onError: (error) => notify(error),
     onSettled: refresh,
@@ -158,12 +159,14 @@ function GroupForm({ initialMode = "clan_party", onDone }: {
 }) {
   const client = useQueryClient();
   const notify = useNotify();
+  const isCurrent = useIsCurrent();
   const [name, setName] = useState("");
   const [mode, setMode] = useState(initialMode);
-  const create = useMutation({
+  const create = useWorkbenchMutation({
     mutationFn: () => data(api.POST("/api/groups", { body: { name, mode } })),
     onSuccess: async (group) => {
       await client.invalidateQueries({ queryKey: ["groups"] });
+      if (!isCurrent()) return;
       onDone(group);
     },
     onError: (error) => notify(error),

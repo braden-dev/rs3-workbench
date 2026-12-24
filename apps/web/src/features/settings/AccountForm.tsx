@@ -1,7 +1,8 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, data, type AccountMode } from "../../api/client";
 import { useAccounts } from "../../state/account";
+import { useIsCurrent, useWorkbenchMutation } from "../../state/identity";
 import { useNotify } from "../../state/toasts";
 import { Field } from "../../ui/bits";
 import { MODE_LABELS } from "../../ui/format";
@@ -12,14 +13,16 @@ export function AccountForm({ onDone }: { onDone?: () => void }) {
   const client = useQueryClient();
   const notify = useNotify();
   const { select } = useAccounts();
+  const isCurrent = useIsCurrent();
   const [rsn, setRsn] = useState("");
   const [mode, setMode] = useState<AccountMode>("main");
   const [isMembers, setIsMembers] = useState(true);
-  const create = useMutation({
+  const create = useWorkbenchMutation({
     mutationFn: () =>
       data(api.POST("/api/accounts", { body: { rsn, account_mode: mode, is_members: isMembers } })),
     onSuccess: async (account) => {
       await client.invalidateQueries({ queryKey: ["accounts"] });
+      if (!isCurrent()) return;
       select(account.id);
       onDone?.();
     },

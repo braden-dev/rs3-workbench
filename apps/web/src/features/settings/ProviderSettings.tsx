@@ -1,6 +1,7 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, data, type LlmProfile, type ProfileDraft } from "../../api/client";
+import { useWorkbenchMutation } from "../../state/identity";
 import { useNotify } from "../../state/toasts";
 import { Field, Pending, StatusChip } from "../../ui/bits";
 
@@ -46,12 +47,12 @@ export function ProviderSettings() {
     void client.invalidateQueries({ queryKey: ["llm-status"] });
   };
   const byId = (profile_id: string) => ({ params: { path: { profile_id } } });
-  const makeDefault = useMutation({
+  const makeDefault = useWorkbenchMutation({
     mutationFn: (id: string) => data(api.POST("/api/llm/profiles/{profile_id}/default", byId(id))),
     onError: (error) => notify(error),
     onSettled: refresh,
   });
-  const remove = useMutation({
+  const remove = useWorkbenchMutation({
     mutationFn: (id: string) => data(api.DELETE("/api/llm/profiles/{profile_id}", byId(id))),
     onError: (error) => notify(error),
     onSettled: refresh,
@@ -138,7 +139,7 @@ function ProfileForm({ profile, onClose }: { profile: LlmProfile | null; onClose
     queryKey: ["llm-destinations"],
     queryFn: () => data(api.GET("/api/llm/destinations")),
   });
-  const discover = useMutation({
+  const discover = useWorkbenchMutation({
     mutationFn: () =>
       data(api.POST("/api/llm/models", { body: { ...draft, name: draft.name || "Unnamed" } })),
     onSuccess: (models) => {
@@ -147,7 +148,7 @@ function ProfileForm({ profile, onClose }: { profile: LlmProfile | null; onClose
     },
     onError: (error) => notify(error),
   });
-  const save = useMutation({
+  const save = useWorkbenchMutation({
     mutationFn: () =>
       profile
         ? data(

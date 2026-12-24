@@ -1,11 +1,6 @@
-import {
-  useIsMutating,
-  useMutation,
-  useQuery,
-  useQueryClient,
-  type QueryClient,
-} from "@tanstack/react-query";
+import { useIsMutating, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useAccount } from "../state/account";
+import { useWorkbenchMutation } from "../state/identity";
 import { useNotify } from "../state/toasts";
 import { ApiError, api, data, type Run } from "./client";
 
@@ -57,7 +52,7 @@ export function useAction<Input, Output>(
   const client = useQueryClient();
   const notify = useNotify();
   const { id } = useAccount();
-  return useMutation({
+  return useWorkbenchMutation({
     mutationFn: run,
     onSuccess: options.onSuccess,
     onError: (error) => notify(error),
@@ -91,7 +86,7 @@ export function useRunChanges(runId: string) {
   const mutationKey = ["run-change", runId];
   const pending = useIsMutating({ mutationKey });
 
-  const mutation = useMutation({
+  const mutation = useWorkbenchMutation({
     mutationKey,
     scope: { id: `run-change:${runId}` },
     mutationFn: ({ send }: RunChange) => {

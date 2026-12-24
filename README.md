@@ -6,12 +6,54 @@ A cross-platform (Linux Wayland, Windows, mobile PWA) companion workbench for **
 
 - **One stateful workspace instead of 5 browser tabs:** Active Runs, a resumable Detour Stack, inline "Get" acquisition cards, "Go" teleport cards, and live World Pulse / daily routines.
 - **Account-mode-aware (with first-class GIM niceties):** Switch effortlessly between Main, Ironman, HCIM, and Group Ironman characters. Mains see GE instant buy/sell & craft-vs-buy insights first; Ironmen get ranked shop/craft/disassembly/drop trees; Group Ironman accounts layer on teammate capability checks (*"Teammate has 82 Smithing"*) and a shared Group Wishlist.
-- **Dual-mode transportability:** Runs as a single Docker container on a home server (syncing across Linux, Windows, and teammates) **or** standalone locally with zero external databases or brokers.
+- **Dual-mode transportability:** Runs as a single Docker container on a home server (syncing across Linux, Windows, and teammates) **or** standalone locally with zero external databases or brokers. The desktop app does both: it runs its own workbench, or connects to the one on your server.
 - **Pluggable activity modules:** Shared core primitives (`Entity`, `Run`, `AcquisitionResolver`, `TravelResolver`) extended by self-contained modules (`quests`, `items`, `routines`, and later `skilling`, `minigames`, `pvm`).
 - **Hexagonal LLM architecture:** Clean `LLMPort` boundary supporting local OpenAI-compatible servers (`llama-swap` / Qwen 4 35B-A3B, `llama.cpp`, Ollama, LM Studio), cloud APIs (Anthropic, OpenAI, OpenRouter), an optional, fail-closed local `claude` CLI adapter, and a `NullLLMAdapter` fallback so every deterministic feature works with AI off.
 - **Incremental wiki freshness:** Structured Bucket API sync + on-demand page caching updated via MediaWiki `recentchanges` watermarks and batched revision-ID checks—never blindly re-downloading the entire wiki.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full design.
+
+## Desktop app
+
+For Linux (`.rpm`, `.AppImage`) and Windows (`.exe` installer, `.msi`). It needs no Python, Docker or
+terminal. Get a package from the **Desktop app** workflow under GitHub Actions, or
+[build it](#building-the-desktop-app).
+
+```sh
+sudo dnf install ./"RS3 Workbench-0.1.0-1.x86_64.rpm"                          # Fedora
+chmod +x RS3*.AppImage && ./"RS3 Workbench_0.1.0_amd64.AppImage"               # any other Linux
+```
+
+On Windows, run `RS3 Workbench_0.1.0_x64-setup.exe`. The packages aren't signed, so SmartScreen warns
+you the first time.
+
+It has two modes. Switch under **Routines & settings › Desktop & Connection**, or with the connection
+button in the top bar:
+
+- **Run locally (standalone)** is what it starts with. The app runs its own workbench, which only this
+  computer can reach, and stops it when you close the window or connect to a server. For AI, enter your
+  model server's address, such as `http://127.0.0.1:8888/v1`.
+- **Connect to server** uses the workbench on your [home server](#quickstart-on-a-home-server). Enter
+  its address, such as `http://192.168.1.20:8000` or `https://rs3.example.ts.net`. If it asks who you
+  are, sign in with your access token. The server must list that name or address in
+  `RS3WB_ALLOWED_HOSTS`. Nothing runs on this computer then.
+
+The two don't share data. Access tokens are kept for each server and never sent to another.
+
+| | Linux | Windows |
+| --- | --- | --- |
+| Local data: back up `workspace.db` | `~/.local/share/rs3-workbench` | `%APPDATA%\rs3-workbench` |
+| Which mode, server and model server | `~/.config/dev.braden.rs3workbench` | `%APPDATA%\dev.braden.rs3workbench` |
+| Log of the local workbench | `~/.local/share/dev.braden.rs3workbench/logs` | `%LOCALAPPDATA%\dev.braden.rs3workbench\logs` |
+
+A `.env` file in the local data folder can hold other [settings](#settings), such as
+`ANTHROPIC_API_KEY`. The local workbench reads it when it starts. The model server you enter in the app
+is used instead of `LLM_BASE_URL`, and leaving it empty turns that off. If your model server needs a
+key, put both `LLM_BASE_URL` and `LLM_API_KEY` in that file: the key is only sent to the server it's
+listed with, never to a different one entered in the app.
+
+**Pin on top** keeps the window above the game. Wayland has no way for an app to do that, so on Linux the
+app runs through XWayland. Setting `GDK_BACKEND=wayland` turns that off, and the button with it.
 
 ## Quickstart: on this computer
 
@@ -175,6 +217,39 @@ Checks:
 cd apps/api && uv run pytest -v && uv run ruff check .
 cd apps/web && pnpm typecheck && pnpm test && pnpm build
 ```
+
+### Building the desktop app
+
+Besides uv, Node 22 and pnpm 9 this needs [Rust](https://rustup.rs) 1.92 or later and
+[Tauri's prerequisites](https://v2.tauri.app/start/prerequisites/). On Fedora:
+
+```sh
+sudo dnf install gcc webkit2gtk4.1-devel rpm-build
+```
+
+```sh
+cd apps/desktop && pnpm install
+pnpm tauri build --bundles rpm        # or appimage; on Windows: nsis (.exe) or msi
+```
+
+That builds the web client, then the API as a single program (`apps/api/scripts/build_sidecar.py`, with
+PyInstaller), and packages both into `src-tauri/target/release/bundle/`. An AppImage runs only on systems
+with the same or a newer glibc, so the workflow builds it on an old one. Neither PyInstaller nor Tauri
+can build for another system, so the Windows packages come from Windows or from the workflow
+(`.github/workflows/desktop-build.yml`), which runs by hand and for `v*` tags.
+
+To work on it:
+
+```sh
+cd apps/desktop
+pnpm parts                             # once, and after changing the API
+pnpm tauri dev
+cd src-tauri && cargo test             # also needs the parts
+```
+
+`apps/api/scripts/smoke_sidecar.py` checks a built sidecar by itself.
+
+### Tests
 
 The tests need no network. `tests/blockers/` has one module for each blocking finding of the Phase 1
 review. The web client's types come from the API: after changing an endpoint or

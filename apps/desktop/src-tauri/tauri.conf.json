@@ -1,0 +1,50 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "RS3 Workbench",
+  "version": "0.1.0",
+  "identifier": "dev.braden.rs3workbench",
+  "build": {
+    "beforeBuildCommand": "pnpm parts",
+    "beforeDevCommand": "pnpm --dir ../web dev --strictPort",
+    "devUrl": "http://localhost:5173",
+    "frontendDist": "../../web/dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "RS3 Workbench",
+        "width": 1100,
+        "height": 820,
+        "minWidth": 380,
+        "minHeight": 480,
+        "backgroundColor": "#10171a"
+      }
+    ],
+    "security": {
+      "csp": {
+        "default-src": "'self'",
+        "connect-src": "ipc: http://ipc.localhost",
+        "img-src": "'self' data:",
+        "style-src": "'self' 'unsafe-inline'",
+        "object-src": "'none'",
+        "base-uri": "'none'",
+        "form-action": "'none'"
+      }
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["rpm", "appimage", "msi", "nsis"],
+    "category": "Utility",
+    "shortDescription": "Runs, items, travel and routines for RuneScape 3",
+    "externalBin": ["binaries/rs3-workbench-api"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ]
+  }
+}

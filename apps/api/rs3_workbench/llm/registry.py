@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field, SecretStr, field_validator
 from rs3_workbench.clock import Clock, iso, utcnow
 from rs3_workbench.config import Settings
 from rs3_workbench.db.connection import Database
-from rs3_workbench.errors import NotFoundError, ValidationFailedError
+from rs3_workbench.errors import ForbiddenError, NotFoundError, ValidationFailedError
 from rs3_workbench.llm.adapters.anthropic_api import DEFAULT_BASE_URL, AnthropicAPIAdapter
 from rs3_workbench.llm.adapters.cli_subscription import CLISubscriptionAdapter
 from rs3_workbench.llm.adapters.null_provider import NullLLMAdapter
@@ -79,8 +79,8 @@ class ProviderRegistry:
         env = LlmProfile(
             id=ENV_PROFILE_ID,
             name="Server default",
-            adapter_type="openai_compat",
-            base_url=settings.llm_base_url,
+            adapter_type="openai_compat" if settings.model_server_url else "null",
+            base_url=settings.model_server_url,
             model=settings.llm_model,
             is_builtin=True,
         )
@@ -89,7 +89,9 @@ class ProviderRegistry:
             rows = conn.execute(
                 "SELECT * FROM llm_profiles ORDER BY name COLLATE NOCASE"
             ).fetchall()
-        is_configured = {"llm_base_url", "llm_model"} & settings.model_fields_set
+        is_configured = settings.model_server_url and (
+            {"desktop_llm_url", "llm_base_url", "llm_model"} & settings.model_fields_set
+        )
         default_id = next(
             (row["id"] for row in rows if row["is_default"]),
             ENV_PROFILE_ID if is_configured else OFF_PROFILE_ID,
@@ -164,7 +166,9 @@ class ProviderRegistry:
         """Checks the address again: the approved list may be shorter than when it was saved."""
         match profile.adapter_type:
             case "openai_compat":
-                base_url = profile.base_url or self._settings.llm_base_url
+                base_url = profile.base_url or self._settings.model_server_url
+                if not base_url:
+                    raise ForbiddenError("No model server is set in the desktop app")
                 self.destinations.require(base_url)
                 is_openai = origin(base_url) == _OPENAI_ORIGIN
                 wants_flag = profile.options.send_thinking_flag
@@ -194,14 +198,14 @@ class ProviderRegistry:
         An approved server is trusted with questions, not with another service's credentials.
         """
         settings = self._settings
-        owners: list[tuple[str, SecretStr | None]] = [
-            (settings.llm_base_url, settings.llm_api_key),
+        owners: list[tuple[str | None, SecretStr | None]] = [
+            (settings.llm_api_key_url, settings.llm_api_key),
             (DEFAULT_BASE_URL, settings.anthropic_api_key),
             ("https://api.openai.com", settings.openai_api_key),
             ("https://openrouter.ai", settings.openrouter_api_key),
         ]
         for url, key in owners:
-            if key and key.get_secret_value() and origin(url) == origin(base_url):
+            if url and key and key.get_secret_value() and origin(url) == origin(base_url):
                 return key.get_secret_value()
         return None
 

@@ -253,3 +253,14 @@ test("a refusal meant for A that arrives late doesn't sign B out", async () => {
   });
   expect(screen.getByText("person-b plays Bravo")).toBeTruthy();
 });
+
+test("in a browser, being offline still makes requests wait", async () => {
+  await startAsA();
+  server.log = [];
+  act(() => void window.dispatchEvent(new Event("offline")));
+  click("Reload");
+  await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+  expect(server.log).toEqual([]);
+  act(() => void window.dispatchEvent(new Event("online")));
+  await waitFor(() => expect(server.log.some((r) => r.path === "/api/runs")).toBe(true));
+});

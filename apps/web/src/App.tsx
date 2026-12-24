@@ -1,3 +1,4 @@
+import { ConnectionSettings } from "./desktop/ConnectionSettings";
 import { AccountForm } from "./features/settings/AccountForm";
 import { Aside } from "./features/aside/Aside";
 import { ItemsTab } from "./features/items/ItemsTab";
@@ -21,6 +22,7 @@ export function App() {
     return (
       <main className="welcome">
         <Pending error={error} onRetry={() => location.reload()} />
+        <ConnectionSettings />
       </main>
     );
   }
@@ -44,6 +46,7 @@ function Welcome() {
           You&rsquo;re signed in as {principal_id}, but none of your characters are here yet. Ask
           whoever runs this server to add them.
         </p>
+        <ConnectionSettings />
       </main>
     );
   }
@@ -52,6 +55,7 @@ function Welcome() {
       <h1>RS3 Workbench</h1>
       <p>Add a character to start. Everything here adapts to what that account can do.</p>
       <AccountForm />
+      <ConnectionSettings />
     </main>
   );
 }

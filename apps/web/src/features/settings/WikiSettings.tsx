@@ -1,5 +1,6 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, data } from "../../api/client";
+import { useWorkbenchMutation } from "../../state/identity";
 import { useSession } from "../../state/session";
 import { useNotify } from "../../state/toasts";
 import { Pending, StatusChip } from "../../ui/bits";
@@ -36,12 +37,12 @@ export function WikiSettings() {
     onError: (error: Error) => notify(error),
     onSettled: () => client.invalidateQueries(),
   };
-  const seed = useMutation({
+  const seed = useWorkbenchMutation({
     mutationFn: () => data(api.POST("/api/sync/seed-fixtures")),
     onSuccess: () => notify("Sample data loaded"),
     ...options,
   });
-  const refresh = useMutation({
+  const refresh = useWorkbenchMutation({
     mutationFn: () => data(api.POST("/api/sync/incremental")),
     onSuccess: (report) =>
       notify(
@@ -52,7 +53,7 @@ export function WikiSettings() {
       ),
     ...options,
   });
-  const download = useMutation({
+  const download = useWorkbenchMutation({
     mutationFn: () => data(api.POST("/api/sync/buckets", { body: { buckets: [] } })),
     onSuccess: () => notify("Downloading in the background. You can keep using the workbench."),
     ...options,

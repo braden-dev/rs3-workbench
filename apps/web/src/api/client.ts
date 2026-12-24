@@ -1,5 +1,6 @@
 import createClient, { type Middleware } from "openapi-fetch";
 import type { components, paths } from "./schema";
+import { DesktopError, desktopFetch, isDesktop } from "../desktop/bridge";
 import { accessToken } from "./token";
 
 type Schemas = components["schemas"];
@@ -80,7 +81,9 @@ const throwOnError: Middleware = {
     const { message, code } = describe(body, response.status);
     throw new ApiError(message, response.status, code);
   },
-  onError() {
+  onError({ error }) {
+    // The desktop app knows more about what went wrong than a browser would tell.
+    if (error instanceof DesktopError) return new ApiError(error.message, 0, error.code);
     return new ApiError("The workbench server can't be reached", 0, "offline");
   },
 };
@@ -89,8 +92,13 @@ const throwOnError: Middleware = {
  * Paths, parameters and bodies are checked against the server's contract. That includes
  * `account_id`: a request that forgets to say which character it is for does not compile.
  */
-export const api = createClient<paths>({ baseUrl: "/" });
-api.use(sendToken, throwOnError);
+export const api = createClient<paths>({
+  baseUrl: "/",
+  fetch: isDesktop ? desktopFetch : undefined,
+});
+// `desktopFetch` adds the token itself, to tie it to where the request goes.
+if (!isDesktop) api.use(sendToken);
+api.use(throwOnError);
 
 /** The body of a request that either succeeded or threw. */
 export async function data<T>(request: Promise<{ data?: T }>): Promise<T> {

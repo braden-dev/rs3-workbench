@@ -1,0 +1,17 @@
+{
+  "name": "@rs3-workbench/desktop",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "packageManager": "pnpm@9.15.0",
+  "scripts": {
+    "tauri": "tauri",
+    "sidecar": "uv run --project ../api --group packaging python ../api/scripts/build_sidecar.py",
+    "web": "pnpm --dir ../web install --frozen-lockfile && pnpm --dir ../web build",
+    "parts": "pnpm web && pnpm sidecar",
+    "icons": "tauri icon ../web/public/icon.svg"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1"
+  }
+}

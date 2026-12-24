@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { ApiError, api, data, type Session } from "../api/client";
 import { accessToken } from "../api/token";
+import { ConnectionSettings } from "../desktop/ConnectionSettings";
 import { Field, Pending } from "../ui/bits";
 import { SESSION_KEY, useStartOver } from "./identity";
 
@@ -17,13 +18,19 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     staleTime: 0,
     refetchOnWindowFocus: "always",
   });
-  if (session.error instanceof ApiError && session.error.isSignedOut) {
-    return <SignIn reason={session.error.message} />;
-  }
-  if (!session.data) {
+  const { error } = session;
+  const refusal = error instanceof ApiError && error.isSignedOut ? error.message : null;
+  if (refusal !== null || !session.data) {
     return (
       <main className="welcome">
-        <Pending error={session.error} onRetry={() => void session.refetch()} />
+        {refusal !== null ? (
+          <SignIn reason={refusal} />
+        ) : (
+          <Pending error={error} onRetry={() => void session.refetch()} />
+        )}
+        {/* Also while waiting: a server can take its time to say nothing. The same one stays here
+            throughout, so an answer doesn't interrupt whoever is choosing another server. */}
+        <ConnectionSettings />
       </main>
     );
   }
@@ -34,7 +41,7 @@ function SignIn({ reason }: { reason: string }) {
   const startOver = useStartOver();
   const [token, setToken] = useState("");
   return (
-    <main className="welcome">
+    <>
       <h1>RS3 Workbench</h1>
       <p>{reason}.</p>
       <form
@@ -58,7 +65,7 @@ function SignIn({ reason }: { reason: string }) {
           Sign in
         </button>
       </form>
-    </main>
+    </>
   );
 }
 

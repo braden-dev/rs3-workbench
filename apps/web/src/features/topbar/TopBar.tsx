@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { accountKey, useAction } from "../../api/hooks";
 import { api, data } from "../../api/client";
+import { DesktopControls } from "../../desktop/DesktopControls";
 import { useAccount, useAccounts } from "../../state/account";
 import { formatAgo, MODE_LABELS, useNow } from "../../ui/format";
 import { useGroups } from "../settings/groups";
@@ -39,6 +40,7 @@ export function TopBar() {
             {group.name}
           </span>
         )}
+        <DesktopControls />
         <SyncStats />
       </div>
       <PulseBar />
