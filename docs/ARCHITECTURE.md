@@ -1,107 +1,114 @@
-# RS3 Workbench — Architecture & Implementation Blueprint
+# RS3 Workbench — Architecture & Implementation Blueprint (Rev 2 — Post-Architecture Review)
 
 ## 1. Goals & Non-Goals
 
 ### Goals
 1. **Eliminate the "5-tab loop" for RuneScape 3** across quests, item acquisition, skilling milestones, minigames/D&Ds, and daily routines.
-2. **Account-Mode-Agnostic Core with First-Class Account Policies:**
-   - Supports multiple characters in one workspace: **Main**, **Ironman**, **Hardcore Ironman (HCIM)**, and **Group Ironman (GIM / CGIM)**.
-   - Core engines adapt via an explicit `AccountPolicy` (`can_use_ge`, `has_group`, `warn_dangerous`) rather than hardcoding a single play mode:
-     - **Main:** Leads with live GE buy/sell prices & craft-vs-buy comparisons while still surfacing cheaper shops, recipes, disassembly, and drops.
-     - **Ironman / HCIM:** Suppresses GE buy routes, ranks Shops → Craft/Gather Trees → Disassembly → Drops, and surfaces safety/Wilderness caveats for HCIM.
-     - **Group Ironman (optional Group layer):** Layers teammate capability checks (*"You're 68 Smithing, Teammate Alex is 82"*) and a shared Group Wishlist cleanly on top of the exact same core primitives.
+2. **Account-Mode-Agnostic Core with Explicit Policies & Ownership:**
+   - Supports multiple characters in one workspace: **Main (`main`)**, **Ironman (`ironman`)**, **Hardcore Ironman (`hardcore_ironman`)**, **Group Ironman (`group_ironman`)**, and **Competitive Group Ironman (`competitive_gim`)**.
+   - **Per-client character selection (never global `is_active`):** Each client selects its active `account_id` locally and passes it explicitly on API requests and cache keys so a phone or second browser tab never hijacks a desktop session.
+   - **Explicit `is_members` flag** per account (mode never implies membership).
+   - **Optional `groups` layer** with explicit `allows_item_transfer: bool` (e.g. `true` for `group_ironman` / `competitive_gim`, `false` for `clan_party`). An unlinked GIM (`group_id = NULL`) stays strictly self-sufficient.
+   - **Single-owner scoping:** Every Run and Wishlist item has exactly one owner (`owner_type: 'account' | 'group'`, `owner_id`), plus separate `created_by_account_id` and `claimed_by_account_id` fields. Joining a group never exposes personal runs or private wishlists; wishlist claiming is atomic (`UPDATE ... WHERE claimed_by_account_id IS NULL`) with `409 Conflict` on race.
 3. **Transportable Dual-Mode Deployment:**
-   - **Home-server mode (primary):** Single Docker container (`FastAPI` serving API + built React PWA, mounted SQLite data volume) reachable over LAN or Tailscale from Linux (Wayland), Windows, and mobile.
-   - **Standalone local mode:** Identical codebase runs locally with zero external services (no Postgres, Redis, or task broker—just Python + SQLite WAL). Ready for a future Tauri desktop shell with zero UI rewrite.
-4. **Pluggable Activity Modules:** One shared core engine (`Entity`, `Run` + Detour Stack, `AcquisitionResolver`, `TravelResolver`) extended by clean, isolated domain modules (`quests`, `items`, `routines`, and later `skilling`, `minigames`, `pvm`).
-5. **Hexagonal LLM Architecture:** Clean `LLMPort` boundary so models, providers, SDKs, and transports can be swapped in config/UI:
-   - First-class local PC models via OpenAI-compatible HTTP (`llama-swap` / Qwen 4 35B-A3B, `llama.cpp`, Ollama, vLLM, LM Studio) with live `/v1/models` discovery and `enable_thinking` toggle.
-   - Direct cloud APIs (Anthropic, OpenAI, OpenRouter).
-   - Optional official local CLI subscription adapters (`claude` CLI / `codex` CLI via safe subprocess invocation reusing the user's already-authenticated local session—never scraping or spoofing tokens).
-   - `NullLLMAdapter` so the entire deterministic workbench runs cleanly at <100 ms when AI is off or unreachable.
-6. **Incremental Wiki Freshness (No Full Re-Scrapes):** Targeted structured Bucket API sync + on-demand page caching kept fresh via MediaWiki `recentchanges` watermarks and batched `revid` / `content_hash` checks.
+   - **Home-server mode (primary):** Single Docker container (`FastAPI` serving API + built React PWA, single API/sync process owning a writable `./data` volume) reachable over LAN or Tailscale from Linux (Wayland), Windows, and mobile.
+   - **Standalone local mode:** Identical codebase runs locally bound to `127.0.0.1` by default with zero external services (no Postgres, Redis, or broker). Remote teammate access uses authenticated HTTPS (reverse proxy / Tailscale HTTPS — also required for remote PWA service workers). Ready for a future Tauri shell with zero UI rewrite.
+4. **Pluggable Activity Modules:** One shared core engine (`Entity`, `Run` + Detour Stack, `AcquisitionResolver`, `TravelResolver`) extended by clean, isolated domain modules (`items`, `quests`, `routines`, and later `skilling`, `minigames`, `pvm`).
+5. **Hexagonal LLM Architecture:** Strict `LLMPort` single-turn boundary (`complete_turn(request: TurnRequest) -> TurnResponse`) so models, providers, SDKs, and transports swap cleanly:
+   - First-class local PC models via `OpenAICompatibleAdapter` (`llama-swap` / Qwen 4 35B-A3B, `llama.cpp`, Ollama, vLLM, LM Studio) with live `/v1/models` discovery and configurable `enable_thinking`.
+   - Direct cloud APIs (`AnthropicAPIAdapter` preserving strict Anthropic tool block ordering, plus OpenAI/OpenRouter via `OpenAICompatibleAdapter`).
+   - Guarded, local-only opt-in `CLISubscriptionAdapter` (`claude` / `codex` CLI — disabled by default, never enabled for multi-user/teammate relay, isolated env/cwd, single-shot stdin, no tools/hooks/MCP, capped streams, process-group reaping on timeout/cancel, separate Claude JSON vs Codex JSONL parsers).
+   - `NullLLMAdapter` so every deterministic feature runs cleanly with AI off.
+6. **Incremental Wiki Freshness (No Full Re-Scrapes):** Targeted structured Bucket API sync + on-demand page caching kept fresh via MediaWiki `recentchanges` hints (watermarked, overlapped, `rcid`-deduplicated) + batched `revid` & `content_hash` verification.
 
 ### Non-Goals (MVP)
-- No game-client memory reading, packet sniffing, screen capture/OCR dependency (Wayland-safe by design), or automated game input.
-- No naive full-wiki scrape or vector database until real query misses justify embeddings.
-- No silent LLM mutations of user state or LLM-invented numbers (all facts come from SQLite/APIs; all LLM state edits are typed `ActionProposal`s).
+- No game-client memory reading, packet sniffing, screen capture/OCR dependency (Wayland-safe), or automated game input.
+- No naive full-wiki scrape or vector database until measured query misses justify embeddings.
+- No silent LLM writes or LLM-invented numbers (all facts render from SQLite/APIs; all LLM state edits are versioned, idempotent `ActionProposal`s).
 
 ---
 
-## 2. Three-Plane Data Architecture (Dual SQLite Files)
+## 2. Three-Plane Data Architecture & Storage Lifecycle
 
-Separate data by lifecycle into **two SQLite files** (both in WAL mode) under `./data/`:
+Two separate SQLite files under `./data/` (both in WAL mode, managed by **one** API/sync process; **no cross-file atomic commits** and **never** replacing an open DB file on disk):
 
-### Plane 1 & 2: `data/knowledge.db` (Disposable, Rebuildable, Versioned)
-Can be rebuilt or atomically swapped without ever risking user progress.
+- Every connection executes `PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;` and verifies SQLite `fts5` support on startup.
+- Migrations run serialized on startup; workspace DB backs up cleanly via SQLite Online Backup API before schema upgrades.
+- **`workspace.db` must remain 100% readable and resumable even when `knowledge.db` is empty, missing, or mid-sync.**
 
-- **Structured Bucket Catalog** (synced politely from `runescape.wiki/api.php?action=bucket`):
-  - `items` (`Bucket:Infobox item` — `page_name`, `item_name`, `item_id` JSON list, `is_members_only`, `tradeable`, `stackable`, `bankable`, `disassembleable`, `examine`, `value`)
-  - `recipes` (`Bucket:Recipe` — `page_name`, `sequence`, `production_output`, `production_main_output`, `uses_material`, `uses_tool`, `uses_skill`, `uses_facility`, `is_boostable`, `production_json`)
-  - `store_lines` (`Bucket:Storeline` — `page_name` [shop], `sold_item`, `store_buy_price`, `store_currency`, `store_stock`, `stock_limitation`, `store_location`, `is_historical`, `is_members_only`, `store_notes`)
-  - `disassembly` (`Bucket:Disassembly` — `page_name`, `name`, `category`, `level`, `normal_materials`, `special_materials`, `required_quantity`, `json`)
-  - `monsters` (`Bucket:Infobox monster` — `page_name`, `name`, `combat_level`, `life_points`, `weakness`, `attack_style`, `is_members_only`)
-  - `drops` (`Bucket:Dropsline` — `page_name` [monster], `item_name`, `drop_json`, `rare_drop_table`)
-  - `quests` (`Bucket:Infobox quest` — `page_name`, `name`, `id`, `official_difficulty`, `official_series`, `start_area`, `quest_type`, `subquest_of`, `is_members_only`)
-  - `artefacts` (`Bucket:Infobox artefact` — `page_name`, `name`, `culture`, `dig_site`, `excavation_hotspot`, `chronotes`)
+### Plane 1 & 2: `data/knowledge.db` (Disposable, Rebuildable, Transactional Stage-and-Publish)
+Updated in place via transactional replacement of complete per-source row sets (only after pagination succeeds—never leaving half-populated tables):
+
+- **Structured Bucket Catalog** (from `runescape.wiki/api.php?action=bucket`, checking JSON `"error"` even on HTTP 200, paginating with ordered `limit(500).offset(...)`):
+  - `items` (`page_name`, `item_name`, `item_ids_json`, `is_members_only`, `tradeable`, `stackable`, `bankable`, `disassembleable`, `examine`, `value`, `source_hash`)
+  - `recipes` (`page_name`, `sequence`, `production_output_json`, `production_main_output_json`, `uses_material_json`, `uses_tool_json`, `uses_skill_json`, `uses_facility_json`, `is_boostable_json`, `is_members_only`, `production_json`, `source_hash`)
+  - `store_lines` (`page_name`, `sold_item`, `store_buy_price`, `store_currency_json`, `store_stock`, `stock_limitation`, `store_location`, `is_historical`, `is_members_only`, `store_notes`, `source_hash`)
+  - `disassembly` (`page_name`, `name`, `category`, `level`, `normal_materials_json`, `special_materials_json`, `required_quantity`, `payload_json`, `source_hash`)
+  - `monsters` (`page_name`, `name`, `combat_level`, `life_points`, `weakness_json`, `attack_style_json`, `is_members_only`, `source_hash`)
+  - `drops` (`page_name`, `item_name`, `drop_json`, `rare_drop_table`, `source_hash`)
+  - `quests` (`page_name`, `name`, `quest_id`, `official_difficulty`, `official_series`, `start_area`, `quest_type`, `subquest_of`, `is_members_only`, `source_hash`)
+  - `artefacts` (`page_name`, `name`, `culture`, `dig_site`, `excavation_hotspot`, `chronotes`, `source_hash`)
 - **Parsed Guides & On-Demand Wiki Cache:**
   - `quest_quick_guides` (`quest_page`, `source_page_id`, `source_revid`, `content_hash`, `parser_version`, `sections_json`, `steps_json`, `fetched_at`)
-  - `wiki_pages` (on-demand cached pages for long-tail guides/minigames/bosses: `page_name`, `page_id`, `revid`, `content_hash`, `extract_text`, `sections_json`, `source_url`, `fetched_at`)
+  - `wiki_pages` (`page_name`, `page_id`, `revid`, `content_hash`, `extract_text`, `sections_json`, `source_url`, `fetched_at`)
 - **Curated Travel Data:**
-  - `teleports` (loaded from version-controlled `docs/teleports.yaml`: lodestones + ~50 common RS3 teleports with unlock prerequisites, destination area/tags, and notes).
+  - `teleports` (synced from `docs/teleports.yaml`: lodestones + ~50 common RS3 teleports with unlock prerequisites, destination areas/tags, and notes).
 - **Search Index:**
-  - `entities_fts` (SQLite FTS5 virtual table over canonical entity names, aliases, item examines, quest titles, shop names, and cached section headings).
-- **Live World Short-TTL Cache (`live_cache` table):**
-  - Keyed by `(namespace, key)` with `payload_json`, `fetched_at`, `ttl_seconds` for Voice of Seren, RS3 Prices v2, and Jagex Platform Player Data responses.
-- **Sync Metadata (`sync_state` table):**
-  - Stores `last_rc_timestamp`, `last_rc_id`, per-bucket sync timestamps, row counts, and `parser_version`.
+  - `entities_fts` (SQLite FTS5 virtual table over canonical names, aliases, item examines, quest titles, shop names, and cached section headings).
+- **Live World Short-TTL Cache (`live_cache`):**
+  - `(namespace, cache_key, payload_json, fetched_at, ttl_seconds)` for Voice of Seren, RS3 Prices v2 (preserving nullable `high`/`low` + independent timestamps, distinct from guide values—never defaulting missing prices to `0`), and Jagex Platform Player Data.
+- **Sync Metadata (`sync_state`):**
+  - Stores frozen server start timestamp, `last_rc_timestamp`, `last_rc_id`, per-bucket watermarks, `parser_version`, and last sync status/error.
 
 ### Plane 3: `data/workspace.db` (Precious User, Character & Optional Group State)
-Small, cleanly migrated with Alembic, backed up independently.
-
-- `accounts` (`id`, `rsn`, `account_mode` [`main`, `ironman`, `hardcore_ironman`, `group_ironman`, `competitive_gim`], `group_id` [nullable FK → `groups.id`], `is_active`, `skills_json`, `quests_json`, `qp`, `synced_at`, `unlocks_json` [lodestones, fairy rings, spirit trees, key teleports], `preferences_json`)
-- `groups` (`id`, `name`, `mode` [`group_ironman`, `competitive_gim`, `clan_party`], `created_at`) — optional! Any solo Main or Ironman has `group_id = NULL`; GIM accounts (or friends doing group PvM!) link to a shared `group_id`.
-- `runs` (`id`, `account_id`, `group_id` [optional shared run], `module_id`, `title`, `target_entity`, `parent_run_id` [for Detour Stack], `status` [`active`, `paused`, `completed`, `archived`], `state_json`, `created_at`, `updated_at`)
-- `run_steps` (`id`, `run_id`, `step_fingerprint`, `sort_order`, `section`, `title`, `detail_json`, `checked`, `checked_at`)
-- `run_pins` (`id`, `run_id`, `trigger_step_fingerprint`, `text`, `resolved`, `created_at`)
-- `wishlist_items` (`id`, `account_id`, `group_id` [nullable — personal shopping/goal list when solo, shared Group Wishlist when linked to a group], `item_name`, `quantity`, `note`, `requested_by`, `claimed_by`, `completed`, `created_at`)
-- `routine_definitions` & `routine_completions` (scoped by `account_id`, daily/weekly shop runs & D&Ds keyed by UTC reset bucket `YYYY-MM-DD` or `YYYY-Www`)
-- `llm_profiles` (configured provider adapters, active model, endpoint URL, `enable_thinking` preference; secrets loaded via env vars or local untracked config, never committed)
+- `groups` (`id`, `name`, `mode` [`group_ironman`, `competitive_gim`, `clan_party`], `allows_item_transfer` [bool], `created_at`)
+- `accounts` (`id`, `rsn`, `account_mode` [`main`, `ironman`, `hardcore_ironman`, `group_ironman`, `competitive_gim`], `is_members` [bool], `group_id` [nullable FK → `groups.id`], `skills_json`, `quests_json`, `qp`, `synced_at`, `unlocks_json`, `preferences_json`, `created_at`)
+- `runs` (`id`, `owner_type` [`account` | `group`], `owner_id`, `created_by_account_id`, `module_id`, `module_state_version`, `title`, `target_entity`, `parent_run_id` [same-owner FK], `status` [`active`, `paused`, `completed`, `archived`], `source_page_id`, `source_revid`, `parser_version`, `active_step_id` [stable local step ID], `state_json`, `version` [optimistic lock int], `created_at`, `updated_at`)
+- `run_steps` (`id` [stable UUID], `run_id`, `step_fingerprint`, `sort_order`, `section`, `title`, `detail_json`, `checked`, `checked_at`) — **snapshotted at run creation/reconciliation so `workspace.db` resumes cleanly even if `knowledge.db` is empty or refreshed**.
+- `run_pins` (`id`, `run_id`, `trigger_step_id` [nullable FK → `run_steps.id`], `text`, `resolved`, `created_at`)
+- `wishlist_items` (`id`, `owner_type` [`account` | `group`], `owner_id`, `created_by_account_id`, `item_name`, `quantity`, `note`, `claimed_by_account_id` [nullable], `claimed_at`, `completed`, `version`, `created_at`)
+- `routine_definitions` & `routine_completions` (scoped by `account_id`, keyed by UTC reset bucket `YYYY-MM-DD` / `YYYY-Www`)
+- `llm_profiles` (`id`, `name`, `adapter_type` [`openai_compat`, `anthropic`, `cli_subscription`, `null`], `base_url`, `model`, `enable_thinking`, `extra_config_json`, `is_default`, `created_at`)
+- `proposal_executions` (`idempotency_key` PK, `account_id`, `proposal_type`, `result_json`, `executed_at`) — ensures idempotent Apply/Undo.
 
 ---
 
 ## 3. Incremental Wiki Freshness Strategy
 
-We **do not** blindly scrape or re-download all ~96,000 RS3 wiki articles:
+Treat `recentchanges` as a **change hint**, not an infallible sole truth (since template/Lua edits can change rendered pages without bumping a page's `revid`):
 
 1. **Polite Upstream Client (`adapters/wiki_http.py`):**
-   - Descriptive `User-Agent` (`rs3-workbench/<version> (personal RS3 companion)`).
-   - Strict concurrency limit (1 in-flight request per host), polite pacing, exponential backoff on `429`/`503`, `Retry-After` support, and conditional headers where supported.
-2. **Initial Seed (Targeted, Not Full-Wiki):**
-   - Pull only structured **Bucket** tables needed for gameplay resolution (`infobox_item`, `recipe`, `storeline`, `disassembly`, `infobox_quest`, `infobox_monster`, `dropsline`, `infobox_artefact`) plus on-demand (or optional batch) **quest quick guides** (~374 pages, ~1.7 MB total).
-   - Allow importing a user-supplied JSON/SQLite snapshot or single-page fetch if an upstream endpoint is temporarily rate-limited.
-3. **Lightweight Incremental Updates (`sync/incremental.py`):**
-   - **Step A — `recentchanges` Watermark:** Query `action=query&list=recentchanges&rcnamespace=0&rcstart=<now>&rcend=<last_rc_timestamp>&rcprop=title|ids|timestamp`. Collect the set of edited titles since the last sync.
-   - **Step B — Intersect & Update Only What Changed:** Intersect edited titles with our tracked quick guides, cached `wiki_pages`, and tracked Bucket source pages. Only re-fetch those specific pages (typically 0–30 pages/day instead of 96,000!).
-   - **Step C — Batched `revid` Verification:** For any active/pinned Run or cached page not covered by the RC window (e.g. server was offline >30 days), batch up to 50 titles in one `action=query&prop=revisions&rvprop=ids|timestamp` call, compare `revid` against `source_revid`, and skip unchanged pages.
-   - **Step D — Template/Lua Drift Guard:** Compare SHA-256 `content_hash` of parsed output when re-fetching; re-anchor user progress via `step_fingerprint` so checking off steps survives minor wiki edits.
+   - Descriptive contactable `User-Agent`, strict serial pacing (1 in-flight request per host), bounded retries with exponential backoff and `Retry-After` handling, explicit JSON error checking even on HTTP 200.
+   - Always support **local snapshot / fixture import** so development, tests, and offline use never require hammering `runescape.wiki`.
+2. **Watermarked Incremental Sync (`sync/incremental.py`):**
+   - Freeze server time before seeding; query `recentchanges` (`rcdir=older`, slight overlap window), follow all `continue` tokens, deduplicate by `rcid`, and advance watermark **only after durable commit**.
+   - Track edits, moves, and deletions via `page_id` and aliases; intersect changed titles with tracked guides, cached `wiki_pages`, and tracked Bucket pages; re-fetch only affected records.
+   - For active/pinned guides or after retention gaps (>30 days offline), batch up to 50 titles per `prop=revisions&rvprop=ids|timestamp` call, compare `revid` + `content_hash`, and periodically refresh hot guides to catch template/Lua drift.
+   - Reconciling a refreshed guide against an in-progress `Run` preserves checked states by matching `step_fingerprint` when unique and flags ambiguous edits for user confirmation rather than silently overwriting progress.
 
 ---
 
 ## 4. Core Domain Engine & Pluggable Activity Modules
 
 ### Core Engine (`rs3_workbench/core/`)
-- **`AccountPolicy`:** Pure domain policy derived from `account_mode` (`can_use_ge`, `has_group`, `warn_dangerous`, `prefer_self_sufficient`), injected into resolvers and UI so zero business logic hardcodes a single account mode.
-- **`EntityResolver`:** Exact match → normalized alias → SQLite FTS5 BM25 ranking. Never confuses OSRS vs RS3 or retired/historical shop entries (`is_historical = true` excluded by default).
-- **`RunEngine`:** Manages the active `Run` and **Detour Stack** (`parent_run_id`). Pushing a detour pauses the parent at its exact step; completing/popping restores the parent cleanly.
-- **`AcquisitionResolver` (Policy-Driven DAG):**
-  - Input: `item_name`, `quantity`, `AccountContext` (active account's policy, skills, quests, unlocks + optional group teammates).
-  - Evaluates all valid acquisition paths (`ge_buy`, `shop`, `recipe` [recursively expandable with cycle detection, depth cap, quantity aggregation], `disassembly`, `monster_drop`, and `teammate_capability` when `account.group_id` is set).
-  - **Policy-driven ranking:**
-    - **Main:** Ranks live GE instant buy/sell & craft-vs-buy value at the top, followed by cheaper shops, recipes, disassembly, and drops.
-    - **Ironman / HCIM:** Filters out `ge_buy`, ranks Shops → Craft/Gather → Disassembly → Drops (tagging Wilderness/dangerous sources for HCIM).
-    - **Group Ironman:** Same self-sufficient ranking plus **Teammate Capability** badges/options when a group member has the required level or quest unlock.
-- **`TravelResolver`:** Matches destination tags/area against `docs/teleports.yaml` filtered by `unlocks_json` and synced quest completions; returns best unlocked route, fallback, and one locked faster upgrade hint.
+- **`AccountPolicy`:** Pure policy derived from `(account_mode, is_members, group)`:
+  - Separates **eligibility** from **ranking**!
+  - `ge_policy`: `'full'` (Main), `'ironman_exceptions_only'` (Ironman/HCIM/GIM — suppresses standard GE buy routes while noting known Ironman GE exceptions like Bonds/cosmetics), `'none'`.
+  - `has_transfer_group`: `bool` (`True` only when `group` exists AND `group.allows_item_transfer` is `True`).
+  - `warn_dangerous`: `bool` (`True` for HCIM; keeps risk visible even when risk is `unknown`).
+- **`EntityResolver`:** Exact match → normalized alias → SQLite FTS5 BM25 ranking with typed entity references (`EntityRef(kind, page_name, variant)`).
+- **`RunEngine`:**
+  - Enforces single owner, same-owner `parent_run_id`, and one active leaf per character in a version-checked transaction (`409 Conflict` on stale `expected_version`).
+  - Pushing a detour pauses the parent at its exact `active_step_id`; popping/completing restores the parent cleanly.
+- **`AcquisitionResolver` (Eligibility-First DAG):**
+  - Evaluates **eligibility at every recipe depth** (`is_members`, `ge_policy`, skill & quest prerequisites, `has_transfer_group`) **before** ranking.
+  - Path-local cycle detection + hard total node budget (`max_nodes`) + separate modeling of **reusable tools**, **batch yields**, and **probabilistic drops** (never turning drop rates into guaranteed kill counts).
+  - Missing GE prices remain `None` (never treated as `0 gp` free routes!).
+  - Ranks eligible paths by active `AccountPolicy`:
+    - **Main:** Live GE instant buy/sell (showing trade age & null-safe) + craft-vs-buy comparison first, then shops, recipes, disassembly, drops.
+    - **Ironman / HCIM:** Shops → Craft/Gather Tree → Disassembly → Drops (highlighting HCIM risk / unknown risk).
+    - **Linked Transfer Group (GIM / CGIM):** Same self-sufficient ranking + **Teammate Capability** annotations (`teammate_can_craft`, noting transferability without assuming delivery).
+- **`TravelResolver`:** Shared prerequisite checker against `docs/teleports.yaml` + `unlocks_json` + synced quests; explicitly preserves `unknown` unlocks rather than falsely claiming unavailable or unlocked.
 
 ### Pluggable Module Interface (`rs3_workbench/modules/base.py`)
 ```python
@@ -112,80 +119,44 @@ class ActivityModule(Protocol):
 
     def register_routes(self, router: APIRouter) -> None: ...
     def register_tools(self, registry: ToolRegistry) -> None: ...
-    def get_pulse_cards(self, ctx: WorkspaceContext) -> list[PulseCard]: ...
+    def get_pulse_cards(self, ctx: RequestContext) -> list[PulseCard]: ...
 ```
-- **V1 Modules:**
-  - `modules/items`: Universal Account-Aware Acquisition Inspector + recursive tree + Personal/Group Wishlist.
-  - `modules/quests`: On-demand & cached RS3 Quick Guide parser (checklist steps, dialogue numbers, section requirements, Account-Aware Prep compiler, lookahead, and Run launcher).
-  - `modules/routines`: Daily/Weekly shop runs & D&Ds (UTC reset keys) + Live World Pulse (Voice of Seren, deterministic Wilderness Flash Event & Guthixian Cache UTC countdowns).
-- **V2 Drop-in Modules:** `modules/skilling` (Archaeology artefacts/materials, Necromancy rituals, Invention), `modules/minigames` (on-demand cheat cards), `modules/pvm` (Slayer & group bossing prep).
+- **V1 Modules:** `modules/items`, `modules/quests`, `modules/routines` (lean UTC daily/weekly tracker + VoS/Wildy Flash/Cache World Pulse).
+- **V2 Drop-in Modules:** `modules/skilling` (Archaeology, Necromancy, Invention), `modules/minigames`, `modules/pvm`.
 
 ---
 
 ## 5. Hexagonal LLM Architecture (`rs3_workbench/llm/`)
 
-Strict port-and-adapter separation so zero provider SDKs leak outside `llm/adapters/`:
+Clean single-turn port boundary (`LLMPort`) with all orchestration owned by `AgentOrchestrator`:
 
-```text
-Domain / Modules / API
-        │
-        ▼
-  AgentOrchestrator  ──►  ToolRegistry (read-only SQLite + Wiki tools)
-        │
-        ▼  (depends ONLY on LLMPort Protocol + canonical DTOs)
-   ProviderRegistry
-     ├── OpenAICompatibleAdapter  (llama-swap / Qwen 4 35B-A3B, llama.cpp, Ollama, vLLM, OpenAI, OpenRouter)
-     ├── AnthropicAPIAdapter      (Direct Anthropic Messages API)
-     ├── CLISubscriptionAdapter   (Optional: official local `claude` / `codex` CLI via safe subprocess_exec)
-     └── NullLLMAdapter           (Clean deterministic-only fallback when offline)
+```python
+class LLMPort(Protocol):
+    provider_id: str
+    async def complete_turn(self, request: TurnRequest) -> TurnResponse: ...
+    async def list_models(self) -> list[ModelInfo]: ...
+    async def health(self) -> ProviderHealth: ...
 ```
 
-### Guardrails
-- **Read-only tool execution:** Max 2 tool rounds on the fast path; all tool arguments validated via Pydantic; no arbitrary SQL or external URLs from untrusted wiki text.
-- **Typed `ActionProposal`:** When the model suggests pinning a reminder, pushing a detour, jumping to a step, or adding a wishlist item, it emits a validated `ActionProposal` returned alongside its text answer. The UI renders a 1-click Apply button (with Undo).
-- **Compact Context Packaging:** Keep prompts compact (~800–1,200 tokens: stable system instructions + active account policy/mode + active Run step/lookahead + compact stats delta + retrieved SQLite facts) with `enable_thinking=false` by default for fast local Qwen replies.
-- **CLI Subscription Adapter Safety:** Disabled by default; explicitly opt-in via config. Invokes `claude` or `codex` strictly via `asyncio.create_subprocess_exec` with fixed argument arrays (never `shell=True`), configurable timeout, read-only prompt framing, and no credential extraction or token spoofing.
+- **Canonical DTOs (`llm/schemas.py`):** `ChatMessage`, `ToolSpec`, `ToolCall(id, name, arguments)`, `ToolResult(call_id, name, content, is_error)`, `TurnRequest(messages, tools, model, enable_thinking, deadline_s)`, `TurnResponse(text, tool_calls, stop_reason, error, usage)`, and `ActionProposal(id, proposal_type, payload, summary, account_id, expected_version)`.
+- **Adapters (`llm/adapters/`):**
+  1. `OpenAICompatibleAdapter` — First-class local PC support (`llama-swap` / Qwen 4 35B-A3B, `llama.cpp`, Ollama, vLLM, LM Studio) + OpenAI/OpenRouter. Probes `/v1/models`, passes `chat_template_kwargs.enable_thinking` when configured.
+  2. `AnthropicAPIAdapter` — Direct Anthropic Messages API preserving exact `tool_use` / `tool_result` block ordering.
+  3. `CLISubscriptionAdapter` — **Local-only, explicitly opt-in, disabled by default** (refuses to execute if `allow_local_cli_adapter` is false or request is a shared-server teammate relay). Single-shot stdin, isolated temp working dir & stripped env, tools/hooks/MCP disabled, capped stdout/stderr, process-group kill on timeout/cancel, separate parsers for Claude JSON vs Codex JSONL.
+  4. `NullLLMAdapter` — Clean deterministic fallback when offline.
+- **Orchestrator & Guardrails (`llm/orchestrator.py`):**
+  - Owns bounded read-only tool loop (max 2 rounds, deadline enforced, Pydantic-validated tool args, authorized to the request's `account_id`).
+  - Renders numeric/factual cards from cited SQLite evidence; binds `ActionProposal` Apply/Undo to `(account_id, owner scope, expected_version, idempotency_key)`.
 
 ---
 
-## 6. Monorepo Structure & Tech Stack
+## 6. Phase 1 Acceptance Gate
 
-```text
-rs3-workbench/
-├── apps/
-│   ├── api/                        # Python 3.12+ (uv), FastAPI, Pydantic v2, SQLite WAL + FTS5
-│   │   ├── pyproject.toml
-│   │   ├── rs3_workbench/
-│   │   │   ├── main.py             # App factory, static SPA serving, dual-mode entrypoint
-│   │   │   ├── config.py           # Pydantic Settings (env + local config)
-│   │   │   ├── db/                 # knowledge.db & workspace.db connections + migrations
-│   │   │   ├── adapters/           # wiki_http, wiki_bucket, wiki_pages, jagex_platform, weird_gloop
-│   │   │   ├── sync/               # targeted Bucket sync + incremental recentchanges/revid engine
-│   │   │   ├── core/               # policy, entities, runs, acquisition, travel
-│   │   │   ├── llm/                # ports, schemas, registry, tool_registry, orchestrator, adapters/
-│   │   │   └── modules/            # base, items/, quests/, routines/
-│   │   └── tests/                  # pytest + golden wiki fixtures + deterministic planner & LLM tests
-│   └── web/                        # React 19 + TypeScript + Vite + TanStack Query (PWA)
-│       ├── package.json
-│       └── src/
-├── docs/
-│   ├── ARCHITECTURE.md
-│   └── teleports.yaml              # Curated RS3 lodestones + common teleports
-├── docker-compose.yml              # Home-server 1-command deployment
-├── Dockerfile                      # Multi-stage build (web static + FastAPI runtime)
-└── README.md
-```
-
----
-
-## 7. Phased Delivery Plan
-
-- **Phase 1 (Foundation & Core Vertical Slice):**
-  - Repo scaffolding (`apps/api`, `apps/web`, `Dockerfile`, `docker-compose.yml`, `docs/teleports.yaml`).
-  - Dual SQLite (`knowledge.db` + `workspace.db`) schema + migrations + FTS5 search.
-  - Verified adapters (`JagexPlatformAdapter`, `WikiBucketAdapter`, `WikiPageAdapter`, `WeirdGloopAdapter`) + `recentchanges`/batched-`revid` incremental sync engine.
-  - Core engines (`AccountPolicy` for Main/Ironman/HCIM/GIM + optional `Group` layer, `RunEngine` with Detour Stack, policy-driven `AcquisitionResolver`, `TravelResolver`).
-  - Hexagonal `llm/` subsystem (`LLMPort`, `ProviderRegistry`, `OpenAICompatibleAdapter`, `AnthropicAPIAdapter`, `CLISubscriptionAdapter`, `NullLLMAdapter`, read-only `ToolRegistry`, `ActionProposal`).
-  - V1 Pluggable Modules (`items`, `quests`, `routines`) + working thin React PWA frontend (with account/mode switcher!) + full `pytest` + typecheck/build verification.
-- **Phase 2 (Daily Driver):** Full 374 quick-guide sync + offline Qwen step-tagging, richer Archaeology/Necromancy/Invention calculators, Travelling Merchant & Wildy Flash Event polish, optional Tauri desktop packaging.
-- **Phase 3 (Expansion):** `modules/skilling`, `modules/minigames`, `modules/pvm`, and Official RS3 Plugin Hub read-only state sensor.
+Phase 1 is complete when automated tests and a live local run verify the entire vertical slice end-to-end (from golden fixtures, with **AI off** AND with mocked tool-calling LLM turns):
+1. Seed `knowledge.db` from golden RS3 wiki fixtures (items, recipes, shops, disassembly, drops, monsters, quest quick guide, teleports).
+2. Sync/create accounts across **all 5 modes** (`main`, `ironman`, `hardcore_ironman`, `group_ironman` linked & unlinked, `competitive_gim`) + optional `clan_party` group; verify `AcquisitionResolver` eligibility & ranking differences (including `is_members`, nullable GE prices, HCIM risk visibility, cycle detection, and transfer vs non-transfer groups).
+3. Launch a quest Run (snapshotting steps), check off steps, inspect an item & travel route, push a Detour sub-run, pop back to the exact quest step, and verify stale-version writes return `409 Conflict`.
+4. Switch characters per client without mutating another client's active character; claim a shared Group Wishlist item concurrently and prove atomic single-winner (`409` for the loser).
+5. Restart the app (reopen DBs) AND verify resumption even if `knowledge.db` is empty or upstream sync fails.
+6. Verify hexagonal `llm/` adapters (`NullLLMAdapter`, `OpenAICompatibleAdapter`, `AnthropicAPIAdapter`, guarded `CLISubscriptionAdapter`), bounded tool loop, and idempotent `ActionProposal` apply.
+7. Frontend (`apps/web`) builds cleanly (`pnpm typecheck && pnpm build`), backend passes `pytest` + `ruff`, and `docker-compose.yml` + standalone local launch both work cleanly.
