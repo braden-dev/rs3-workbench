@@ -37,6 +37,9 @@ export type Status = Schemas["Status"];
 export type SyncStatus = Schemas["SyncStatus"];
 export type ServerHealth = Schemas["Health"];
 export type TravelOption = Schemas["TravelOption"];
+export type TravelUnlock = Schemas["TravelUnlock"];
+/** By key. Null is "nobody has said". */
+export type UnlockAnswers = Record<string, boolean | null>;
 export type WikiArticle = Schemas["WikiArticle"];
 export type WishlistItem = Schemas["WishlistItem"];
 

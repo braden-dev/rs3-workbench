@@ -111,6 +111,7 @@ def test_one_principal_cannot_read_as_another(people: People) -> None:
     intruder.get("/items/acquisition", 404, item="Rune bar")
     intruder.get("/places/resolve", 404, title="Bob")
     intruder.get("/travel/near", 404, x=3209, y=3495)
+    intruder.get("/travel/unlocks", 404)
     intruder.post("/ask", 404, question="What is Bob up to?", run_id=run["id"])
 
 
@@ -124,6 +125,9 @@ def test_one_principal_cannot_write_as_another(people: People) -> None:
             f"/runs/{run['id']}/steps/{step}", 404, checked=True, expected_version=run["version"]
         )
         client.post(f"/runs/{run['id']}/finish", 404, expected_version=run["version"])
+        unlocks = f"/accounts/{people.bob.account_id}/unlocks"
+        client.put(unlocks, 404, **{"lodestone:varrock": True})
+        client.post(f"{unlocks}/bulk", 404, updates={"lodestone:varrock": True})
         client.request(
             "DELETE", f"/wishlist/{item['id']}", 404, params={"expected_version": item["version"]}
         )

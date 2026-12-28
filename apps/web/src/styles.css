@@ -728,7 +728,7 @@ summary > * {
 
 /* `state/workspace.tsx` has this very condition too. */
 @media (width < 54rem) {
-  .aside[data-panel="go"] .ask,
+  .aside[data-panel="lookup"] .ask,
   .aside[data-panel="ask"] .inspector {
     display: none;
   }
@@ -781,13 +781,14 @@ summary > * {
     --aside-bg: color-mix(in srgb, var(--bg-surface) 55%, var(--bg-canvas));
     display: grid;
     flex: 1;
-    grid-template-columns: minmax(0, 1fr) clamp(19rem, 34vw, 23.5rem);
+    /* `features/wiki/WikiSplit.tsx` keeps this, and the wiki's share, within what leaves both
+       enough. */
+    grid-template-columns: minmax(0, 1fr) auto var(--aside-width);
     align-items: start;
     /* All the way down, also where the side panel has ended. */
     background: var(--aside-bg);
   }
 
-  /* `features/wiki/WikiSplit.tsx` keeps the share within what leaves both enough. */
   .workspace-wiki {
     grid-template-columns: minmax(20rem, 1fr) auto minmax(20rem, var(--wiki-share));
   }
@@ -804,6 +805,8 @@ summary > * {
 
   .aside {
     position: sticky;
+    /* Below the line to drag, which reaches a little into it. */
+    z-index: 1;
     top: var(--bar);
     display: flex;
     flex-direction: column;
@@ -830,6 +833,40 @@ summary > * {
   .aside-bar {
     display: none;
   }
+}
+
+/* Easier to get hold of than the line it draws. */
+.split-handle {
+  position: sticky;
+  z-index: 2;
+  top: var(--bar);
+  width: 9px;
+  height: calc(100dvh - var(--bar));
+  margin-inline: -4px;
+  background: linear-gradient(var(--line-strong), var(--line-strong)) center / 1px 100% no-repeat;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+}
+
+.split-handle::after {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 5px;
+  height: 2.5rem;
+  border-radius: 99px;
+  background: var(--line-strong);
+  content: "";
+  translate: -50% -50%;
+}
+
+.split-handle:is(:hover, :active, :focus-visible)::after {
+  background: var(--gold);
+}
+
+.split-handle:focus-visible {
+  outline-offset: -2px;
 }
 
 /* Names alone fit next to everything else in the bar, icons and a group's name don't yet. */
@@ -1097,6 +1134,34 @@ p.notice:has(.link) {
   display: inline-flex;
   gap: 0.75rem;
   margin-inline-start: 0.75rem;
+}
+
+.unlocks {
+  display: grid;
+  gap: 0.4rem;
+  margin-top: 0.75rem;
+}
+
+.unlock .mark {
+  min-width: 0.8em;
+}
+
+.unlock-met {
+  color: var(--text);
+}
+
+/* Drawn dashed, as everything that nobody has confirmed is. */
+.unlock-unknown {
+  border-style: dashed;
+}
+
+.unlock small {
+  font-size: inherit;
+}
+
+.unlock small .icon {
+  width: 0.85em;
+  height: 0.85em;
 }
 
 .results {

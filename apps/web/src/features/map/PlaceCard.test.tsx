@@ -16,6 +16,8 @@ const server = vi.hoisted(() => {
     // By path; anything else is a 404. A function is asked what to say.
     answers: {} as Record<string, unknown>,
     asked: [] as URL[],
+    /** What was sent along, by path. */
+    bodies: {} as Record<string, unknown[]>,
   };
   globalThis.Request = class extends Request {
     constructor(input: string | URL | Request, init?: RequestInit) {
@@ -23,8 +25,10 @@ const server = vi.hoisted(() => {
     }
   };
   globalThis.fetch = async (input) => {
-    const url = new URL((input as Request).url);
+    const request = input as Request;
+    const url = new URL(request.url);
     server.asked.push(url);
+    if (request.method !== "GET") (server.bodies[url.pathname] ??= []).push(await request.json());
     const answer = server.answers[url.pathname];
     const body = typeof answer === "function" ? answer(url.searchParams) : answer;
     if (body instanceof Response) return body;
@@ -131,6 +135,7 @@ beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
   server.asked = [];
+  server.bodies = {};
   server.answers = {
     "/api/session": { principal_id: "me", is_admin: true },
     "/api/accounts": [{ id: "a", rsn: "Lima", account_mode: "main", is_members: true }],
@@ -195,18 +200,127 @@ test("another teleport that is picked is the one on the map", async () => {
   ]);
 });
 
-test("closer ones that aren't at hand are always among the few that are listed", async () => {
+test("the few that are listed are the best, and a shortcut worth unlocking", async () => {
   const mine = [1, 2, 3, 4, 5, 6].map((n) => teleport(`Mine ${n}`, 100 + n));
-  const others = [
-    teleport("Tree", 20, { availability: "unknown" }),
-    teleport("Ring", 30, { availability: "locked" }),
-  ];
-  server.answers["/api/places/resolve"] = card({ travel: [...mine, ...others] });
+  const tree = teleport("Tree", 60, { availability: "unknown" });
+  const ring = teleport("Ring", 30, { availability: "locked" });
+  server.answers["/api/places/resolve"] = card({ travel: [tree, ...mine, ring] });
   await show(RELDO);
   await screen.findByRole("list", { name: "Nearby teleports" });
-  expect(ways()).toEqual(["Mine 1", "Mine 2", "Mine 3", "Tree", "Ring"]);
+  expect(ways()).toEqual(["Tree", "Mine 1", "Mine 2", "Mine 3", "Ring"]);
+  expect(banner()).toMatch(/^Best routeTree · 60 tiles N/);
+  expect(screen.getByText(/^Unlockable shortcut · 30 tiles N/)).toBeTruthy();
   press("Expand the map");
   expect(within(screen.getByRole("dialog")).getAllByRole("listitem")).toHaveLength(8);
+});
+
+test("only what is known to be closer is called a shortcut", async () => {
+  const locked = { availability: "locked" };
+  const ring = teleport("Ring", 60);
+  const others = [1, 2, 3].map((n) => teleport(`By name ${n}`, null));
+  server.answers["/api/places/resolve"] = card({
+    travel: [ring, ...others, teleport("Fire cape", null, locked), teleport("Far", 80, locked)],
+  });
+  await show(RELDO);
+  await screen.findByRole("list", { name: "Nearby teleports" });
+  // Nor does it take the place of anything that can be used.
+  expect(ways()).toEqual(["Ring", "By name 1", "By name 2", "By name 3", "Fire cape"]);
+  expect(screen.getAllByText("Locked")).toHaveLength(1);
+  expect(screen.queryByText(/Unlockable shortcut/)).toBeNull();
+  cleanup();
+  server.answers["/api/places/resolve"] = card({
+    travel: [teleport("By name", null), teleport("Close", 20, locked)],
+  });
+  await show(RELDO);
+  await screen.findByRole("list", { name: "Nearby teleports" });
+  expect(screen.queryByText(/Unlockable shortcut/)).toBeNull();
+});
+
+const ardougne = (availability: string) =>
+  teleport("Ardougne lodestone", 67, {
+    availability,
+    requirements: [
+      {
+        ...{ kind: "manual", label: "Ardougne lodestone activated", boostable: false },
+        status: availability === "available" ? "met" : "unknown",
+        unlock_key: "lodestone:ardougne",
+      },
+    ],
+  });
+
+test("one press confirms a teleport, and the list and the map follow", async () => {
+  const tree = teleport("Tree", 75);
+  server.answers["/api/places/resolve"] = card({ travel: [tree, ardougne("unknown")] });
+  server.answers["/api/accounts/a/unlocks"] = {};
+  await show(RELDO);
+  await waitFor(() => expect(pins()).toEqual(["Tree", "Reldo"]));
+  const row = screen.getByRole("button", { name: /^Ardougne lodestone/ });
+  expect(screen.getByRole("button", { name: "Don’t have" })).toBeTruthy();
+  server.answers["/api/places/resolve"] = card({ travel: [ardougne("available"), tree] });
+  press("I have this");
+  expect(document.activeElement).toBe(row);
+  await waitFor(() => expect(pins()).toEqual(["Ardougne lodestone", "Reldo"]));
+  expect(banner()).toMatch(/^Best routeArdougne lodestone · 67 tiles N .*You have this$/);
+  expect(ways()).toEqual(["Ardougne lodestone", "Tree"]);
+  expect(server.bodies["/api/accounts/a/unlocks"]).toEqual([{ "lodestone:ardougne": true }]);
+});
+
+test("without directions there is only the place, and that is remembered", async () => {
+  server.answers["/api/places/resolve"] = card({ travel: [ardougne("available")] });
+  await show(RELDO);
+  const toggle = await screen.findByRole("button", { name: "Directions", pressed: true });
+  const isOn = (name: string) =>
+    screen.getByRole("button", { name }).getAttribute("aria-pressed") === "true";
+  expect(isOn("Route")).toBe(true);
+  expect(document.querySelector(".map-route")).toBeTruthy();
+
+  const without = () => {
+    expect(pins()).toEqual(["Reldo"]);
+    expect(document.querySelector(".map-route, .map-walk, .place-route, .ways")).toBeNull();
+    expect(isOn("Building")).toBe(true);
+    expect(isOn("Show directions (Ardougne lodestone · 67 tiles)")).toBe(false);
+  };
+  toggle.focus();
+  fireEvent.click(toggle);
+  without();
+  expect(document.activeElement).toBe(toggle);
+  cleanup();
+  await show(RELDO);
+  await screen.findByRole("group", { name: "Map of Reldo" });
+  without();
+
+  press("Show directions (Ardougne lodestone · 67 tiles)");
+  expect(pins()).toEqual(["Ardougne lodestone", "Reldo"]);
+  expect(isOn("Route")).toBe(true);
+  expect(ways()).toEqual(["Ardougne lodestone"]);
+  press("Building"); // which is only another look at the same
+  expect(isOn("Directions")).toBe(true);
+  expect(pins()).toEqual(["Ardougne lodestone", "Reldo"]);
+});
+
+test("the route brings the directions back, however far it is", async () => {
+  localStorage.setItem("rs3wb.directions", "off");
+  server.answers["/api/places/resolve"] = card({ travel: [teleport("Far away", 900)] });
+  await show(RELDO);
+  await screen.findByRole("group", { name: "Map of Reldo" });
+  press("Route");
+  expect(pins()).toEqual(["Far away", "Reldo"]);
+  expect(screen.getByRole("button", { name: "Route", pressed: true })).toBeTruthy();
+  expect(banner()).toMatch(/^Best routeFar away/);
+  expect(localStorage.getItem("rs3wb.directions")).toBe("on");
+});
+
+test("the large map has the same switch", async () => {
+  localStorage.setItem("rs3wb.directions", "off");
+  await show(RELDO);
+  await screen.findByRole("group", { name: "Map of Reldo" });
+  press("Expand the map");
+  const dialog = within(screen.getByRole("dialog"));
+  expect(dialog.queryByRole("list")).toBeNull();
+  fireEvent.click(dialog.getByRole("button", { name: "Directions", pressed: false }));
+  expect(dialog.getByRole("list", { name: "Nearby teleports" })).toBeTruthy();
+  fireEvent.click(dialog.getByRole("button", { name: "Directions", pressed: true }));
+  expect(dialog.queryByRole("list")).toBeNull();
 });
 
 test("each of several spots has its own map and ways", async () => {
@@ -324,6 +438,8 @@ test("a link in a guide that isn't to an item opens on the map", async () => {
 
 test("anything can be looked up on the map", async () => {
   await show();
+  await screen.findByRole("heading", { name: "Lookup" });
+  expect(screen.getByText(/^Click any highlighted person, place, or item in a quest/)).toBeTruthy();
   const field = await screen.findByRole("searchbox", { name: "Find an item, person or place" });
   fireEvent.change(field, { target: { value: "Reldo" } });
   fireEvent.click(await screen.findByRole("button", { name: "Find “Reldo” on the map" }));

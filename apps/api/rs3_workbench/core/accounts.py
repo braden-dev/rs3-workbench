@@ -58,6 +58,15 @@ class Account(BaseModel):
         return next((quest for quest in listed if quest_key(quest.title) == wanted), None)
 
 
+class UnlockChange(BaseModel):
+    account: Account
+    # What was recorded for each key that was to change, whether it did or not.
+    previous: dict[str, bool | None]
+    applied: int
+    # Those that somebody had answered otherwise since.
+    skipped: int
+
+
 class AccountContext(BaseModel):
     """Everything request handlers need to know about "who is asking"."""
 
@@ -178,9 +187,25 @@ class AccountStore:
 
     def set_unlocks(self, account_id: str, changes: dict[str, bool | None]) -> Account:
         """Record what the player knows; ``None`` returns a key to "unknown"."""
+        return self.change_unlocks(account_id, changes).account
+
+    def change_unlocks(
+        self,
+        account_id: str,
+        updates: dict[str, bool | None],
+        expected: dict[str, bool | None] | None = None,
+    ) -> UnlockChange:
+        """The same, and says what was recorded before. With ``expected``, whatever isn't as that
+        says by now stays as it is. All in one transaction, so nobody can answer in between."""
         with self._db.write() as conn:
             unlocks = dict(get_account(conn, account_id).unlocks)
-            for key, value in changes.items():
+            previous = {key: unlocks.get(key) for key in updates}
+            applied = {
+                key: value
+                for key, value in updates.items()
+                if expected is None or previous[key] == expected[key]
+            }
+            for key, value in applied.items():
                 if value is None:
                     unlocks.pop(key, None)
                 else:
@@ -189,7 +214,12 @@ class AccountStore:
                 "UPDATE accounts SET unlocks_json = ? WHERE id = ?",
                 (json.dumps(unlocks, sort_keys=True), account_id),
             )
-            return get_account(conn, account_id)
+            return UnlockChange(
+                account=get_account(conn, account_id),
+                previous=previous,
+                applied=len(applied),
+                skipped=len(updates) - len(applied),
+            )
 
     def store_sync(self, account_id: str, data: PlayerData, synced_at: datetime) -> Account:
         with self._db.write() as conn:

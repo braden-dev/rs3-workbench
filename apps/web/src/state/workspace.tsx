@@ -12,11 +12,11 @@ import {
 import { INITIAL_VIEW, type QuestView } from "../features/run/quests";
 
 export type Tab = "run" | "items" | "routines" | "settings";
-export type AsidePanel = "go" | "ask";
+export type AsidePanel = "lookup" | "ask";
 
 const MAX_RECENT_ITEMS = 8;
 
-/** What the Get & Go inspector is showing. */
+/** What Lookup is showing. */
 export type Subject =
   | { kind: "item"; name: string; quantity?: number; ancestors?: string[] }
   /** Teleports that have to do with some words. */
@@ -74,7 +74,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [runId, setRunId] = useState<string | null>(null);
   const [trail, setTrail] = useState<Subject[]>([]);
   const [isAsideOpen, setAsideOpen] = useState(false);
-  const [asidePanel, setAsidePanel] = useState<AsidePanel>("go");
+  const [asidePanel, setAsidePanel] = useState<AsidePanel>("lookup");
   const [isBrowsing, setBrowsing] = useState(false);
   const [questView, setQuestView] = useState(INITIAL_VIEW);
   const [selectedItem, setSelectedItem] = useState<string | null>(null);
@@ -102,7 +102,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }, []);
   const inspect = useCallback((subject: Subject) => {
     setTrail((all) => [...all.slice(-19), subject]);
-    setAsidePanel("go");
+    setAsidePanel("lookup");
     setAsideOpen(true);
     setWikiShown(false);
   }, []);

@@ -7,8 +7,9 @@ A cross-platform (Linux Wayland, Windows, mobile PWA) companion workbench for **
 - **One stateful workspace instead of 5 browser tabs:** Active Runs, a resumable Detour Stack, inline "Get" acquisition cards, "Go" teleport cards, and live World Pulse / daily routines.
 - **Account-mode-aware (with first-class GIM niceties):** Switch effortlessly between Main, Ironman, HCIM, and Group Ironman characters. Mains see GE instant buy/sell & craft-vs-buy insights first; Ironmen get ranked shop/craft/disassembly/drop trees; Group Ironman accounts layer on teammate capability checks (*"Teammate has 82 Smithing"*) and a shared Group Wishlist.
 - **Dual-mode transportability:** Runs as a single Docker container on a home server (syncing across Linux, Windows, and teammates) **or** standalone locally with zero external databases or brokers. The desktop app does both: it runs its own workbench, or connects to the one on your server.
-- **The wiki, inside the app:** Links to the RuneScape Wiki open the article next to what you are doing, with Back, Forward and a table of contents. Drag the line between them to resize. A middle click, or `Ctrl`+click, opens a tab of its own, up to eight. **Get & Go / Ask** or `Esc` puts the wiki aside, **Wiki (2)** brings its tabs back, and **Live wiki** opens the real page.
-- **Where it is, and the way there:** People, buildings, shops, quest starts and rocks open in **Get & Go** with their picture and a map of the game to drag and zoom: **Building** shows the very spot, **Route** the way from the best teleport this character has. `⤢` makes it large, with every teleport nearby to compare.
+- **The wiki, inside the app:** Links to the RuneScape Wiki open the article next to what you are doing, with Back, Forward and a table of contents. Drag the line between them to resize. A middle click, or `Ctrl`+click, opens a tab of its own, up to eight. **Lookup & AI** or `Esc` puts the wiki aside, **Wiki (2)** brings its tabs back, and **Live wiki** opens the real page.
+- **Where it is, and the way there:** People, buildings, shops, quest starts and rocks open in **Lookup** with their picture and a map of the game to drag and zoom: **Building** shows the very spot, **Route** the way from the best teleport this character has. `⤢` makes it large, with every teleport nearby to compare. **Directions** switches the way there off and on again, for when you are in town already. Drag the edge of the side panel to make it and its map wider; a double-click resets it.
+- **What you have unlocked:** Jagex doesn't publish which lodestones are active or which travel items you own. **Settings → Lodestones & Travel Unlocks** marks every lodestone this character can have in one click, and **I have this** next to any unconfirmed teleport does it for that one. Until then they are still suggested if they are close, marked **Unconfirmed**.
 - **Pluggable activity modules:** Shared core primitives (`Entity`, `Run`, `AcquisitionResolver`, `TravelResolver`) extended by self-contained modules (`quests`, `items`, `routines`, and later `skilling`, `minigames`, `pvm`).
 - **Hexagonal LLM architecture:** Clean `LLMPort` boundary supporting local OpenAI-compatible servers (`llama-swap` / Qwen 4 35B-A3B, `llama.cpp`, Ollama, LM Studio), cloud APIs (Anthropic, OpenAI, OpenRouter), an optional, fail-closed local `claude` CLI adapter, and a `NullLLMAdapter` fallback so every deterministic feature works with AI off.
 - **Incremental wiki freshness:** Structured Bucket API sync + on-demand page caching updated via MediaWiki `recentchanges` watermarks and batched revision-ID checks—never blindly re-downloading the entire wiki.
@@ -22,11 +23,11 @@ terminal. Get a package from the **Desktop app** workflow under GitHub Actions, 
 [build it](#building-the-desktop-app).
 
 ```sh
-sudo dnf install ./"RS3 Workbench-0.3.0-1.x86_64.rpm"                          # Fedora
-chmod +x RS3*.AppImage && ./"RS3 Workbench_0.3.0_amd64.AppImage"               # any other Linux
+sudo dnf install ./"RS3 Workbench-0.3.1-1.x86_64.rpm"                          # Fedora
+chmod +x RS3*.AppImage && ./"RS3 Workbench_0.3.1_amd64.AppImage"               # any other Linux
 ```
 
-On Windows, run `RS3 Workbench_0.3.0_x64-setup.exe`. The packages aren't signed, so SmartScreen warns
+On Windows, run `RS3 Workbench_0.3.1_x64-setup.exe`. The packages aren't signed, so SmartScreen warns
 you the first time.
 
 It has two modes. Switch under **Settings › Desktop & Connection**, or with the connection
@@ -288,7 +289,7 @@ On the server, next to `docker-compose.yml`:
 4. `docker compose up -d --build`
 
 `/releases/` needs no sign-in, because the updater can't sign in: **whoever can reach the server can
-download the app.** Only `latest.json` and the packages in folders such as `v0.3.0` are handed out,
+download the app.** Only `latest.json` and the packages in folders such as `v0.3.1` are handed out,
 whatever else is in there. If a proxy in front of the server signs people in, it has to let `/releases/`
 through, and `RS3WB_ALLOWED_HOSTS` has to list the name the app uses, `rs3.bradenk.dev`.
 
@@ -307,9 +308,9 @@ packages, and drafts a release with them and `latest.json`. Look at the draft, t
 the server:
 
 ```sh
-git tag v0.3.0 && git push origin v0.3.0
-gh release download v0.3.0 --dir release        # once the workflow is done
-uv run --project apps/api python apps/desktop/scripts/publish_homelab.py v0.3.0 release
+git tag v0.3.1 && git push origin v0.3.1
+gh release download v0.3.1 --dir release        # once the workflow is done
+uv run --project apps/api python apps/desktop/scripts/publish_homelab.py v0.3.1 release
 ```
 
 The workflow needs the secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. It
@@ -329,8 +330,8 @@ TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$(cat ~/.tauri/rs3-workbench.key.pass)" \
   pnpm tauri bundle --bundles rpm,appimage --config "$signed"
 cd ../..
 uv run --project apps/api python apps/desktop/scripts/collect_release.py --allow-partial \
-  v0.3.0 apps/desktop/src-tauri/target/release/bundle release
-uv run --project apps/api python apps/desktop/scripts/publish_homelab.py v0.3.0 release
+  v0.3.1 apps/desktop/src-tauri/target/release/bundle release
+uv run --project apps/api python apps/desktop/scripts/publish_homelab.py v0.3.1 release
 ```
 
 Such a release has nothing for Windows: copies there say so until there is one that does. And an AppImage

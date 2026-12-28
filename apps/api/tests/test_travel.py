@@ -5,6 +5,7 @@ from collections.abc import Callable
 
 import pytest
 
+from rs3_workbench.adapters.jagex_platform import QuestProgress, SkillLevel
 from rs3_workbench.config import REPO_ROOT
 from rs3_workbench.core.accounts import Account
 from rs3_workbench.core.maps import Coords, GameMaps
@@ -186,35 +187,129 @@ def test_the_nearest_ways_to_varrock_library(
 ) -> None:
     has = account("lodestone:varrock", "lodestone:edgeville", "lodestone:lumbridge")
     options = near(*curated.values())(has, *LIBRARY)
-    assert [o.name for o in options[:3]] == [
-        "Varrock lodestone",
-        "Edgeville lodestone",
-        "Lumbridge lodestone",
-    ]
-    assert (options[0].distance_tiles, options[0].direction) == (119, "N")
-    # Of the closer ones that nobody has confirmed, the two closest at least.
-    assert [o.name for o in options[3:5]] == [
-        "Spirit tree – Grand Exchange",
-        "Ring of wealth – Grand Exchange",
+    assert [(o.name, o.distance_tiles) for o in options[:4]] == [
+        ("Spirit tree – Grand Exchange", 29),
+        ("Varrock lodestone", 119),
+        ("Ring of wealth – Grand Exchange", 56),
+        ("Varrock Teleport", 61),
     ]
     assert len(options) == 8
+
+
+EDMOND = (2568, 3333)  # in his garden in East Ardougne, where Plague City starts
+
+
+def quests(statuses: dict[str, str]) -> dict[str, QuestProgress]:
+    return {
+        title: QuestProgress.model_validate({"quest_id": number, "title": title, "status": status})
+        for number, (title, status) in enumerate(statuses.items())
+    }
+
+
+def in_plague_city(*unlocked: str, locked: tuple[str, ...] = ()) -> Account:
+    """Synced, and with the Magic for Varrock Teleport. Nobody has said which lodestones work."""
+    return account(*unlocked, locked=locked).model_copy(
+        update={
+            "skills": {"Magic": SkillLevel(level=55, xp=170_000)},
+            "quests": quests({"Tree Gnome Village": "COMPLETED", "Plague City": "NOT_STARTED"}),
+        }
+    )
+
+
+def test_a_lodestone_nobody_confirmed_beats_a_spell_that_leads_across_the_continent(
+    near: Callable[..., Resolve], curated: dict[str, Teleport]
+) -> None:
+    options = near(*curated.values())(in_plague_city(), *EDMOND)
+    assert [(o.name, o.distance_tiles, o.direction, o.availability) for o in options[:2]] == [
+        ("Spirit tree – Battlefield of Khazard", 75, "N", "available"),
+        ("Ardougne lodestone", 67, "W", "unknown"),
+    ]
+    assert "Varrock Teleport" not in {o.name for o in options}
+    assert max(o.distance_tiles or 0 for o in options) <= 300
+    # Its quest isn't done, and it would save nothing.
+    assert "Ardougne Teleport" not in {o.name for o in options}
+
+
+def test_once_confirmed_that_lodestone_is_the_best_of_all(
+    near: Callable[..., Resolve], curated: dict[str, Teleport]
+) -> None:
+    resolve = near(*curated.values())
+    assert resolve(in_plague_city("lodestone:ardougne"), *EDMOND)[0].name == "Ardougne lodestone"
+    hasnt = resolve(in_plague_city(locked=("lodestone:ardougne",)), *EDMOND)
+    assert "Ardougne lodestone" not in {o.name for o in hasnt}
 
 
 # --------------------------------------------------------------------------- which of them first
 
 
-def test_what_is_at_hand_comes_first_however_far(near: Callable[..., Resolve]) -> None:
+@pytest.mark.parametrize(
+    ("mine_tiles", "first"), [(500, "Unknown"), (106, "Unknown"), (104, "Mine"), (30, "Mine")]
+)
+def test_what_is_confirmed_wins_when_it_is_nearly_as_close(
+    near: Callable[..., Resolve], mine_tiles: int, first: str
+) -> None:
+    resolve = near(teleport("Unknown", 3000, 3060), teleport("Mine", 3000, 3000 + mine_tiles))
+    options = resolve(account("Mine"), 3000, 3000)
+    assert [o.name for o in options] == [first, "Mine" if first == "Unknown" else "Unknown"]
+
+
+def test_what_is_locked_comes_last_and_only_if_it_is_much_closer(
+    near: Callable[..., Resolve],
+) -> None:
+    locked = {"Closest": 10, "Closer": 20, "Close": 30, "Hardly closer": 80}
     resolve = near(
-        teleport("Locked", 3000, 3010),
-        teleport("Unknown", 3000, 3020),
-        teleport("Mine", 3000, 3500),
+        *(teleport(name, 3000, 3000 + tiles) for name, tiles in locked.items()),
+        teleport("Unknown", 3000, 3100),
+        teleport("Mine", 3000, 3190),
     )
-    options = resolve(account("Mine", locked=("Locked",)), 3000, 3000)
-    assert [(o.name, o.availability) for o in options] == [
-        ("Mine", "available"),
-        ("Unknown", "unknown"),
-        ("Locked", "locked"),
-    ]
+    options = resolve(account("Mine", locked=tuple(locked)), 3000, 3000)
+    assert [o.name for o in options] == ["Unknown", "Mine", "Closest", "Closer"]
+    only_hardly = near(teleport("Hardly closer", 3000, 3080), teleport("Unknown", 3000, 3100))
+    options = only_hardly(account(locked=("Hardly closer",)), 3000, 3000)
+    assert [o.name for o in options] == ["Unknown"]
+
+
+@pytest.mark.parametrize(
+    ("tiles", "is_listed"), [(74.4, True), (74.6, True), (75, False), (75.2, False)]
+)
+def test_how_much_a_shortcut_saves_is_not_rounded(
+    near: Callable[..., Resolve], tiles: float, is_listed: bool
+) -> None:
+    resolve = near(teleport("Shortcut", 3000, 3000 + tiles), teleport("Unknown", 3000, 3100))
+    player = account(locked=("Shortcut",))
+    options = [o.name for o in resolve(player, 3000, 3000)]
+    assert options == ["Unknown", *(["Shortcut"] if is_listed else [])]
+    assert [o.name for o in resolve(player, 3000, 3000, limit=1)] == ["Unknown"]
+
+
+def test_if_nothing_can_be_used_the_nearest_locked_ones_are_listed(
+    near: Callable[..., Resolve],
+) -> None:
+    resolve = near(*(teleport(f"T{i}", 3000, 3000 + i) for i in (30, 10, 20)))
+    player = account(locked=("T10", "T20", "T30"))
+    assert [o.name for o in resolve(player, 3000, 3000)] == ["T10", "T20"]
+    assert [o.name for o in resolve(player, 3000, 3000, limit=1)] == ["T10"]
+
+
+@pytest.mark.parametrize(
+    ("within", "beyond", "listed"),
+    [
+        ((100, 150, 290), (301, 400), (100, 150, 290)),
+        ((100, 150), (301, 400), (100, 150, 301)),
+        ((199,), (301, 400, 500), (199, 301, 400)),
+        ((210,), (301, 400, 500), (210, 301, 400, 500)),  # nothing is close, so all may help
+        ((), (301, 400, 500, 600), (301, 400, 500, 600)),
+    ],
+)
+def test_the_list_is_not_padded_with_what_leads_to_other_regions(
+    near: Callable[..., Resolve],
+    within: tuple[int, ...],
+    beyond: tuple[int, ...],
+    listed: tuple[int, ...],
+) -> None:
+    resolve = near(*(teleport(f"T{tiles}", 3000, 3000 + tiles) for tiles in (*beyond, *within)))
+    options = resolve(account(), 3000, 3000)
+    assert tuple(o.distance_tiles for o in options) == listed
 
 
 @pytest.mark.parametrize(
@@ -244,18 +339,12 @@ def test_so_does_an_item_that_never_runs_out(near: Callable[..., Resolve]) -> No
 
 def test_shortcuts_worth_unlocking_are_never_crowded_out(near: Callable[..., Resolve]) -> None:
     mine = [teleport(f"Mine {i}", 3000, 3100 + i) for i in range(12)]
-    closer = [teleport(f"Closer {i}", 3000, 3000 + i) for i in (10, 20, 30)]
-    resolve = near(*mine, *closer, teleport("Hardly closer", 3000, 3066))
-    has = account(*(t.name for t in mine), locked=("Closer 10",))
-    options = resolve(has, 3000, 3000)
-    assert [o.name for o in options] == [*(f"Mine {i}" for i in range(6)), "Closer 20", "Closer 10"]
-    assert [o.name for o in resolve(has, 3000, 3000, limit=3)] == [
-        "Mine 0",
-        "Closer 20",
-        "Closer 10",
-    ]
-    only_mine = near(*mine, teleport("Hardly closer", 3000, 3066))
-    assert {o.availability for o in only_mine(has, 3000, 3000)} == {"available"}
+    resolve = near(*mine, teleport("Shortcut", 3000, 3010))
+    has = account(*(t.name for t in mine), locked=("Shortcut",))
+    options = [o.name for o in resolve(has, 3000, 3000)]
+    assert options == [*(f"Mine {i}" for i in range(7)), "Shortcut"]
+    options = [o.name for o in resolve(has, 3000, 3000, limit=3)]
+    assert options == ["Mine 0", "Mine 1", "Shortcut"]
 
 
 # --------------------------------------------------------------------------------- other maps
@@ -328,6 +417,35 @@ def test_underground_measured_ways_come_before_mentioned_ones(
     )
 
 
+@pytest.mark.parametrize("text", ["", "TzHaar City", "TzHaar City, Karamja"])
+def test_being_mentioned_brings_nothing_back_that_was_measured_and_passed_over(
+    near: Callable[..., Resolve], curated: dict[str, Teleport], text: str
+) -> None:
+    done = {"The Elder Kiln": "NOT_STARTED", "A Fairy Tale II - Cure a Queen": "COMPLETED"}
+    player = account().model_copy(update={"quests": quests(done)})
+    options = near(*curated.values())(player, 4622, 5147, 0, 12, location_text=text)
+    # On that ring already, TokKul-Zo and its quest would only lead away from there.
+    assert (options[0].id, options[0].distance_tiles) == ("fairy-ring-blp", 0)
+    assert "tokkul-zo" not in {o.id for o in options}
+    assert ("lodestone-karamja" in {o.id for o in options}) == ("Karamja" in text)
+
+
+def test_underground_the_nearest_stay_in_order_and_are_never_crowded_out(
+    near: Callable[..., Resolve],
+) -> None:
+    cave = {"map_id": 12, "y": 5129}
+    resolve = near(
+        teleport("Close", 0, 0, coords={"x": 4620, **cave}),
+        teleport("Mine", 0, 0, coords={"x": 4800, **cave}),
+        *(teleport(f"Above {i}", 3000, 3000, areas=["Karamja"]) for i in range(9)),
+    )
+    above = [f"Above {i}" for i in range(9)]
+    at = (4611, 5129, 0, 12, "Karamja")
+    assert [o.name for o in resolve(account("Mine"), *at)] == ["Close", "Mine", *above[:6]]
+    options = [o.name for o in resolve(account(*above), *at)]
+    assert options == [*above[:6], "Close", "Mine"]
+
+
 def test_teleports_without_coordinates_only_go_by_name(near: Callable[..., Resolve]) -> None:
     resolve = near(teleport("Falador", 0, 0, coords=None))
     assert resolve(account(), *LIBRARY) == []
@@ -340,9 +458,10 @@ def test_teleports_without_coordinates_only_go_by_name(near: Callable[..., Resol
 def test_ways_to_a_square(client: Client) -> None:
     player = client.add_account("Main A")
     player.put(f"/accounts/{player.account_id}/unlocks", **{"lodestone:varrock": True})
-    first = player.get("/travel/near", x=3209, y=3495)[0]
+    ways = player.get("/travel/near", x=3209, y=3480)
+    first = next(way for way in ways if way["availability"] == "available")
     assert first["id"] == "lodestone-varrock"
-    assert (first["distance_tiles"], first["direction"], first["walk_seconds"]) == (119, "N", 36)
+    assert (first["distance_tiles"], first["direction"], first["walk_seconds"]) == (104, "N", 31)
     assert first["coords"] == {"x": 3213, "y": 3376, "plane": 0, "map_id": 28}
     assert player.get("/travel/near", x=9, y=158, map_id=36) == []
     assert player.get("/travel/near", x=9, y=158, map_id=36, text="Barbarian Outpost")
@@ -369,3 +488,70 @@ def test_a_search_does_not_claim_to_know_a_distance(client: Client) -> None:
     (option, *_) = client.add_account("Main A").get("/travel", q="Prifddinas")
     assert option["distance_tiles"] is option["direction"] is option["walk_seconds"] is None
     assert option["coords"]["map_id"] == 28
+
+
+# ----------------------------------------------------------------- what only the player can say
+
+
+def unlocks_of(player: Client) -> dict[str, dict[str, object]]:
+    return {unlock["key"]: unlock for unlock in player.get("/travel/unlocks")}
+
+
+def test_everything_that_only_the_player_knows_is_listed_once(
+    client: Client, curated: dict[str, Teleport]
+) -> None:
+    listed = client.add_account("Main A").get("/travel/unlocks")
+    asked_for = {r.manual for t in curated.values() for r in t.unlock_requirements if r.manual}
+    assert {unlock["key"] for unlock in listed} == asked_for
+    assert len(listed) == len(asked_for)
+    groups = [unlock["group"] for unlock in listed]
+    assert groups == ["lodestone"] * 28 + ["item"] * (len(listed) - 28)  # Lumbridge's always works
+    assert listed[0] == {
+        "key": "lodestone:al-kharid",
+        "label": "Al Kharid lodestone",
+        "group": "lodestone",
+        "answer": None,
+        "reachable": "met",
+        "requirements": [],
+    }
+
+
+def test_an_answer_shows_up_in_the_list_and_among_the_ways(client: Client) -> None:
+    player = client.add_account("Main A")
+    keys = ("lodestone:ardougne", "lodestone:yanille", "lodestone:varrock")
+    answers = dict(zip(keys, (True, False, None), strict=True))
+    player.put(f"/accounts/{player.account_id}/unlocks", **answers)
+    unlocks = unlocks_of(player)
+    assert {key: unlocks[key]["answer"] for key in keys} == answers
+    ways = {way["id"]: way["availability"] for way in player.get("/travel/near", x=2568, y=3333)}
+    assert ways["lodestone-ardougne"] == "available"
+    assert client.add_account("Main B").get("/travel/unlocks")[3]["answer"] is None
+
+
+def test_what_a_character_can_not_have_yet_says_why(
+    knowledge: Database, curated: dict[str, Teleport]
+) -> None:
+    with knowledge.write() as conn:
+        publish_curated(conn, list(curated.values()), [])
+    unlocks = {u.key: u for u in TravelResolver(knowledge).unlocks(in_plague_city())}
+    assert unlocks["lodestone:ardougne"].reachable == "met"
+    # In the list of quests is what Jagex has, and these two aren't in it.
+    assert unlocks["lodestone:prifddinas"].reachable == "unknown"
+    done = {"Plague's End": "NOT_STARTED", "The Jack of Spades": "STARTED"}
+    player = account().model_copy(update={"quests": quests(done)})
+    unlocks = {u.key: u for u in TravelResolver(knowledge).unlocks(player)}
+    assert unlocks["lodestone:prifddinas"].reachable == "unmet"
+    assert [r.label for r in unlocks["lodestone:prifddinas"].requirements] == [
+        "Completed: Plague's End"
+    ]
+    assert unlocks["lodestone:menaphos"].reachable == "met"  # started is enough for that one
+    # Only one of the places that this ring leads to needs a quest.
+    assert unlocks["item:ring-of-slaying"].reachable == "met"
+    free = player.model_copy(update={"is_members": False})
+    unlocks = {u.key: u for u in TravelResolver(knowledge).unlocks(free)}
+    assert unlocks["lodestone:ardougne"].reachable == "unmet"
+    assert unlocks["lodestone:falador"].reachable == "met"
+
+
+def test_unlocks_are_those_of_a_character_there_is(client: Client) -> None:
+    client.get("/travel/unlocks", 404, account_id="nobody")

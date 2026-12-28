@@ -141,6 +141,43 @@ def test_manual_unlocks_have_three_states(client: Client) -> None:
         assert falador()[1] == expected
 
 
+def test_many_unlocks_at_once_say_what_they_replaced(client: Client) -> None:
+    player = client.add_account("Main A")
+    path = f"/accounts/{player.account_id}/unlocks"
+    player.put(path, a=True, b=False, other=True)
+    # Whatever the client took them for, these are the ones that were there.
+    done = player.post(f"{path}/bulk", updates={"a": None, "b": True, "c": True})
+    assert done["previous"] == {"a": True, "b": False, "c": None}
+    assert (done["applied"], done["skipped"]) == (3, 0)
+    assert done["account"]["unlocks"] == {"b": True, "c": True, "other": True}
+    assert done["account"] == client.get("/accounts")[0]
+
+
+def test_undoing_leaves_alone_what_was_answered_since(client: Client) -> None:
+    player = client.add_account("Main A")
+    path = f"/accounts/{player.account_id}/unlocks"
+    player.put(path, a=True, b=True, c=False)
+    reset = {"a": None, "b": None, "c": None}
+    before = player.post(f"{path}/bulk", updates=reset)["previous"]
+    player.put(path, b=False)  # in another tab
+    done = player.post(f"{path}/bulk", updates=before, expected=reset)
+    assert (done["applied"], done["skipped"]) == (2, 1)
+    assert done["previous"] == {"a": None, "b": False, "c": None}
+    assert done["account"]["unlocks"] == {"a": True, "b": False, "c": False}
+    # Nor is there anything left for a second time.
+    again = player.post(f"{path}/bulk", updates=before, expected=reset)
+    assert (again["applied"], again["skipped"]) == (0, 3)
+    assert again["account"]["unlocks"] == done["account"]["unlocks"]
+
+
+@pytest.mark.parametrize("expected", [{}, {"b": None}, {"a": None, "b": None}])
+def test_what_is_expected_has_to_be_said_of_each(client: Client, expected: dict[str, None]) -> None:
+    player = client.add_account("Main A")
+    path = f"/accounts/{player.account_id}/unlocks/bulk"
+    player.post(path, 422, updates={"a": True}, expected=expected)
+    assert client.get("/accounts")[0]["unlocks"] == {}
+
+
 def test_account_sync_failures_keep_the_last_good_data(
     client: Client, upstream: FakeUpstream
 ) -> None:

@@ -142,7 +142,7 @@ const setWidth = (isNarrow: boolean) =>
     addEventListener: () => undefined,
     removeEventListener: () => undefined,
   }));
-const toggle = () => screen.getByRole("button", { name: "Get & Go / Ask" });
+const toggle = () => screen.getByRole("button", { name: "Lookup & AI" });
 const isInert = (selector: string) => document.querySelector(selector)?.hasAttribute("inert");
 
 test("on a narrow screen the drawer takes the focus, and gives it back", async () => {
@@ -154,7 +154,7 @@ test("on a narrow screen the drawer takes the focus, and gives it back", async (
   expect(isInert(".primary")).toBe(false);
   toggle().focus();
   fireEvent.click(toggle());
-  const drawer = screen.getByRole("dialog", { name: "Get & Go and Ask" });
+  const drawer = screen.getByRole("dialog", { name: "Lookup and Ask AI" });
   expect(document.activeElement).toBe(drawer);
   expect(isInert(".primary")).toBe(true);
   expect(isInert(".topbar")).toBe(true);
@@ -223,7 +223,7 @@ test("the wiki takes the place of the side panel, and gives it back as it was", 
   expect(aside().hidden).toBe(true);
   expect(isInert(".wiki-behind")).toBe(false);
 
-  fireEvent.click(screen.getByRole("button", { name: "Get & Go / Ask", description: /aside/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Lookup & AI", description: /aside/ }));
   expect(reader()).toBeNull();
   expect(aside().hidden).toBe(false);
   const reopen = () => within(aside()).getByRole("button", { name: "Wiki (1)" });
@@ -250,8 +250,8 @@ test("on a narrow screen the wiki can be put aside for the drawer, and brought b
   await readBesideTheWork();
   const modal = () => screen.getByRole("dialog", { name: /on the RuneScape Wiki$/ });
   expect(isInert(".wiki-behind")).toBe(true);
-  fireEvent.click(within(modal()).getByRole("button", { name: "Get & Go / Ask" }));
-  const drawer = screen.getByRole("dialog", { name: "Get & Go and Ask" });
+  fireEvent.click(within(modal()).getByRole("button", { name: "Lookup & AI" }));
+  const drawer = screen.getByRole("dialog", { name: "Lookup and Ask AI" });
   expect(document.activeElement).toBe(drawer);
   fireEvent.click(within(drawer).getByRole("button", { name: "Wiki (1)" }));
   expect(modal().textContent).toContain("All about Cook's Assistant");
@@ -259,6 +259,77 @@ test("on a narrow screen the wiki can be put aside for the drawer, and brought b
   expect(screen.getByRole("dialog")).toBe(drawer); // one at a time
   fireEvent.click(within(drawer).getByRole("button", { name: "Close" }));
   expect(document.activeElement).toBe(toggle());
+});
+
+const edge = () => screen.queryByRole("separator", { name: "Width of the side panel" });
+const asideWidth = () =>
+  document.querySelector<HTMLElement>(".workspace")!.style.getPropertyValue("--aside-width");
+
+test("the side panel can be made wider and narrower, within limits, and stays so", async () => {
+  // In jsdom, 1024px and 16px to a rem.
+  await show();
+  expect(asideWidth()).toBe("21.8rem");
+  const workspace = document.querySelector<HTMLElement>(".workspace")!;
+  workspace.getBoundingClientRect = () => new DOMRect(0, 0, 1024, 800);
+  edge()!.setPointerCapture = vi.fn();
+  fireEvent.pointerMove(edge()!, { clientX: 600 }); // only passing by
+  expect(asideWidth()).toBe("21.8rem");
+  fireEvent.pointerDown(edge()!, { button: 0, pointerId: 7 });
+  fireEvent.pointerMove(edge()!, { clientX: 604 });
+  expect(asideWidth()).toBe("26.3rem");
+  fireEvent.pointerMove(edge()!, { clientX: 5 });
+  expect(asideWidth()).toBe("33.3rem"); // 52% of the window
+  fireEvent.pointerMove(edge()!, { clientX: 1020 });
+  expect(asideWidth()).toBe("20rem");
+  fireEvent.pointerUp(edge()!);
+  fireEvent.keyDown(edge()!, { key: "ArrowLeft" });
+  expect(asideWidth()).toBe("22rem");
+  expect(edge()!.getAttribute("aria-valuenow")).toBe("22");
+  expect(edge()!.nextElementSibling).toBe(aside());
+
+  cleanup();
+  await show();
+  expect(asideWidth()).toBe("22rem");
+  fireEvent.doubleClick(edge()!);
+  expect(asideWidth()).toBe("21.8rem");
+  expect(localStorage.getItem("rs3wb.asideWidth")).toBeNull();
+});
+
+test("a width chosen on a larger window gives way, and is back with it", async () => {
+  localStorage.setItem("rs3wb.asideWidth", "50");
+  await show();
+  expect(asideWidth()).toBe("33.3rem");
+  vi.stubGlobal("innerWidth", 1920);
+  fireEvent(window, new Event("resize"));
+  expect(asideWidth()).toBe("50rem");
+});
+
+test("there is one line to drag beside the work, and none on a narrow screen", async () => {
+  await readBesideTheWork();
+  expect(screen.getAllByRole("separator")).toHaveLength(1);
+  expect(edge()).toBeNull();
+  fireEvent.click(within(reader()!).getByRole("button", { name: "Close the wiki" }));
+  expect(edge()).toBeTruthy();
+  cleanup();
+  setWidth(true);
+  await show();
+  expect(screen.queryByRole("separator")).toBeNull();
+});
+
+test("the two halves of the side panel say what they are for", async () => {
+  setWidth(true);
+  await show();
+  fireEvent.click(toggle());
+  const views = within(screen.getByRole("group", { name: "Side panel" }));
+  expect(views.getByRole("button", { name: "Lookup", pressed: true })).toBeTruthy();
+  fireEvent.click(views.getByRole("button", { name: "Ask AI" }));
+  expect(aside().dataset.panel).toBe("ask");
+  expect(screen.getByRole("heading", { name: "Ask AI" })).toBeTruthy();
+  const question = screen.getByRole<HTMLInputElement>("textbox", { name: "Question" });
+  expect(question.placeholder).toBe(
+    "Ask AI about any quest, your stats, or what to do next…",
+  );
+  expect(document.body.textContent).not.toContain("Get & Go");
 });
 
 test.each([

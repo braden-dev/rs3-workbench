@@ -1,7 +1,7 @@
 """Which teleports get this account near a place, and does it have them?"""
 
 import math
-from typing import Literal
+from typing import Literal, NamedTuple
 
 from pydantic import BaseModel
 
@@ -31,10 +31,17 @@ _HERE_TILES = 3
 _SECONDS_PER_TILE = 0.3
 # What it is worth, in tiles, not to use up a charge or a rune.
 _FREE_BONUS = 20
-# What the player doesn't have for certain is only worth pointing out if it saves this much of the
-# way, and then only so many of them.
-_CLOSER = 0.65
-_MAX_CLOSER = 2
+# And to have it for certain. Jagex tells nobody which lodestones are active, so most that nobody
+# has confirmed are there all the same. This settles what is about as far, and no more than that.
+_CONFIRMED_BONUS = 45
+# What is locked is only worth pointing out if it saves this much of the way, and then only so
+# many of them.
+_CLOSER = 0.75
+_MAX_LOCKED = 2
+# With one that leads this close, those from beyond the region only make up the numbers.
+_CLOSE_TILES = 200
+_REGION_TILES = 300
+_ENOUGH = 3
 
 
 class TravelOption(BaseModel):
@@ -55,6 +62,28 @@ class TravelOption(BaseModel):
     distance_tiles: int | None = None
     direction: Direction | None = None
     walk_seconds: int | None = None
+
+
+class TravelUnlock(BaseModel):
+    """Something that only the player knows, and what it needs besides."""
+
+    key: str
+    label: str
+    group: Literal["lodestone", "item"]
+    # None as long as nobody has said.
+    answer: bool | None
+    # Whether this character can have it at all: "unknown" before its quests have been synced.
+    reachable: Status
+    requirements: list[Requirement]
+
+
+class _Near(NamedTuple):
+    """A teleport on the same map. Its option only has the distance in whole tiles."""
+
+    tiles: float
+    # The distance, less what else speaks for it. The lowest is the best.
+    score: float
+    option: TravelOption
 
 
 class TravelResolver:
@@ -104,20 +133,57 @@ class TravelResolver:
         ``location_text`` mentions are added, whose distance isn't known.
         """
         spot = Coords(x=x, y=y, plane=plane, map_id=map_id)
-        near: list[tuple[float, TravelOption]] = []
+        near: list[_Near] = []
         for teleport in self._teleports():
             landing = teleport.coords and self._maps.drawn_beside(teleport.coords, spot)
             if landing:
                 option = _measured(_option(teleport, account, teleport.areas[0]), landing, spot)
+                tiles = math.dist((landing.x, landing.y), (x, y))
                 bonus = _FREE_BONUS if teleport.is_free else 0
-                near.append((math.dist((landing.x, landing.y), (x, y)) - bonus, option))
-        options = _nearest(near, limit)
-        if self._maps.settle(spot).map_id == SURFACE and options:
-            return options
-        found = {option.id for option in options}
-        options += [o for o in self.for_text(location_text, account, limit) if o.id not in found]
+                bonus += _CONFIRMED_BONUS if option.availability == "available" else 0
+                near.append(_Near(tiles, tiles - bonus, option))
+        measured = _nearest(near, limit)
+        if self._maps.settle(spot).map_id == SURFACE and measured:
+            return measured
+        # Also those that were measured and passed over: being mentioned brings none of them back.
+        known = {option.id for _, _, option in near}
+        by_name = self.for_text(location_text, account, limit + len(known))
+        mentioned = [option for option in by_name if option.id not in known]
+        usable = [option for option in measured if option.availability != "locked"]
+        # The nearest stay in their order, and go by the best that any of them can be had.
+        at_best = min((_ORDER[option.availability] for option in usable), default=0)
+        rank = {option.id: at_best for option in usable}
         # Python's sort keeps the order within each: first the measured, then the mentioned.
-        return sorted(options, key=lambda option: _ORDER[option.availability])[:limit]
+        return sorted(
+            [*measured, *mentioned[: limit - len(measured)]],
+            key=lambda option: rank.get(option.id, _ORDER[option.availability]),
+        )
+
+    def unlocks(self, account: Account) -> list[TravelUnlock]:
+        """Everything about teleports that the player has to say, lodestones first."""
+        found: dict[str, TravelUnlock] = {}
+        for teleport in self._teleports():
+            for requirement in teleport.unlock_requirements:
+                if not (key := requirement.manual):
+                    continue
+                others = [
+                    check
+                    for check in _checks(teleport, account)
+                    if check.kind != "manual" and check.status != Status.MET
+                ]
+                # A ring that leads to several places can be had for the one that needs the least.
+                if key in found and len(found[key].requirements) <= len(others):
+                    continue
+                is_lodestone = teleport.kind == "lodestone"
+                found[key] = TravelUnlock(
+                    key=key,
+                    label=teleport.name if is_lodestone else requirement.label or key,
+                    group="lodestone" if is_lodestone else "item",
+                    answer=account.unlocks.get(key),
+                    reachable=req.worst(check.status for check in others),
+                    requirements=others,
+                )
+        return sorted(found.values(), key=lambda unlock: unlock.group != "lodestone")
 
     def _teleports(self) -> list[Teleport]:
         with self._db.read() as conn:
@@ -131,22 +197,21 @@ def _ranked(scored: list[tuple[float, TravelOption]], limit: int) -> list[Travel
     return [option for _, option in scored[:limit]]
 
 
-def _nearest(near: list[tuple[float, TravelOption]], limit: int) -> list[TravelOption]:
-    """As ``_ranked``, but what would save much of the way is in it even if it isn't at hand."""
-    ranked = _ranked(near, len(near))
-    if not ranked:
-        return []
-    best = ranked[0]
-    enough = _CLOSER * (best.distance_tiles or 0)
-    closer = [
-        option
-        for _, option in sorted(near, key=lambda pair: pair[0])
-        if option.availability != best.availability and (option.distance_tiles or 0) < enough
-    ][:_MAX_CLOSER]
-    wanted = {option.id for option in closer}
-    others = [option.id for option in ranked if option.id not in wanted]
-    wanted.update(others[: max(0, limit - len(wanted))])
-    return [option for option in ranked if option.id in wanted][:limit]
+def _nearest(near: list[_Near], limit: int) -> list[TravelOption]:
+    """By how far they are, confirmed or not. Then the shortcuts that would be worth unlocking."""
+    usable = [each for each in near if each.option.availability != "locked"]
+    usable.sort(key=lambda each: each.score)
+    closest = min((each.tiles for each in usable), default=math.inf)
+    if closest < _CLOSE_TILES:
+        distant = [each for each in usable if each.tiles > _REGION_TILES]
+        padding = distant[: max(0, _ENOUGH - (len(usable) - len(distant)))]
+        usable = [each for each in usable if each not in distant or each in padding]
+    locked = [each for each in near if each.option.availability == "locked"]
+    shortcuts = [each for each in locked if each.tiles < _CLOSER * closest]
+    shortcuts.sort(key=lambda each: each.tiles)
+    # However few are asked for, one of them can be used.
+    shortcuts = shortcuts[: min(_MAX_LOCKED, limit - 1 if usable else limit)]
+    return [each.option for each in [*usable[: limit - len(shortcuts)], *shortcuts]]
 
 
 def _measured(option: TravelOption, landing: Coords, spot: Coords) -> TravelOption:
@@ -183,11 +248,7 @@ def _match_query(teleport: Teleport, wanted: str) -> tuple[float, str] | None:
 
 
 def _option(teleport: Teleport, account: Account, matched_on: str) -> TravelOption:
-    membership = req.membership(teleport.is_members, account)
-    checks = [
-        *([membership] if membership else []),
-        *(_check(requirement, account) for requirement in teleport.unlock_requirements),
-    ]
+    checks = _checks(teleport, account)
     return TravelOption(
         **teleport.model_dump(
             include={"id", "name", "kind", "destination", "areas", "tags", "notes"}
@@ -198,6 +259,14 @@ def _option(teleport: Teleport, account: Account, matched_on: str) -> TravelOpti
         matched_on=matched_on,
         coords=teleport.coords,
     )
+
+
+def _checks(teleport: Teleport, account: Account) -> list[Requirement]:
+    membership = req.membership(teleport.is_members, account)
+    return [
+        *([membership] if membership else []),
+        *(_check(requirement, account) for requirement in teleport.unlock_requirements),
+    ]
 
 
 def _check(requirement: UnlockRequirement, account: Account) -> Requirement:

@@ -11,7 +11,7 @@ from rs3_workbench.api.routes import ServicesDep
 from rs3_workbench.config import DeploymentMode
 from rs3_workbench.core.entities import EntityMatch
 from rs3_workbench.core.maps import MAX_MAP_ID, SURFACE, WORLD
-from rs3_workbench.core.travel import TravelOption
+from rs3_workbench.core.travel import TravelOption, TravelUnlock
 from rs3_workbench.modules.base import PulseCard, RequestContext
 from rs3_workbench.web_build import web_build
 
@@ -92,6 +92,12 @@ def travel_for_text(
 ) -> list[TravelOption]:
     """Teleports for the places a sentence, such as a quest step, mentions."""
     return services.travel.for_text(text, ctx.account)
+
+
+@router.get("/travel/unlocks")
+def travel_unlocks(services: ServicesDep, ctx: AccountDep) -> list[TravelUnlock]:
+    """Lodestones and travel items that only the player can say they have. Jagex doesn't."""
+    return services.travel.unlocks(ctx.account)
 
 
 Square = Annotated[float, Query(ge=0, le=20_000, allow_inf_nan=False)]

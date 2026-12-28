@@ -8,7 +8,7 @@ import { stepDetail } from "../run/StepText";
 
 const MAX_FOUND = 6;
 
-/** A way into Get & Go from any tab, for when nothing has been picked yet. */
+/** Where Lookup starts, on any tab: what it is for, and a way to look for something. */
 export function QuickLookup() {
   const { inspect } = useWorkspace();
   const [text, setText] = useState("");
@@ -18,6 +18,10 @@ export function QuickLookup() {
   const found = useItemSearch(q.length > 1 ? q : "").data ?? [];
   return (
     <div className="lookup">
+      <p className="muted">
+        Click any highlighted person, place, or item in a quest — or search below — to see its map,
+        screenshot, sources, or travel.
+      </p>
       <form
         role="search"
         className="search-box"
@@ -72,9 +76,7 @@ function StepPicks() {
   const { run } = useDisplayedRun();
   const step = run?.steps.find((candidate) => candidate.id === run.active_step_id);
   const pages = new Set(step ? stepDetail(step).links?.map((link) => link.page) : []);
-  if (pages.size === 0) {
-    return <p className="muted">Anything you pick in a step or a list opens here too.</p>;
-  }
+  if (pages.size === 0) return null;
   return (
     <div className="picks">
       <small>In your current step</small>

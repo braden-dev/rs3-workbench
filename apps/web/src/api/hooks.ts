@@ -1,7 +1,16 @@
-import { hashKey, useIsMutating, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import {
+  hashKey,
+  skipToken,
+  useIsMutating,
+  useMutationState,
+  useQuery,
+  useQueryClient,
+  type Mutation,
+  type QueryClient,
+} from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { useAccount } from "../state/account";
-import { useWorkbenchMutation } from "../state/identity";
+import { useIsCurrent, useWorkbenchMutation } from "../state/identity";
 import { useNotify } from "../state/toasts";
 import {
   ApiError,
@@ -11,6 +20,8 @@ import {
   type PlaceCard,
   type Run,
   type SyncStatus,
+  type TravelUnlock,
+  type UnlockAnswers,
   type WikiArticle,
 } from "./client";
 
@@ -193,6 +204,147 @@ export function useAction<Input, Output>(
     onError: (error) => notify(error),
     onSettled: () => client.invalidateQueries({ queryKey: accountKey(id) }),
   });
+}
+
+const unlocksKey = (accountId: string) => ["unlocks", accountId];
+
+interface UnlockChange {
+  answers: UnlockAnswers;
+  /** One to many at once. When undoing one, what it had left: whatever isn't that by now stays. */
+  all?: { expected?: UnlockAnswers };
+}
+
+/**
+ * What only the player can say about ways to travel, as far as it has been said.
+ *
+ * What is on its way shows at once, but only ever on top of what the server has confirmed. So
+ * there is nothing to take back when it fails, however long the next answer takes.
+ */
+export function useTravelUnlocks() {
+  const query = useAccountParam();
+  const { data: confirmed, error, refetch } = useQuery({
+    queryKey: accountKey(query.account_id, "travel-unlocks"),
+    queryFn: () => data(api.GET("/api/travel/unlocks", { params: { query } })),
+  });
+  const pending = useMutationState({
+    filters: { mutationKey: unlocksKey(query.account_id), status: "pending" },
+    select: ({ state }) => (state.variables as UnlockChange).answers,
+  });
+  const answers: UnlockAnswers = Object.assign({}, ...pending);
+  return { data: confirmed && withAnswers(confirmed, answers), error, refetch };
+}
+
+const withAnswers = (unlocks: TravelUnlock[], answers: UnlockAnswers) =>
+  unlocks.map((unlock) => {
+    const answer = answers[unlock.key];
+    return answer === undefined ? unlock : { ...unlock, answer };
+  });
+
+/** Many at once. A server from before it could do that takes them too, but can't undo them. */
+async function changeUnlocks(
+  account_id: string,
+  isCurrent: () => boolean,
+  updates: UnlockAnswers,
+  expected?: UnlockAnswers,
+) {
+  const params = { path: { account_id } };
+  try {
+    const body = { updates, expected };
+    return await data(api.POST("/api/accounts/{account_id}/unlocks/bulk", { params, body }));
+  } catch (error) {
+    // 405 is from where the web client is served, which answers to all the rest.
+    const isUnknown = error instanceof ApiError && [404, 405].includes(error.status);
+    // Whoever has taken over since must not have this sent again in their name.
+    if (!isUnknown || expected || !isCurrent()) throw error;
+    const account = await data(
+      api.PUT("/api/accounts/{account_id}/unlocks", { params, body: updates }),
+    );
+    return { account, previous: null, skipped: 0 };
+  }
+}
+
+/** What the last change to many replaced, and what it left there. */
+interface UnlockUndo {
+  answers: UnlockAnswers;
+  expected: UnlockAnswers;
+}
+
+/**
+ * Says it, in Settings or next to a route. Every route on screen is asked for again after that.
+ *
+ * Both places share all of this for a character, so neither can write what the other has just
+ * replaced: single answers wait for each other, and one to many at once has the server to itself.
+ * What that replaced, which the server says, can be put back until anything else is recorded.
+ */
+export function useRecordUnlocks() {
+  const client = useQueryClient();
+  const notify = useNotify();
+  const { id: account_id } = useAccount();
+  const isCurrent = useIsCurrent();
+  const listKey = accountKey(account_id, "travel-unlocks");
+  const undoKey = accountKey(account_id, "travel-unlocks-undo");
+  const mutationKey = unlocksKey(account_id);
+  const forAll = {
+    mutationKey,
+    predicate: ({ state }: Mutation) => (state.variables as UnlockChange | undefined)?.all != null,
+  };
+  const undo = useQuery<UnlockUndo | null>({
+    queryKey: undoKey,
+    queryFn: skipToken, // it is only ever put there from here
+    initialData: null,
+  });
+  const mutation = useWorkbenchMutation({
+    mutationKey,
+    scope: { id: `unlocks:${account_id}` },
+    mutationFn: async ({ answers, all }: UnlockChange) => {
+      if (all) return changeUnlocks(account_id, isCurrent, answers, all.expected);
+      const params = { path: { account_id } };
+      const account = await data(
+        api.PUT("/api/accounts/{account_id}/unlocks", { params, body: answers }),
+      );
+      return { account, previous: null, skipped: 0 };
+    },
+    onSuccess: async ({ account: { unlocks }, previous, skipped }, { answers, all }) => {
+      const canUndo = previous && !all?.expected;
+      client.setQueryData<UnlockUndo | null>(
+        undoKey,
+        canUndo ? { answers: previous, expected: answers } : null,
+      );
+      if (skipped > 0) notify(`Changed since, and left as they are: ${skipped}`);
+      void client.invalidateQueries({ queryKey: ["accounts"] });
+      // A list that was asked for before this may not know of it.
+      await client.cancelQueries({ queryKey: listKey });
+      if (!unlocks || !isCurrent()) return;
+      client.setQueryData<TravelUnlock[]>(listKey, (list) =>
+        list?.map((unlock) => ({ ...unlock, answer: unlocks[unlock.key] ?? null })),
+      );
+    },
+    onError: (error) => notify(error),
+    onSettled: () => {
+      // Once is enough for all of them, after the last.
+      if (client.isMutating({ mutationKey }) > 1) return;
+      void client.invalidateQueries({ queryKey: accountKey(account_id) });
+    },
+  });
+  const isPending = useIsMutating({ mutationKey }) > 0;
+  const isPendingForAll = useIsMutating(forAll) > 0;
+  return {
+    isPending,
+    isPendingForAll,
+    canUndo: undo.data !== null,
+    // Asked again here, because what is on screen can be a moment behind.
+    record: (answers: UnlockAnswers) => {
+      if (client.isMutating(forAll) === 0) mutation.mutate({ answers });
+    },
+    recordAll: (answers: UnlockAnswers) => {
+      if (client.isMutating({ mutationKey }) === 0) mutation.mutate({ answers, all: {} });
+    },
+    undo: () => {
+      if (!undo.data || client.isMutating({ mutationKey }) > 0) return;
+      const { answers, expected } = undo.data;
+      mutation.mutate({ answers, all: { expected } });
+    },
+  };
 }
 
 /** Reads the character's skills and quests from Jagex. */

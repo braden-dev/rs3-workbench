@@ -49,8 +49,8 @@ export function Tabs() {
         aria-expanded={isAsideOpen}
         onClick={() => setAsideOpen(!isAsideOpen)}
       >
-        <Icon name="map-pin" size={18} />
-        Get &amp; Go / Ask
+        <Icon name="search" size={18} />
+        Lookup &amp; AI
       </button>
     </nav>
   );

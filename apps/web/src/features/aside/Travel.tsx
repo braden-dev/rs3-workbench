@@ -1,8 +1,7 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { accountKey, useAccountParam, useAction } from "../../api/hooks";
+import { accountKey, useAccountParam, useRecordUnlocks } from "../../api/hooks";
 import { api, data, type Requirement, type TravelOption } from "../../api/client";
-import { useAccount } from "../../state/account";
 import { useWorkspace } from "../../state/workspace";
 import { Empty, Pending, RequirementItem, StatusChip } from "../../ui/bits";
 import { useSettled } from "../../ui/format";
@@ -90,26 +89,29 @@ export function TravelDetails({ option }: { option: TravelOption }) {
   );
 }
 
+/** The same answers without a look at the details, if there is but one thing to say. */
+export function QuickAnswer({ option }: { option: TravelOption }) {
+  const [check, ...others] = option.requirements.filter(
+    ({ unlock_key, status }) => unlock_key && status === "unknown",
+  );
+  if (option.availability !== "unknown" || !check?.unlock_key || others.length > 0) return null;
+  return <UnlockAnswer unlockKey={check.unlock_key} check={check} />;
+}
+
 /** Jagex doesn't publish these, so the player says. */
 function UnlockAnswer({ unlockKey, check }: { unlockKey: string; check: Requirement }) {
-  const account = useAccount();
-  const client = useQueryClient();
-  const record = useAction(
-    (answer: boolean | null) =>
-      data(
-        api.PUT("/api/accounts/{account_id}/unlocks", {
-          params: { path: { account_id: account.id } },
-          body: { [unlockKey]: answer },
-        }),
-      ),
-    { onSuccess: () => void client.invalidateQueries({ queryKey: ["accounts"] }) },
-  );
+  const { record, isPending } = useRecordUnlocks();
   const option = (label: string, answer: boolean | null) => (
     <button
       type="button"
       className="link"
-      disabled={record.isPending}
-      onClick={() => record.mutate(answer)}
+      title={check.label}
+      disabled={isPending}
+      onClick={(event) => {
+        // This very button is about to go.
+        event.currentTarget.closest(".route")?.querySelector<HTMLElement>(".way")?.focus();
+        record({ [unlockKey]: answer });
+      }}
     >
       {label}
     </button>
@@ -117,7 +119,7 @@ function UnlockAnswer({ unlockKey, check }: { unlockKey: string; check: Requirem
   return (
     <span className="unlock-answer">
       {check.status !== "met" && option("I have this", true)}
-      {check.status !== "unmet" && option("I don't", false)}
+      {check.status !== "unmet" && option("Don’t have", false)}
       {check.status !== "unknown" && option("Not sure", null)}
     </span>
   );

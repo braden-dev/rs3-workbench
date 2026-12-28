@@ -13,7 +13,7 @@ export function Inspector() {
   return (
     <section className="panel inspector">
       <header className="inspector-head">
-        <h2>Get &amp; Go</h2>
+        <h2>Lookup</h2>
         {canGoBack && (
           <button type="button" className="quiet" onClick={goBack}>
             Back

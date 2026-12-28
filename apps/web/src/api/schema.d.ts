@@ -80,6 +80,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/accounts/{account_id}/unlocks/bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change Unlocks
+         * @description Record many at once, and learn what that replaced. With ``expected``, only those that are
+         *     still as it says.
+         */
+        post: operations["change_unlocks_api_accounts__account_id__unlocks_bulk_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/ask": {
         parameters: {
             query?: never;
@@ -888,6 +909,26 @@ export interface paths {
          *     for where none can be measured, such as underground.
          */
         get: operations["travel_near_api_travel_near_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/travel/unlocks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Travel Unlocks
+         * @description Lodestones and travel items that only the player can say they have. Jagex doesn't.
+         */
+        get: operations["travel_unlocks_api_travel_unlocks_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2414,12 +2455,58 @@ export interface components {
             /** Walk Seconds */
             walk_seconds?: number | null;
         };
+        /**
+         * TravelUnlock
+         * @description Something that only the player knows, and what it needs besides.
+         */
+        TravelUnlock: {
+            /** Answer */
+            answer: boolean | null;
+            /**
+             * Group
+             * @enum {string}
+             */
+            group: "lodestone" | "item";
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            reachable: components["schemas"]["Status"];
+            /** Requirements */
+            requirements: components["schemas"]["Requirement"][];
+        };
         /** UndoRequest */
         UndoRequest: {
             /** Post Apply Version */
             post_apply_version: number;
             /** Proposal Id */
             proposal_id: string;
+        };
+        /** UnlockChange */
+        UnlockChange: {
+            account: components["schemas"]["Account"];
+            /** Applied */
+            applied: number;
+            /** Previous */
+            previous: {
+                [key: string]: boolean | null;
+            };
+            /** Skipped */
+            skipped: number;
+        };
+        /**
+         * UnlockUpdate
+         * @description ``null`` is "unknown", in both.
+         */
+        UnlockUpdate: {
+            /** Expected */
+            expected?: {
+                [key: string]: boolean | null;
+            } | null;
+            /** Updates */
+            updates: {
+                [key: string]: boolean | null;
+            };
         };
         /** Usage */
         Usage: {
@@ -2737,6 +2824,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Account"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_unlocks_api_accounts__account_id__unlocks_bulk_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UnlockUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnlockChange"];
                 };
             };
             /** @description Validation Error */
@@ -4378,6 +4500,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TravelOption"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    travel_unlocks_api_travel_unlocks_get: {
+        parameters: {
+            query: {
+                /** @description The character this client is showing */
+                account_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TravelUnlock"][];
                 };
             };
             /** @description Validation Error */

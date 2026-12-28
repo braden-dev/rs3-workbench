@@ -11,10 +11,11 @@ import { useWorkspace } from "../../state/workspace";
 import { Empty, Pending, StatusChip } from "../../ui/bits";
 import { Icon } from "../../ui/icons";
 import { Modal } from "../../ui/Modal";
-import { AVAILABILITY, TravelDetails, TravelList, TravelPanel } from "../aside/Travel";
+import { AVAILABILITY, QuickAnswer, TravelDetails, TravelList, TravelPanel } from "../aside/Travel";
 import { wikiUrl } from "../wiki/links";
 import { WikiLink } from "../wiki/WikiLink";
 import { describeWalk, isPlace, pictureUrl } from "./coords";
+import { useDirections } from "./directions";
 import { InteractiveMap } from "./InteractiveMap";
 import "./map.css";
 
@@ -156,13 +157,14 @@ function Head({ card, where }: { card: Card; where: string }) {
 function Spots({ card, spots }: { card: Card; spots: [MapSpot, ...MapSpot[]] }) {
   const [index, setIndex] = useState(0);
   const [pickedId, setPickedId] = useState<string | null>(null);
+  const [hasDirections, setDirections] = useDirections();
   const spot = spots[index] ?? spots[0]; // there can be fewer once it has been read again
   const isFirst = spot === card.spots[0]; // which is the one that `travel` leads to
   const near = useTravelNear(isFirst ? null : spot, mentionedAt(card, spot));
   const options = isFirst ? card.travel : near.data;
   const option = options?.find((each) => each.id === pickedId) ?? options?.[0];
   const ways = (all: TravelOption[]) => (
-    <Ways options={all} selected={option} onSelect={setPickedId} />
+    <Ways options={all} shortcuts={shortcutsIn(options ?? [])} selected={option} onSelect={setPickedId} />
   );
   return (
     <>
@@ -177,20 +179,43 @@ function Spots({ card, spots }: { card: Card; spots: [MapSpot, ...MapSpot[]] }) 
           }}
         />
       )}
-      {option && <Recommended option={option} isBest={option === options?.[0]} />}
+      <div className="place-directions">
+        <button
+          type="button"
+          className="filter"
+          aria-pressed={hasDirections}
+          onClick={() => setDirections(!hasDirections)}
+        >
+          <Icon name="map-pin" />
+          {hasDirections ? "Directions" : <Hidden option={option} />}
+        </button>
+        {hasDirections && option && (
+          <Recommended option={option} isBest={option === options?.[0]} />
+        )}
+      </div>
       <InteractiveMap
         spot={spot}
         version={card.map_version}
         option={option}
         isPicked={option !== undefined && option.id === pickedId}
+        hasDirections={hasDirections}
+        onDirections={(isOn, isRoute) => {
+          setDirections(isOn);
+          // Whoever asks for the route wants to see it, however far that is.
+          if (isRoute && option) setPickedId(option.id);
+        }}
       >
-        {options && options.length > 0 && ways(options)}
+        {hasDirections && options && options.length > 0 && ways(options)}
       </InteractiveMap>
-      {!options && <Pending error={near.error} onRetry={() => void near.refetch()} />}
-      {options?.length === 0 && <Empty>No teleport on record goes near this.</Empty>}
-      {options && ways(shortList(options))}
-      {option?.distance_tiles != null && (
-        <p className="muted">Distances are as the crow flies, at a run.</p>
+      {hasDirections && (
+        <>
+          {!options && <Pending error={near.error} onRetry={() => void near.refetch()} />}
+          {options?.length === 0 && <Empty>No teleport on record goes near this.</Empty>}
+          {options && options.length > 0 && ways(shortList(options))}
+          {option?.distance_tiles != null && (
+            <p className="muted">Distances are as the crow flies, at a run.</p>
+          )}
+        </>
       )}
     </>
   );
@@ -230,6 +255,18 @@ function SpotChips({ spots, selected, onSelect }: {
   );
 }
 
+/** What there is to see behind the button, in one line: "(Ardougne lodestone · 67 tiles)". */
+function Hidden({ option }: { option: TravelOption | undefined }) {
+  if (!option) return "Show directions";
+  const { name, distance_tiles: tiles } = option;
+  if (tiles == null) return `Show directions (${name})`;
+  return (
+    <span className="one-line">
+      <span>Show directions ({name}</span> <span>· {tiles} tiles)</span>
+    </span>
+  );
+}
+
 function Recommended({ option, isBest }: { option: TravelOption; isBest: boolean }) {
   return (
     <p className="place-route">
@@ -242,17 +279,28 @@ function Recommended({ option, isBest }: { option: TravelOption; isBest: boolean
   );
 }
 
-/** What is at hand, best first, and always the closer ones that aren't: they come last. */
+const isLocked = (option: TravelOption) => option.availability === "locked";
+const tilesTo = (option: TravelOption) => option.distance_tiles ?? Infinity;
+
+/** The locked ones that are known to lead closer than anything that can be used already. */
+function shortcutsIn(options: TravelOption[]): TravelOption[] {
+  const usable = options.filter((option) => !isLocked(option)).map(tilesTo);
+  const closest = Math.min(...usable);
+  if (!Number.isFinite(closest)) return []; // there is nothing to compare them with
+  return options.filter((option) => isLocked(option) && tilesTo(option) < closest);
+}
+
+/** The best few, in the order they came in, and always the shortcuts worth unlocking: the last. */
 function shortList(options: TravelOption[]): TravelOption[] {
-  const isAtHand = (option: TravelOption) => option.availability === "available";
-  const others = options.filter((option) => !isAtHand(option));
-  const atHand = options.filter(isAtHand).slice(0, MAX_WAYS - Math.min(2, others.length));
-  return [...atHand, ...others.slice(0, MAX_WAYS - atHand.length)];
+  const shortcuts = shortcutsIn(options).slice(0, 2);
+  const others = options.filter((option) => !shortcuts.includes(option));
+  return [...others.slice(0, MAX_WAYS - shortcuts.length), ...shortcuts];
 }
 
 /** Each shows its way on the map when it is pressed, and what it takes. */
-function Ways({ options, selected, onSelect }: {
+function Ways({ options, shortcuts, selected, onSelect }: {
   options: TravelOption[];
+  shortcuts: TravelOption[];
   selected: TravelOption | undefined;
   onSelect: (id: string) => void;
 }) {
@@ -267,10 +315,13 @@ function Ways({ options, selected, onSelect }: {
             onClick={() => onSelect(option.id)}
           >
             <strong>{option.name}</strong>
-            <small>{describeWalk(option) ?? option.destination}</small>
+            <small>
+              {shortcuts.includes(option) && "Unlockable shortcut · "}
+              {describeWalk(option) ?? option.destination}
+            </small>
             <StatusChip {...AVAILABILITY[option.availability]} />
           </button>
-          {option === selected && <TravelDetails option={option} />}
+          {option === selected ? <TravelDetails option={option} /> : <QuickAnswer option={option} />}
         </li>
       ))}
     </ul>

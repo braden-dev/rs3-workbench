@@ -33,14 +33,14 @@ export function AskBar() {
   return (
     <section className="panel ask">
       <header className="panel-head">
-        <h2>Ask</h2>
+        <h2>Ask AI</h2>
         {status.data &&
           (status.data.is_offline ? (
             <span
               className="ai-status"
               title={`Answered with facts from your saved data. ${status.data.health.detail}`}
             >
-              <span className="dot" /> Local Lookup
+              <span className="dot" /> Saved facts only
             </span>
           ) : (
             <span className="ai-status ai-ready" title={status.data.profile.name}>
@@ -63,7 +63,7 @@ export function AskBar() {
           aria-label="Question"
           value={question}
           maxLength={2000}
-          placeholder={run ? `Ask about ${run.title}…` : "How do I get a rune bar?"}
+          placeholder={`Ask AI about ${run?.title ?? "any quest"}, your stats, or what to do next…`}
           onChange={(event) => setQuestion(event.target.value)}
         />
         <button type="submit" className="primary-action" disabled={ask.isPending || !isKnown || !question.trim()}>

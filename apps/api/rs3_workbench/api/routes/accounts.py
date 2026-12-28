@@ -5,14 +5,14 @@ deciding who is in a group are for administrators, because group membership is w
 person see another's shared list and skills.
 """
 
-from typing import Any
+from typing import Any, Self
 
 from fastapi import APIRouter, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from rs3_workbench.api.deps import AdminOnly, ManagedAccountDep, PrincipalDep
 from rs3_workbench.api.routes import ServicesDep
-from rs3_workbench.core.accounts import Account
+from rs3_workbench.core.accounts import Account, UnlockChange
 from rs3_workbench.core.policy import AccountMode, Group, GroupMode
 
 router = APIRouter(tags=["accounts"])
@@ -37,6 +37,20 @@ class AccountChanges(BaseModel):
 class GroupDraft(BaseModel):
     name: str = Field(min_length=1, max_length=60)
     mode: GroupMode
+
+
+class UnlockUpdate(BaseModel):
+    """``null`` is "unknown", in both."""
+
+    updates: dict[str, bool | None]
+    # To change only what is still as it was left, as undoing something should.
+    expected: dict[str, bool | None] | None = None
+
+    @model_validator(mode="after")
+    def _expects_all(self) -> Self:
+        if self.expected is not None and self.expected.keys() != self.updates.keys():
+            raise ValueError("expected needs the same keys as updates")
+        return self
 
 
 @router.get("/accounts")
@@ -75,6 +89,15 @@ def set_unlocks(
 ) -> Account:
     """Record manual unlocks; ``null`` puts one back to "unknown"."""
     return services.accounts.set_unlocks(account.id, unlocks)
+
+
+@router.post("/accounts/{account_id}/unlocks/bulk")
+def change_unlocks(
+    services: ServicesDep, account: ManagedAccountDep, change: UnlockUpdate
+) -> UnlockChange:
+    """Record many at once, and learn what that replaced. With ``expected``, only those that are
+    still as it says."""
+    return services.accounts.change_unlocks(account.id, change.updates, change.expected)
 
 
 @router.post("/accounts/{account_id}/sync")

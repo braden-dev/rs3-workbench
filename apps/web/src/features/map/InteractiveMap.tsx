@@ -48,6 +48,10 @@ interface Props {
   option?: TravelOption;
   /** Whether somebody chose it, who will want to see it however far it is. */
   isPicked?: boolean;
+  /** Whether to show that way at all, or only the place. */
+  hasDirections?: boolean;
+  /** Asks for it to be shown or not. `isRoute` is for the whole way, however far. */
+  onDirections?: (isOn: boolean, isRoute?: boolean) => void;
   /** Other ways to choose from, next to the map once that has the room for it. */
   children?: ReactNode;
 }
@@ -94,7 +98,15 @@ const PAN_PX = 60;
 /** One notch of a wheel, or a swipe over a touchpad, can send many events. */
 const WHEEL_PAUSE_MS = 120;
 
-function GameMap({ spot, version, option, isPicked = false, onExpand }: Props & {
+function GameMap({
+  spot,
+  version,
+  option,
+  isPicked = false,
+  hasDirections = true,
+  onDirections,
+  onExpand,
+}: Props & {
   /** Offered by the small one, which leaves the wheel to the panel that it scrolls with. */
   onExpand?: () => void;
 }) {
@@ -102,10 +114,15 @@ function GameMap({ spot, version, option, isPicked = false, onExpand }: Props & 
   const surface = useRef<HTMLDivElement>(null);
   const size = useSize(surface);
   const target = middleOf(spot);
-  const landing = landingOn(spot, option);
+  const known = landingOn(spot, option);
+  const landing = hasDirections ? known : null;
 
   const start = {
-    subject: JSON.stringify([spot.map_id, spot.x, spot.y, spot.plane, option?.id, isPicked]),
+    subject: JSON.stringify([
+      ...[spot.map_id, spot.x, spot.y, spot.plane],
+      // Without directions it makes no difference which way there would be.
+      ...(hasDirections ? [option?.id, isPicked] : []),
+    ]),
     framing: landing && option && (isPicked || isInTown(option)) ? "route" : "building",
     moved: null,
     floor: spot.plane,
@@ -172,7 +189,10 @@ function GameMap({ spot, version, option, isPicked = false, onExpand }: Props & 
       type="button"
       className="filter"
       aria-pressed={!moved && framed === kind}
-      onClick={() => setState((now) => ({ ...now, framing: kind, moved: null }))}
+      onClick={() => {
+        if (kind === "route" && !hasDirections) onDirections?.(true, true);
+        else setState((now) => ({ ...now, framing: kind, moved: null }));
+      }}
     >
       {label}
     </button>
@@ -234,7 +254,18 @@ function GameMap({ spot, version, option, isPicked = false, onExpand }: Props & 
       </div>
       <div className="map-views" role="group" aria-label="View">
         {pill("building", "Building")}
-        {landing ? pill("route", "Route") : pill("region", "Region")}
+        {known ? pill("route", "Route") : pill("region", "Region")}
+        {/* The small one has it right above. */}
+        {isLarge && option && onDirections && (
+          <button
+            type="button"
+            className="filter"
+            aria-pressed={hasDirections}
+            onClick={() => onDirections(!hasDirections)}
+          >
+            Directions
+          </button>
+        )}
       </div>
       <div className="map-zoom">
         {onExpand && (

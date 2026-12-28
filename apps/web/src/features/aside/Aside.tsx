@@ -7,7 +7,7 @@ import { AskBar } from "./AskBar";
 import { Inspector } from "./Inspector";
 
 /**
- * Get & Go plus the Ask bar: beside the work on wide screens, a drawer on narrow ones. While the
+ * Lookup and Ask AI: beside the work on wide screens, a drawer on narrow ones. While the
  * wiki has its place it is only hidden, so that a question or a search is still there after it.
  */
 export function Aside() {
@@ -47,7 +47,7 @@ export function Aside() {
         aria-modal={isDrawer || undefined}
         className={isAsideOpen ? "aside aside-open" : "aside"}
         data-panel={asidePanel}
-        aria-label="Get & Go and Ask"
+        aria-label="Lookup and Ask AI"
       >
         <div className="aside-bar">
           <Segmented
@@ -55,8 +55,8 @@ export function Aside() {
             value={asidePanel}
             onChange={setAsidePanel}
             options={[
-              { id: "go", label: "Get & Go", icon: "map-pin" },
-              { id: "ask", label: "Ask", icon: "sparkles" },
+              { id: "lookup", label: "Lookup", icon: "search" },
+              { id: "ask", label: "Ask AI", icon: "sparkles" },
             ]}
           />
           <button

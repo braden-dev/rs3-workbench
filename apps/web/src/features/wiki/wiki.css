@@ -45,40 +45,6 @@
   padding-bottom: 4rem;
 }
 
-/* Easier to get hold of than the line it draws. */
-.wiki-handle {
-  position: sticky;
-  z-index: 2;
-  top: var(--bar);
-  width: 9px;
-  height: calc(100dvh - var(--bar));
-  margin-inline: -4px;
-  background: linear-gradient(var(--line-strong), var(--line-strong)) center / 1px 100% no-repeat;
-  cursor: col-resize;
-  touch-action: none;
-  user-select: none;
-}
-
-.wiki-handle::after {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 5px;
-  height: 2.5rem;
-  border-radius: 99px;
-  background: var(--line-strong);
-  content: "";
-  translate: -50% -50%;
-}
-
-.wiki-handle:is(:hover, :active, :focus-visible)::after {
-  background: var(--gold);
-}
-
-.wiki-handle:focus-visible {
-  outline-offset: -2px;
-}
-
 /* The open tabs, once there are two. They shrink to stay in view, and then scroll. */
 .wiki-tabs {
   display: flex;

@@ -65,7 +65,7 @@ function Welcome() {
 function Workspace() {
   const { tab, isNarrow } = useWorkspace();
   return (
-    <WikiSplit>
+    <WikiSplit aside={<Aside />}>
       <div className="primary" inert={useIsDrawerOpen()}>
         {isNarrow && <Tabs />}
         <main>
@@ -75,7 +75,6 @@ function Workspace() {
           {tab === "settings" && <SettingsTab />}
         </main>
       </div>
-      <Aside />
     </WikiSplit>
   );
 }

@@ -365,8 +365,10 @@ def test_ways_there_are_each_characters_own(reader: Client, wiki: FakeWiki) -> N
     other = reader.add_account("Main B")
     reader.put(f"/accounts/{reader.account_id}/unlocks", **{"lodestone:varrock": True})
     mine, theirs = (who.get("/places/resolve", title="Bob") for who in (reader, other))
-    assert mine["travel"][0]["id"] == "lodestone-varrock"
-    assert theirs["travel"][0]["id"] == "lodestone-lumbridge"  # which everyone has
+    assert [
+        {way["id"]: way["availability"] for way in card["travel"]}["lodestone-varrock"]
+        for card in (mine, theirs)
+    ] == ["available", "unknown"]
     assert {**mine, "travel": 0, "from_cache": 0} == {**theirs, "travel": 0, "from_cache": 0}
 
 

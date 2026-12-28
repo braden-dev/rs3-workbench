@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, createEvent, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, createEvent, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { MapSpot, TravelOption } from "../../api/client";
 import {
@@ -66,6 +66,7 @@ const surface = (within_: ParentNode = document) =>
 const tiles = (root: ParentNode = document) =>
   [...root.querySelectorAll<HTMLImageElement>(".map-tiles img")].map((image) => image.src);
 const zoomOf = (root?: ParentNode) => Number(/\/28\/(-?\d)\//.exec(tiles(root)[0]!)![1]);
+const pinAt = () => document.querySelector(".map-pin-target")!.getAttribute("transform");
 const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
 const isOn = (name: string) =>
   screen.getByRole("button", { name }).getAttribute("aria-pressed") === "true";
@@ -304,6 +305,31 @@ test("zooming with the buttons, by double-click and with the keyboard", () => {
 
 const shift = () => document.querySelector<HTMLElement>(".map-tiles")!.style.transform;
 const offset = () => /translate3d\((-?\d+)px, (-?\d+)px, 0(px)?\)/.exec(shift())!.slice(1, 3).map(Number);
+
+test("made larger, it is filled with more of the map, about the same middle", () => {
+  let grow = () => {};
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(listener: () => void) {
+        grow = listener;
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  render(<InteractiveMap spot={RELDO} version={VERSION} option={VARROCK} />);
+  const [before, pin] = [tiles(), pinAt()];
+  const size = { clientWidth: 900, clientHeight: 405 };
+  for (const [side, value] of Object.entries(size)) {
+    Object.defineProperty(surface(), side, { configurable: true, value });
+  }
+  act(() => grow());
+  expect(tiles().length).toBeGreaterThan(before.length);
+  expect(pinAt()).not.toBe(pin);
+  expect(document.querySelector(".map-overlay")!.getAttribute("width")).toBe("900");
+  vi.unstubAllGlobals();
+});
 
 test("dragging moves the map with the pointer, and only while it is held", () => {
   // So that it goes on beyond the map's edge. There is no real pointer here to be held on to.

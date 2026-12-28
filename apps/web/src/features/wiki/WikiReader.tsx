@@ -319,8 +319,8 @@ function Reader({ tab, isModal }: { tab: WikiTab; isModal: boolean }) {
           title="Put the wiki aside for now"
           onClick={showAside}
         >
-          <Icon name="map-pin" />
-          <span className="wiki-bar-label">Get &amp; Go / Ask</span>
+          <Icon name="search" />
+          <span className="wiki-bar-label">Lookup &amp; AI</span>
         </button>
         <button
           type="button"

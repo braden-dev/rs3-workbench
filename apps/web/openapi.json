@@ -4058,6 +4058,58 @@
         "title": "TravelOption",
         "type": "object"
       },
+      "TravelUnlock": {
+        "description": "Something that only the player knows, and what it needs besides.",
+        "properties": {
+          "answer": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer"
+          },
+          "group": {
+            "enum": [
+              "lodestone",
+              "item"
+            ],
+            "title": "Group",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "reachable": {
+            "$ref": "#/components/schemas/Status"
+          },
+          "requirements": {
+            "items": {
+              "$ref": "#/components/schemas/Requirement"
+            },
+            "title": "Requirements",
+            "type": "array"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "group",
+          "answer",
+          "reachable",
+          "requirements"
+        ],
+        "title": "TravelUnlock",
+        "type": "object"
+      },
       "UndoRequest": {
         "properties": {
           "post_apply_version": {
@@ -4074,6 +4126,88 @@
           "post_apply_version"
         ],
         "title": "UndoRequest",
+        "type": "object"
+      },
+      "UnlockChange": {
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/Account"
+          },
+          "applied": {
+            "title": "Applied",
+            "type": "integer"
+          },
+          "previous": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Previous",
+            "type": "object"
+          },
+          "skipped": {
+            "title": "Skipped",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "account",
+          "previous",
+          "applied",
+          "skipped"
+        ],
+        "title": "UnlockChange",
+        "type": "object"
+      },
+      "UnlockUpdate": {
+        "description": "``null`` is \"unknown\", in both.",
+        "properties": {
+          "expected": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected"
+          },
+          "updates": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Updates",
+            "type": "object"
+          }
+        },
+        "required": [
+          "updates"
+        ],
+        "title": "UnlockUpdate",
         "type": "object"
       },
       "Usage": {
@@ -4448,7 +4582,7 @@
   },
   "info": {
     "title": "RS3 Workbench",
-    "version": "0.3.0"
+    "version": "0.3.1"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -4703,6 +4837,59 @@
           }
         },
         "summary": "Set Unlocks",
+        "tags": [
+          "accounts"
+        ]
+      }
+    },
+    "/api/accounts/{account_id}/unlocks/bulk": {
+      "post": {
+        "description": "Record many at once, and learn what that replaced. With ``expected``, only those that are\nstill as it says.",
+        "operationId": "change_unlocks_api_accounts__account_id__unlocks_bulk_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnlockUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnlockChange"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change Unlocks",
         "tags": [
           "accounts"
         ]
@@ -7367,6 +7554,55 @@
           }
         },
         "summary": "Travel Near",
+        "tags": [
+          "world"
+        ]
+      }
+    },
+    "/api/travel/unlocks": {
+      "get": {
+        "description": "Lodestones and travel items that only the player can say they have. Jagex doesn't.",
+        "operationId": "travel_unlocks_api_travel_unlocks_get",
+        "parameters": [
+          {
+            "description": "The character this client is showing",
+            "in": "query",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "description": "The character this client is showing",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TravelUnlock"
+                  },
+                  "title": "Response Travel Unlocks Api Travel Unlocks Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Travel Unlocks",
         "tags": [
           "world"
         ]
