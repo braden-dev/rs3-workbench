@@ -1,6 +1,7 @@
 """The composition root: everything the app is made of, wired in one place."""
 
 import asyncio
+import logging
 from collections.abc import Coroutine
 from dataclasses import dataclass, field
 from typing import Any
@@ -37,6 +38,9 @@ from rs3_workbench.modules.routines.module import RoutinesModule
 from rs3_workbench.modules.routines.tracker import RoutineTracker
 from rs3_workbench.modules.routines.voice_of_seren import VoiceOfSerenService
 from rs3_workbench.sync.incremental import WikiSync
+from rs3_workbench.sync.scheduler import AutoSync
+
+log = logging.getLogger(__name__)
 
 
 @dataclass
@@ -52,6 +56,7 @@ class Services:
     travel: TravelResolver
     jagex: JagexPlatformClient
     sync: WikiSync
+    auto_sync: AutoSync
     modules: list[ActivityModule]
     tools: ToolRegistry
     providers: ProviderRegistry
@@ -60,10 +65,17 @@ class Services:
 
     _background: set[asyncio.Task[Any]] = field(default_factory=set)
 
-    def start_background(self, work: Coroutine[Any, Any, Any]) -> None:
+    def start_background(self, work: Coroutine[Any, Any, Any]) -> asyncio.Task[Any]:
         task = asyncio.create_task(work)
         self._background.add(task)  # the event loop alone would let it be collected
-        task.add_done_callback(self._background.discard)
+        task.add_done_callback(self._on_done)
+        return task
+
+    def _on_done(self, task: asyncio.Task[Any]) -> None:
+        self._background.discard(task)
+        # Nobody awaits these, so this is the only place where a failure can come to light.
+        if not task.cancelled() and (error := task.exception()):
+            log.error("Background work failed", exc_info=error)
 
     async def aclose(self) -> None:
         for task in self._background:
@@ -133,6 +145,7 @@ def build_services(
         travel=travel,
         jagex=JagexPlatformClient(upstream),
         sync=sync,
+        auto_sync=AutoSync(sync, settings.auto_sync_hours, clock),
         modules=modules,
         tools=tools,
         providers=ProviderRegistry(workspace, settings, clock, transport=llm_transport),

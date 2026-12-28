@@ -107,6 +107,16 @@ Treat `recentchanges` as a **change hint**, not an infallible sole truth (since 
    - Reconciling a refreshed guide against an in-progress `Run` preserves checked states by matching `step_fingerprint` when unique and flags ambiguous edits for user confirmation rather than silently overwriting progress. Repeated wording is always ambiguous, never paired up by order (unless the whole list is unchanged).
    - **Confirmation covers exactly one preview.** It carries `expected_version`, `parser_version` and a `preview_hash` over the run, the guide's contents and what would be kept and lost. If the wiki or the run has changed since, the answer is `409 stale_preview` or `stale_version`, and the player looks again.
    - **A guide is validated before it is saved.** One without steps never replaces, or becomes, the cached copy.
+3. **Automatic checks (`sync/scheduler.py`):** with `RS3WB_AUTO_SYNC_HOURS` above 0 (24 in Docker, off otherwise), a background task started and cancelled by the app's lifespan runs the incremental sync.
+   - **When it is due follows from the recorded `last_sync`,** not from uptime, so a restart never causes a sync and one run by hand puts the next off.
+   - **It never makes the first contact.** Without a watermark, which only a sync started by an administrator sets, it sends nothing.
+   - It steps aside for a running sync. A failed one is retried after an hour, or the interval if that is shorter.
+4. **On-demand items (`WikiSync.fetch_item`):** one item's rows, from the catalogues that aren't complete, or from all of them if the item is newer than they are. They are merged in as a scope, so a complete catalogue stays complete.
+   - **What is deleted covers what is inserted.** The wiki ignores case, so asking for *NOVA* may bring all of *Nova* too. Every key in the answer is replaced as a whole.
+5. **Syncs and item fetches never overlap (`WikiSync.reserve`, `_publishing`).**
+   - A sync reserves the only slot before anything is awaited. `POST /api/sync/buckets` does so before it answers `202`, so an accepted download can't lose its turn to an automatic check; if the slot is taken the answer is `409`.
+   - A generation number changes when a sync begins and when it ends, and is compared inside the write transaction. Item rows that were read before a sync began are discarded (`409`; in Ask, a gap), because the sync may have published newer ones and used up the change that said so. The same check stops the thread of a cancelled sync.
+   - An incremental sync takes stock of what is held under the write lock, so it sees every item published before it began.
 
 ---
 
@@ -172,6 +182,7 @@ class LLMPort(Protocol):
 - **Approved destinations (`llm/destinations.py`):** the server makes provider requests from inside the home network, so base URLs, `/v1/models` discovery included, are limited to `LLM_BASE_URL`, `RS3WB_LLM_ALLOWED_URLS` and the official APIs. That list comes from the environment only, is checked again on every use, and redirects are not followed.
 - **Orchestrator & Guardrails (`llm/orchestrator.py`):**
   - Owns bounded read-only tool loop (max 2 rounds, deadline enforced, Pydantic-validated tool args, authorized to the request's `account_id`).
+  - **`get_item_sources` may ask the wiki, but only about an item with no local record.** Then `fetch_item` runs with a time limit, for at most two items per answer and none after a failure or while a sync is running. Only a plain name is sent. The answer still comes from `AcquisitionResolver` reading `knowledge.db`, under the account's policy; if the wiki can't help, it is "No source on record". Tools never write to `workspace.db`.
   - Renders numeric/factual cards from cited SQLite evidence.
   - **Grounds every figure (`llm/grounding.py`):** each number in an answer, spelled out or not, must appear in a card that its sentence cites, as the same kind of quantity (coins, level, percentage, odds, or a count of the same thing: a 14 gp price doesn't support "14 ore"). Sentences that fail, or cite a card that doesn't exist, are withheld, not just their citation, and the answer says so. If nothing is left, the deterministic cards are the answer.
   - Binds `ActionProposal` Apply to `(actor, owner scope and group_id, expected_version)`, and Undo to the `post_apply_version` that Apply returned. Clients send that stored version, never the latest one, so an edit made in between is a `409` and is not overwritten.

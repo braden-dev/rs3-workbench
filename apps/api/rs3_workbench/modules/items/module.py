@@ -12,7 +12,7 @@ from rs3_workbench.core.policy import GePolicy
 from rs3_workbench.core.prices import PriceService
 from rs3_workbench.llm.tool_registry import Tool, ToolRegistry
 from rs3_workbench.modules.base import PulseCard, RequestContext
-from rs3_workbench.modules.items.tools import AddWishlistProposal, ItemArgs, lookup_item
+from rs3_workbench.modules.items.tools import AddWishlistProposal, ItemArgs, find_item
 from rs3_workbench.modules.items.wishlist import (
     WishlistChanges,
     WishlistDraft,
@@ -63,7 +63,7 @@ class ItemsModule:
         async def fetch_from_wiki(
             item: Annotated[str, Query(min_length=1, max_length=120)],
         ) -> dict[str, int]:
-            """Pull one item's data from the wiki, for catalogues that aren't fully synced."""
+            """Pull one item's data from the wiki, if the catalogues here may lack it."""
             return await self._sync.fetch_item(item)
 
         @router.get("/wishlist")
@@ -98,9 +98,12 @@ class ItemsModule:
             Tool(
                 "get_item_sources",
                 "How this character can obtain an item: shops, crafting, drops, prices, and "
-                "which requirements they meet.",
+                "which requirements they meet. Also asks the wiki about items that aren't in the "
+                "local data yet.",
                 ItemArgs,
-                lambda ctx, args: lookup_item(ctx, args, self._entities, self._acquisition),
+                lambda ctx, args: find_item(
+                    ctx, args, self._entities, self._acquisition, self._sync
+                ),
             )
         )
         registry.add_proposal(AddWishlistProposal(self._entities))

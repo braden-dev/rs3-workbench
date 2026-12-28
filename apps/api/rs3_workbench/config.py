@@ -87,6 +87,10 @@ class Settings(BaseSettings):
     upstream_max_retries: int = 3
     upstream_timeout_s: float = 30.0
 
+    # How often to look for wiki changes unasked; 0 is never. The wiki only remembers changes
+    # for 30 days, and past that a check can't tell what it missed, so stay well inside.
+    auto_sync_hours: float = Field(0.0, ge=0, le=24 * 28, allow_inf_nan=False)
+
     # LLM. Keys are only ever read from the environment and never stored or echoed.
     llm_base_url: str = Field("http://127.0.0.1:8888/v1", validation_alias="LLM_BASE_URL")
     llm_model: str = Field("", validation_alias="LLM_MODEL")

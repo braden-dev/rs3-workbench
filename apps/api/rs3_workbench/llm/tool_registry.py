@@ -1,14 +1,16 @@
 """What the model may look at, and what it may suggest.
 
 Read-only *tools* gather evidence. *Proposals* describe a change the player can apply with one
-click. Neither can write anything while the model is running.
+click. Neither can change anything of the player's while the model is running. (A tool may add to
+``knowledge.db``, which only caches the wiki.)
 """
 
 import asyncio
+import inspect
 import json
 import logging
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Literal, Protocol
@@ -25,6 +27,7 @@ log = logging.getLogger(__name__)
 EvidenceKind = Literal["item", "travel", "quest", "run", "routine", "page", "search"]
 PROPOSE_TOOL = "propose_action"
 MAX_PROPOSALS = 4
+MAX_WIKI_LOOKUPS = 2
 
 
 class ToolArgs(BaseModel):
@@ -53,6 +56,8 @@ class ToolContext:
     account: AccountContext
     now: datetime
     run_id: str | None = None
+    # Slow and a burden on the wiki, so there are only so many in one answer.
+    wiki_lookups_left: int = MAX_WIKI_LOOKUPS
     evidence: list[EvidenceCard] = field(default_factory=list)
     proposals: list[ActionProposal] = field(default_factory=list)
 
@@ -66,7 +71,9 @@ class ToolContext:
         return cited
 
 
-ToolHandler = Callable[[ToolContext, Any], list[EvidenceCard]]
+# Called on a worker thread, where it may read the database. An ``async`` one has only its
+# coroutine made there and then runs on the event loop.
+ToolHandler = Callable[[ToolContext, Any], list[EvidenceCard] | Awaitable[list[EvidenceCard]]]
 
 
 @dataclass(frozen=True)
@@ -165,7 +172,7 @@ class ToolRegistry:
             if call.name == PROPOSE_TOOL:
                 content = await asyncio.to_thread(self._propose, ctx, call.arguments)
             else:
-                content = await asyncio.to_thread(self._look_up, ctx, call)
+                content = await self._look_up(ctx, call)
             return ToolResult(call_id=call.id, name=call.name, content=content)
         except (_BadCallError, WorkbenchError) as exc:
             message = str(exc)
@@ -179,11 +186,13 @@ class ToolRegistry:
             message = "The tool failed unexpectedly"
         return ToolResult(call_id=call.id, name=call.name, content=message, is_error=True)
 
-    def _look_up(self, ctx: ToolContext, call: ToolCall) -> str:
+    async def _look_up(self, ctx: ToolContext, call: ToolCall) -> str:
         tool = self._tools.get(call.name)
         if tool is None:
             raise _BadCallError(f"There is no tool called '{call.name}'")
-        cards = tool.handler(ctx, tool.args.model_validate(call.arguments))
+        args = tool.args.model_validate(call.arguments)
+        found = await asyncio.to_thread(tool.handler, ctx, args)
+        cards = await found if inspect.isawaitable(found) else found
         return render_cards([ctx.cite(card) for card in cards])
 
     def _propose(self, ctx: ToolContext, arguments: dict[str, Any]) -> str:

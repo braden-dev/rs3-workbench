@@ -3268,6 +3268,11 @@
       },
       "SyncStatus": {
         "properties": {
+          "auto_sync_hours": {
+            "default": 0,
+            "title": "Auto Sync Hours",
+            "type": "number"
+          },
           "buckets": {
             "additionalProperties": {
               "$ref": "#/components/schemas/BucketStatus"
@@ -3288,6 +3293,17 @@
                 "type": "null"
               }
             ]
+          },
+          "next_auto_sync_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Auto Sync At"
           },
           "pages": {
             "title": "Pages",
@@ -3316,6 +3332,8 @@
           "running",
           "watermark",
           "last_sync",
+          "auto_sync_hours",
+          "next_auto_sync_at",
           "buckets",
           "guides",
           "pages",
@@ -4221,7 +4239,7 @@
     },
     "/api/items/fetch": {
       "post": {
-        "description": "Pull one item's data from the wiki, for catalogues that aren't fully synced.",
+        "description": "Pull one item's data from the wiki, if the catalogues here may lack it.",
         "operationId": "fetch_from_wiki_api_items_fetch_post",
         "parameters": [
           {

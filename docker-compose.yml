@@ -55,6 +55,9 @@ services:
       RS3WB_ALLOWED_HOSTS: ${RS3WB_ALLOWED_HOSTS:-}
       # Only for a web client served from a different origin.
       RS3WB_CORS_ORIGINS: ${RS3WB_CORS_ORIGINS:-}
+      # How often to check the wiki for changes, in hours. 0 turns it off. It starts once an
+      # administrator has downloaded the data or checked by hand.
+      RS3WB_AUTO_SYNC_HOURS: ${RS3WB_AUTO_SYNC_HOURS:-24}
       # Sent to the wiki and Jagex in the User-Agent, so they can reach you. Optional.
       RS3WB_UPSTREAM_CONTACT: ${RS3WB_UPSTREAM_CONTACT:-}
     extra_hosts:

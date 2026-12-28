@@ -1,5 +1,6 @@
 """Stand-ins for the outside world, and the steps that several test modules share."""
 
+import asyncio
 import json
 import re
 from collections.abc import Callable
@@ -9,8 +10,12 @@ from typing import Any
 import httpx
 from fastapi.testclient import TestClient
 
+from rs3_workbench.adapters.wiki_bucket import BucketClient
+from rs3_workbench.adapters.wiki_http import PoliteClient
+from rs3_workbench.adapters.wiki_pages import WikiPages
 from rs3_workbench.clock import iso
 from rs3_workbench.db.connection import Database
+from rs3_workbench.sync.incremental import WikiSync
 from rs3_workbench.sync.seed import seed_golden
 
 START = datetime(2026, 12, 23, 10, 15, tzinfo=UTC)
@@ -158,6 +163,9 @@ class FakeWiki(httpx.AsyncBaseTransport):
         return sum(text in str(query) for query in self.queries)
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        return self.answer(request)
+
+    def answer(self, request: httpx.Request) -> httpx.Response:
         query = dict(request.url.params)
         self.queries.append(query)
         if self.fail_when and self.fail_when in str(query):
@@ -214,13 +222,45 @@ class FakeWiki(httpx.AsyncBaseTransport):
             return {"error": f"Bucket {found[1]} does not exist."}
         rows = self.buckets[found[1]]
         if "bucket.Or(" in query:
-            wanted = set(re.findall(r"\{'page_name','((?:[^'\\]|\\.)*)'\}", query))
-            rows = [r for r in rows if r["page_name"].replace("'", "\\'") in wanted]
+            wanted = {
+                (column, value.casefold())
+                for column, value in re.findall(r"\{'(\w+)','((?:[^'\\]|\\.)*)'\}", query)
+            }
+            columns = {column for column, _ in wanted}
+            rows = [
+                r
+                for r in rows
+                if any((c, str(r[c]).replace("'", "\\'").casefold()) in wanted for c in columns)
+            ]
         paging = re.search(r"\.orderBy\('page_name','asc'\)\.limit\((\d+)\)\.run\(\)$", query)
         assert paging
         if start := re.search(r"\{'page_name','>=','((?:[^'\\]|\\.)*)'\}", query):
             rows = [r for r in rows if r["page_name"] >= start[1].replace("\\'", "'")]
         return {"bucket": sorted(rows, key=lambda r: r["page_name"])[: int(paging[1])]}
+
+
+class HeldWiki(FakeWiki):
+    """Doesn't answer until told to."""
+
+    def __init__(self, clock: FakeClock) -> None:
+        super().__init__(clock)
+        self.asked = asyncio.Event()
+        self.release = asyncio.Event()
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        self.asked.set()
+        await self.release.wait()
+        return self.answer(request)
+
+
+def sync_with(
+    knowledge: Database,
+    wiki: FakeWiki,
+    clock: FakeClock,
+    buckets: type[BucketClient] = BucketClient,
+) -> WikiSync:
+    client = PoliteClient(user_agent="tests", min_interval_s=0, max_retries=0, transport=wiki)
+    return WikiSync(knowledge, client, buckets(client), WikiPages(client), clock)
 
 
 def hold_guides(knowledge: Database, wiki: FakeWiki, clock: FakeClock) -> None:

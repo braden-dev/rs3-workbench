@@ -1,5 +1,7 @@
 """Item look-ups and the wishlist suggestion, for the Ask bar."""
 
+import asyncio
+import logging
 import sqlite3
 from typing import Any
 
@@ -9,12 +11,19 @@ from rs3_workbench.adapters.wiki_pages import wiki_url
 from rs3_workbench.core.accounts import AccountContext, OwnerType
 from rs3_workbench.core.acquisition import AcquisitionResolver, AcquisitionResult, Route
 from rs3_workbench.core.entities import EntityResolver
-from rs3_workbench.errors import ValidationFailedError
+from rs3_workbench.errors import ValidationFailedError, WorkbenchError
 from rs3_workbench.llm.schemas import ProposalType
 from rs3_workbench.llm.tool_registry import AppliedAction, EvidenceCard, ToolArgs, ToolContext
 from rs3_workbench.modules.items.wishlist import WishlistDraft, add_item_in, delete_item_in
+from rs3_workbench.sync.incremental import WikiSync
+
+log = logging.getLogger(__name__)
 
 ROUTES_SHOWN = 4
+# Enough for the half dozen requests of an ordinary item, at one a second. The player is waiting.
+WIKI_TIMEOUT_S = 20.0
+# What no page title can contain, and the backslash.
+_NEVER_IN_A_NAME = frozenset("#<>[]{}|\\")
 
 
 class ItemArgs(ToolArgs):
@@ -34,9 +43,67 @@ class AddWishlistPayload(ToolArgs):
 def lookup_item(
     ctx: ToolContext, args: ItemArgs, entities: EntityResolver, resolver: AcquisitionResolver
 ) -> list[EvidenceCard]:
+    """From the local data alone."""
+    return [item_card(_resolve(ctx, args, entities, resolver)[0])]
+
+
+async def find_item(
+    ctx: ToolContext,
+    args: ItemArgs,
+    entities: EntityResolver,
+    resolver: AcquisitionResolver,
+    sync: WikiSync,
+) -> list[EvidenceCard]:
+    """From the local data, which is first brought up to date if it has never heard of the item.
+
+    The wiki's answer is only ever read back out of the database, so what comes of it is subject
+    to the same account policy as everything else.
+    """
+    result, is_known = await asyncio.to_thread(_resolve, ctx, args, entities, resolver)
+    if not is_known and await _ask_wiki(ctx, args.item, sync):
+        result, _ = await asyncio.to_thread(_resolve, ctx, args, entities, resolver)
+    return [item_card(result)]
+
+
+def _resolve(
+    ctx: ToolContext, args: ItemArgs, entities: EntityResolver, resolver: AcquisitionResolver
+) -> tuple[AcquisitionResult, bool]:
+    """The answer, and whether the local data knows of the item at all."""
     match = entities.resolve(args.item, {"item", "material"})
-    name = match.ref.name if match else args.item
-    return [item_card(resolver.resolve(ctx.account, name, args.quantity))]
+    result = resolver.resolve(ctx.account, match.ref.name if match else args.item, args.quantity)
+    root = result.root
+    # Something may well drop or sell an item that has no record of its own.
+    return result, bool(match or root.page or root.routes or root.blocked_routes)
+
+
+async def _ask_wiki(ctx: ToolContext, item: str, sync: WikiSync) -> bool:
+    """Whether the local data is worth another look. Failing is no reason not to answer."""
+    name = item.strip()
+    # A running sync has the wiki to itself, and may be about to bring the item in anyway.
+    if ctx.wiki_lookups_left <= 0 or sync.is_running or not is_plain_name(name):
+        return False
+    ctx.wiki_lookups_left -= 1
+    try:
+        async with asyncio.timeout(WIKI_TIMEOUT_S):
+            await sync.fetch_item(name)
+    except Exception as exc:
+        ctx.wiki_lookups_left = 0  # don't keep the player waiting for the same thing twice
+        is_expected = isinstance(exc, WorkbenchError | TimeoutError)
+        reason = str(exc) or type(exc).__name__
+        log.warning("Couldn't ask the wiki about %r: %s", name, reason, exc_info=not is_expected)
+    # Even then: what gets in the way may be a sync that has brought the item in.
+    return True
+
+
+def is_plain_name(name: str) -> bool:
+    """Could be what an item is called, as opposed to an address, markup or control codes."""
+    return (
+        any(c.isalnum() for c in name)
+        and name.isprintable()
+        and _NEVER_IN_A_NAME.isdisjoint(name)
+        and "//" not in name
+        and not name.casefold().startswith("www.")
+    )
 
 
 def item_card(result: AcquisitionResult) -> EvidenceCard:

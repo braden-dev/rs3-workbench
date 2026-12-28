@@ -160,7 +160,7 @@ export interface paths {
         put?: never;
         /**
          * Fetch From Wiki
-         * @description Pull one item's data from the wiki, for catalogues that aren't fully synced.
+         * @description Pull one item's data from the wiki, if the catalogues here may lack it.
          */
         post: operations["fetch_from_wiki_api_items_fetch_post"];
         delete?: never;
@@ -2090,6 +2090,11 @@ export interface components {
         };
         /** SyncStatus */
         SyncStatus: {
+            /**
+             * Auto Sync Hours
+             * @default 0
+             */
+            auto_sync_hours: number;
             /** Buckets */
             buckets: {
                 [key: string]: components["schemas"]["BucketStatus"];
@@ -2097,6 +2102,8 @@ export interface components {
             /** Guides */
             guides: number;
             last_sync: components["schemas"]["SyncReport"] | null;
+            /** Next Auto Sync At */
+            next_auto_sync_at: string | null;
             /** Pages */
             pages: number;
             /** Running */

@@ -7,12 +7,16 @@ they really changed. A page that was moved is found again by its id, and only an
 Each sync does all of its network work first and then publishes in one ``knowledge.db``
 transaction together with the watermark, so a failure at any point leaves the previous data
 intact and the same window is replayed next time.
+
+Only one sync runs at a time, and nothing that was read before a sync began is published after
+it: the sync may have brought something newer, and used up the change that said so.
 """
 
 import asyncio
+import contextlib
 import logging
 import sqlite3
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Literal
@@ -85,10 +89,14 @@ class BucketStatus(View):
     rows: int
 
 
-class SyncStatus(BaseModel):
+class SyncStatus(View):
     running: bool
     watermark: Watermark | None
     last_sync: SyncReport | None
+    # Both filled in by ``sync/scheduler.py``. 0 when nothing is checked unasked.
+    auto_sync_hours: float = 0
+    # None also while there is nothing to keep fresh yet.
+    next_auto_sync_at: str | None = None
     buckets: dict[str, BucketStatus]
     guides: int
     pages: int
@@ -148,34 +156,62 @@ class WikiSync:
         self._buckets = buckets
         self._pages = pages
         self._clock = clock
-        self._running = asyncio.Lock()
+        # Goes up when a sync begins and when it ends. Whoever remembers the number can tell
+        # whether either has happened since.
+        self._generation = 0
+        self._is_reserved = False
 
     @property
     def is_running(self) -> bool:
-        return self._running.locked()
+        return self._is_reserved
+
+    def reserve(self) -> int:
+        """Become the one sync that may run, or raise. Awaits nothing, so whoever gets this can
+        promise a sync. What is returned must be handed back to ``release``."""
+        self._refuse_if_running()
+        self._generation += 1
+        self._is_reserved = True
+        return self._generation
+
+    def release(self, slot: int) -> None:
+        """May be repeated: it never ends a later sync's turn."""
+        if slot == self._generation:
+            self._generation += 1  # a cancelled sync may have left a thread about to publish
+            self._is_reserved = False
+
+    @contextlib.contextmanager
+    def _publishing(self, generation: int) -> Iterator[sqlite3.Connection]:
+        """A write transaction, unless a sync has begun or ended since ``generation``.
+
+        Checked under the write lock because it can take a while to get that, and a thread that
+        is waiting for it carries on when the task that sent it is cancelled.
+        """
+        with self._db.write() as conn:
+            if generation != self._generation:
+                raise InvalidStateError("The wiki data was being updated meanwhile. Try again")
+            yield conn
 
     # ------------------------------------------------------------------ incremental
 
     async def run_incremental(self) -> SyncReport:
-        self._refuse_if_running()
-        async with self._running:
+        slot = self.reserve()
+        try:
             report = SyncReport(status="ok")
             try:
-                await self._incremental(report)
+                await self._incremental(slot, report)
             except WorkbenchError as exc:
                 log.warning("Wiki sync failed, keeping existing data: %s", exc.message)
                 report = SyncReport(status="failed", mode=report.mode, error=exc.message)
             report.finished_at = iso(self._clock())
-            await asyncio.to_thread(self._record_status, report)
+            await asyncio.to_thread(self._record_status, slot, report)
             return report
+        finally:
+            self.release(slot)
 
-    async def _incremental(self, report: SyncReport) -> None:
+    async def _incremental(self, slot: int, report: SyncReport) -> None:
         # Freeze the wiki's clock, not ours, before looking at anything.
         started = await self._server_time()
-        with self._db.read() as conn:
-            state = get_state(conn, WATERMARK)
-            tracked = _load_tracked(conn, stale_before=self._clock() - HOT_GUIDE_MAX_AGE)
-
+        state, tracked = await asyncio.to_thread(self._take_stock, slot)
         watermark = Watermark.model_validate(state) if state else None
         since = parse_iso(watermark.last_rc_timestamp) if watermark else None
         changes = _Changes()
@@ -201,7 +237,16 @@ class WikiSync:
             following = Watermark(last_rc_timestamp=timestamp, last_rc_id=rcid)
         else:
             following = Watermark(last_rc_timestamp=iso(started))
-        await asyncio.to_thread(self._publish, plan, changes, following, report)
+        await asyncio.to_thread(self._publish, slot, plan, changes, following, report)
+
+    def _take_stock(self, slot: int) -> tuple[Any, _Tracked]:
+        # Only reads, but waits its turn to write: an item that was just being published when
+        # this sync began would otherwise be missed, along with the changes made to it.
+        with self._publishing(slot) as conn:
+            return (
+                get_state(conn, WATERMARK),
+                _load_tracked(conn, stale_before=self._clock() - HOT_GUIDE_MAX_AGE),
+            )
 
     async def _server_time(self) -> datetime:
         payload = await self._client.wiki(
@@ -348,10 +393,15 @@ class WikiSync:
             plan.removed_guides.add(quest)
 
     def _publish(
-        self, plan: _Plan, changes: _Changes, watermark: Watermark, report: SyncReport
+        self,
+        slot: int,
+        plan: _Plan,
+        changes: _Changes,
+        watermark: Watermark,
+        report: SyncReport,
     ) -> None:
         now = self._clock()
-        with self._db.write() as conn:
+        with self._publishing(slot) as conn:
             for quest in plan.removed_guides:
                 delete_guide(conn, quest)
             for title in plan.removed_pages:
@@ -382,27 +432,33 @@ class WikiSync:
 
     # ----------------------------------------------------------------- bucket catalogue
 
-    async def sync_buckets(self, names: Iterable[str]) -> SyncReport:
-        """Download whole buckets. Each is published only once all its pages have arrived."""
-        self._refuse_if_running()
-        async with self._running:
+    async def sync_buckets(self, names: Iterable[str], *, slot: int | None = None) -> SyncReport:
+        """Download whole buckets. Each is published only once all its pages have arrived.
+
+        ``slot`` is from ``reserve``, for callers who had to know beforehand that this will run.
+        """
+        if slot is None:
+            slot = self.reserve()
+        try:
             report = SyncReport(status="ok")
             try:
                 started = await self._server_time()
                 for name in names:
                     rows = await self._buckets.fetch_all(name)
                     report.bucket_rows[name] = await asyncio.to_thread(
-                        self._publish_bucket, name, rows, started
+                        self._publish_bucket, slot, name, rows, started
                     )
             except WorkbenchError as exc:
                 log.warning("Bucket sync stopped: %s", exc.message)
                 report.status, report.error = "failed", exc.message
             report.finished_at = iso(self._clock())
-            await asyncio.to_thread(self._record_status, report)
+            await asyncio.to_thread(self._record_status, slot, report)
             return report
+        finally:
+            self.release(slot)
 
-    def _publish_bucket(self, name: str, rows: list[Row], started: datetime) -> int:
-        with self._db.write() as conn:
+    def _publish_bucket(self, slot: int, name: str, rows: list[Row], started: datetime) -> int:
+        with self._publishing(slot) as conn:
             count = replace_bucket(conn, name, rows)
             set_state(
                 conn,
@@ -417,26 +473,31 @@ class WikiSync:
     # ----------------------------------------------------------------- on demand
 
     async def fetch_item(self, name: str) -> dict[str, int]:
-        """Pull everything the wiki has about one item, for catalogues not fully synced."""
-        with self._db.read() as conn:
-            complete = {
-                bucket
-                for bucket in BUCKET_TABLES
-                if (get_state(conn, f"bucket:{bucket}") or {}).get("coverage") == "full"
-            }
-        # "Super restore (4)" lives on the page "Super restore"; recipes use the page name.
+        """Pull everything the wiki has about one item that the catalogues here may lack.
+
+        Raises ``InvalidStateError`` if a sync is running, or begins before this is done.
+        """
+        self._refuse_if_running()
+        generation = self._generation
+        # "Super restore (4)" lives on the page "Super restore"; either may be asked for.
         variants = await self._buckets.fetch_where("infobox_item", "item_name", [name])
         pages = {row["page_name"] for row in variants} or {name}
+        items = await self._buckets.fetch_where("infobox_item", "page_name", pages)
+        # Recipes and disassembly go by page, shops and drops by item. All the page's variants
+        # are wanted: from now on they count as known, and nobody will ask about them again.
+        names = pages | {name} | {row["item_name"] for row in items if row.get("item_name")}
+        lacking = self._lacking(items)
         fetched: dict[str, tuple[set[str], list[Row]]] = {}
-        for bucket in ("infobox_item", "recipe", "storeline", "disassembly", "dropsline"):
-            if bucket in complete:
-                continue
-            column = BUCKETS[bucket].item_column
-            scope = pages if column == "page_name" else pages | {name}
-            fetched[bucket] = (scope, await self._buckets.fetch_where(bucket, column, scope))
+        if "infobox_item" in lacking:
+            fetched["infobox_item"] = (pages, items)
+        for bucket in ("recipe", "storeline", "disassembly", "dropsline"):
+            if bucket in lacking:
+                column = BUCKETS[bucket].item_column
+                scope = pages if column == "page_name" else names
+                fetched[bucket] = (scope, await self._buckets.fetch_where(bucket, column, scope))
 
         def publish() -> dict[str, int]:
-            with self._db.write() as conn:
+            with self._publishing(generation) as conn:
                 return {
                     bucket: _merge_partial(conn, bucket, scope, rows, self._clock())
                     for bucket, (scope, rows) in fetched.items()
@@ -445,6 +506,17 @@ class WikiSync:
                 }
 
         return await asyncio.to_thread(publish)
+
+    def _lacking(self, items: list[Row]) -> set[str]:
+        """The buckets that may not have everything about these items."""
+        with self._db.read() as conn:
+            for row in items:
+                key = (row["page_name"], row.get("item_name") or row["page_name"])
+                query = "SELECT 1 FROM items WHERE page_name = ? AND item_name = ?"
+                if conn.execute(query, key).fetchone() is None:
+                    return set(BUCKET_TABLES)  # it is newer than even a complete catalogue
+            states = {name: get_state(conn, f"bucket:{name}") or {} for name in BUCKET_TABLES}
+        return {name for name, state in states.items() if state.get("coverage") != "full"}
 
     async def fetch_guide(self, quest: str) -> QuickGuide:
         """A live copy, saved only once it is known to have steps to follow.
@@ -480,6 +552,15 @@ class WikiSync:
 
     # ----------------------------------------------------------------- status
 
+    def history(self) -> tuple[Watermark | None, SyncReport | None]:
+        """How far the changes have been followed, and how the last sync of any kind went."""
+        with self._db.read() as conn:
+            watermark, report = get_state(conn, WATERMARK), get_state(conn, STATUS)
+        return (
+            Watermark.model_validate(watermark) if watermark else None,
+            SyncReport.model_validate(report) if report else None,
+        )
+
     def status(self) -> SyncStatus:
         with self._db.read() as conn:
 
@@ -501,12 +582,12 @@ class WikiSync:
                 teleports=count("teleports"),
             )
 
-    def _record_status(self, report: SyncReport) -> None:
-        with self._db.write() as conn:
+    def _record_status(self, slot: int, report: SyncReport) -> None:
+        with self._publishing(slot) as conn:
             set_state(conn, STATUS, report.model_dump())
 
     def _refuse_if_running(self) -> None:
-        if self._running.locked():
+        if self._is_reserved:
             raise InvalidStateError("A wiki sync is already running")
 
 

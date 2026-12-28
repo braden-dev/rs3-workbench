@@ -26,6 +26,17 @@ export function formatAgo(iso: string, now: number): string {
   return `${Math.floor(minutes / (24 * 60))} days ago`;
 }
 
+const moments = new Intl.DateTimeFormat("en-GB", {
+  weekday: "short",
+  day: "numeric",
+  month: "short",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+/** A date and time of day, where the player is. */
+export const formatMoment = (iso: string) => moments.format(new Date(iso));
+
 export function formatCountdown(iso: string, now: number): string {
   const seconds = Math.max(0, Math.ceil((Date.parse(iso) - now) / 1000));
   const days = Math.floor(seconds / 86_400);

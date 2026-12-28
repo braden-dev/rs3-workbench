@@ -208,11 +208,16 @@ def replace_bucket(conn: sqlite3.Connection, bucket: str, rows: Iterable[Row]) -
 def replace_bucket_scope(
     conn: sqlite3.Connection, bucket: str, column: str, values: Iterable[str], rows: Iterable[Row]
 ) -> int:
-    """Replace only the rows whose ``column`` (``page_name`` or the item column) is in scope."""
+    """Replace only the rows whose ``column`` (``page_name`` or the item column) is in scope.
+
+    So is every key that ``rows`` themselves have. The wiki ignores case and accents when asked
+    for "NOVA", so its answer may bring all of "Nova" too, which must not end up here twice.
+    """
     spec = BUCKET_TABLES[bucket]
     if column not in {"page_name", "sold_item", "item_name"}:
         raise ValueError(f"Unsupported scope column: {column}")
-    for value in values:
+    rows = list(rows)
+    for value in {*values, *(row[column] for row in rows if row.get(column))}:
         conn.execute(f"DELETE FROM {spec.table} WHERE {column} = ?", (value,))
         if column == "page_name":
             conn.execute("DELETE FROM entities WHERE source = ? AND page_name = ?", (bucket, value))

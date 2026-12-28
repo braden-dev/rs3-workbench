@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 from rs3_workbench.api.deps import AdminOnly
 from rs3_workbench.api.routes import ServicesDep
 from rs3_workbench.db.knowledge import BUCKET_TABLES
-from rs3_workbench.errors import InvalidStateError, ValidationFailedError
+from rs3_workbench.errors import ValidationFailedError
 from rs3_workbench.sync.incremental import SyncReport, SyncStatus
 from rs3_workbench.sync.seed import seed_golden
 
@@ -22,7 +22,7 @@ class BucketRequest(BaseModel):
 
 @router.get("/status")
 def status(services: ServicesDep) -> SyncStatus:
-    return services.sync.status()
+    return services.auto_sync.status()
 
 
 @router.post("/seed-fixtures", dependencies=[AdminOnly])
@@ -42,7 +42,10 @@ async def full_buckets(services: ServicesDep, body: BucketRequest) -> dict[str, 
     """Download whole catalogues in the background; progress is in ``/sync/status``."""
     if unknown := set(body.buckets) - set(BUCKET_TABLES):
         raise ValidationFailedError(f"Unknown buckets: {', '.join(sorted(unknown))}")
-    if services.sync.is_running:
-        raise InvalidStateError("A wiki sync is already running")
-    services.start_background(services.sync.sync_buckets(body.buckets or list(BUCKET_TABLES)))
+    # Before promising anything: an automatic check could otherwise begin before the download does.
+    slot = services.sync.reserve()
+    names = body.buckets or list(BUCKET_TABLES)
+    download = services.start_background(services.sync.sync_buckets(names, slot=slot))
+    # It does this itself too, but never gets to if it is cancelled before its first step.
+    download.add_done_callback(lambda _: services.sync.release(slot))
     return {"status": "started"}

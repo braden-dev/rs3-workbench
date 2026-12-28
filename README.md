@@ -71,7 +71,8 @@ Add a character, then load some game data under **Routines & settings › Wiki d
 
 - **Load sample data** is instant and works offline. It has a few quests and items to try things with.
 - **Download everything** fetches the structured data from the wiki, at one request a second.
-- **Check for changes** later updates only what has changed on the wiki.
+- **Check for changes** later updates only what has changed on the wiki. Set `RS3WB_AUTO_SYNC_HOURS` to
+  have that done for you.
 
 ## Quickstart: on a home server
 
@@ -83,6 +84,9 @@ docker compose up -d --build
 Open <http://127.0.0.1:8000> on that machine. Nothing else can reach it yet: see
 [Who can reach it](#who-can-reach-it) to open it up. If your user isn't `1000:1000`, put `PUID` and
 `PGID` in `.env`. To change the port, set `RS3WB_PORT`.
+
+Once you have downloaded the wiki data, or checked for changes, it checks again by itself every 24 hours.
+`RS3WB_AUTO_SYNC_HOURS` in `.env` changes that; `0` turns it off.
 
 To use a model, say where it is in `.env`, as seen from the container:
 
@@ -198,6 +202,7 @@ Set these in the environment, or in a `.env` file where you start the app. All a
 | `RS3WB_ALLOWED_HOSTS` | loopback only; any once there is a principals file | Names it answers to, comma-separated. Loopback always works. Set it: it stops other websites from reaching the app through your browser. |
 | `RS3WB_CORS_ORIGINS` | none | Other origins whose pages may call the API |
 | `RS3WB_UPSTREAM_CONTACT` | none | Added to the User-Agent sent to the wiki and Jagex |
+| `RS3WB_AUTO_SYNC_HOURS` | `0` (off); `24` in Docker | How often to check the wiki for changes by itself, in hours, up to 672 (28 days). Counts from the last sync, so restarting doesn't cause one, and waits until an administrator has synced for the first time. After a failure it tries again within the hour. |
 | `LLM_BASE_URL`, `LLM_MODEL` | AI off | An OpenAI-compatible server |
 | `RS3WB_LLM_ALLOWED_URLS` | none | Other model servers that administrators may add, comma-separated. A path limits it to that path. |
 | `LLM_API_KEY` | none | Key for `LLM_BASE_URL` |

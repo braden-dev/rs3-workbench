@@ -4,7 +4,7 @@ import { useWorkbenchMutation } from "../../state/identity";
 import { useSession } from "../../state/session";
 import { useNotify } from "../../state/toasts";
 import { Pending, StatusChip } from "../../ui/bits";
-import { formatAgo, formatNumber, useNow } from "../../ui/format";
+import { formatAgo, formatMoment, formatNumber, useNow } from "../../ui/format";
 
 const BUCKET_LABELS: Record<string, string> = {
   infobox_item: "Items",
@@ -30,7 +30,8 @@ export function WikiSettings() {
   const status = useQuery({
     queryKey: ["sync-status"],
     queryFn: () => data(api.GET("/api/sync/status")),
-    refetchInterval: (query) => (query.state.data?.running ? 3000 : false),
+    refetchInterval: ({ state: { data } }) =>
+      data?.running ? 3000 : data?.auto_sync_hours ? 60_000 : false,
   });
   // Nearly everything on screen comes from this data, so all of it is refetched.
   const options = {
@@ -61,6 +62,7 @@ export function WikiSettings() {
 
   if (!status.data) return <Pending error={status.error} onRetry={() => void status.refetch()} />;
   const { buckets, last_sync, running, guides, teleports } = status.data;
+  const { auto_sync_hours, next_auto_sync_at } = status.data;
   const isBusy = running || seed.isPending || refresh.isPending || download.isPending;
   return (
     <section className="panel">
@@ -93,6 +95,18 @@ export function WikiSettings() {
       <p className="muted">
         {formatNumber(guides)} quest guides and {formatNumber(teleports)} teleports saved.
       </p>
+      {auto_sync_hours > 0 && (
+        <p className="muted">
+          Auto-checks for wiki changes every {formatNumber(auto_sync_hours)} h
+          {next_auto_sync_at === null
+            ? ", once there has been a first sync."
+            : running
+              ? "."
+              : Date.parse(next_auto_sync_at) <= now
+                ? ". The next one is about to start."
+                : `. Next: ${formatMoment(next_auto_sync_at)}.`}
+        </p>
+      )}
       {is_admin && (
         <div className="actions">
           <button type="button" disabled={isBusy} onClick={() => refresh.mutate()}>

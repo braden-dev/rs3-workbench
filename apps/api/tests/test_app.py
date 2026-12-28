@@ -27,6 +27,7 @@ def test_local_defaults_are_private(make_settings: Callable[..., Settings]) -> N
     settings = Settings(_env_file=None)
     assert (settings.host, settings.port, settings.data_dir) == ("127.0.0.1", 8000, Path("data"))
     assert settings.allow_local_cli_adapter is False
+    assert settings.auto_sync_hours == 0
     assert settings.is_single_user_local is True
     assert "*" not in settings.effective_allowed_hosts
     assert make_settings(host="0.0.0.0").is_single_user_local is False
