@@ -78,6 +78,8 @@ class GatherSource(BaseModel):
     is_members: bool
     skills: list[GatherSkill]
     tools: list[str] = Field(default_factory=list)
+    # Where to find it, the handiest places first.
+    locations: list[str] = Field(default_factory=list)
     note: str = ""
 
 

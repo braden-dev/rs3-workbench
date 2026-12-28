@@ -127,6 +127,7 @@ function image(element: Element): Attributes | null {
     src: url.href,
     alt: element.getAttribute("alt") ?? "",
     loading: "lazy",
+    decoding: "async",
     referrerpolicy: "no-referrer",
   };
 }

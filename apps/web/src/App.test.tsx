@@ -10,7 +10,8 @@ import { ToastProvider } from "./state/toasts";
 // The API client takes these from the environment as soon as it is imported.
 const server = vi.hoisted(() => {
   const server = {
-    answers: {} as Record<string, unknown>, // by "METHOD path"; anything else is a 404
+    // By "METHOD path"; anything else is a 404. A function is asked what to say.
+    answers: {} as Record<string, unknown>,
     sent: [] as string[],
   };
   globalThis.Request = class extends Request {
@@ -20,9 +21,12 @@ const server = vi.hoisted(() => {
   };
   globalThis.fetch = async (input) => {
     const request = input as Request;
-    const key = `${request.method} ${new URL(request.url).pathname}`;
+    const { pathname, searchParams } = new URL(request.url);
+    const key = `${request.method} ${pathname}`;
     server.sent.push(key);
-    if (key in server.answers) return Response.json(server.answers[key]);
+    const answer = server.answers[key];
+    if (typeof answer === "function") return Response.json(answer(searchParams));
+    if (key in server.answers) return Response.json(answer);
     return Response.json({ error: { code: "not_found", message: "No such thing" } }, { status: 404 });
   };
   return server;
@@ -180,6 +184,275 @@ test("beside the work, the side panel leaves the focus and the rest alone", asyn
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(isInert(".primary")).toBe(false);
   expect(document.activeElement).toBe(toggle());
+});
+
+// ----------------------------------------------------------------- the wiki beside the work
+
+const HUB = {
+  quest_page: "Cook's Assistant",
+  url: "https://runescape.wiki/w/Cook%27s_Assistant",
+  subquests: [{ title: "Part", page: "Part", url: "https://runescape.wiki/w/Part" }],
+};
+const article = (query: URLSearchParams) => ({
+  title: query.get("title"),
+  page: query.get("title"),
+  revid: 1,
+  url: "https://runescape.wiki/w/Page",
+  sections: [],
+  html: `<p>All about ${query.get("title")}</p>`,
+  fetched_at: new Date().toISOString(),
+  from_cache: false,
+});
+const reader = () => screen.queryByRole("region", { name: /on the RuneScape Wiki$/ });
+const aside = () => document.querySelector<HTMLElement>(".aside")!;
+
+/** With a link to the wiki on screen, and followed. */
+async function readBesideTheWork() {
+  server.answers["POST /api/quests/launch"] = HUB;
+  server.answers["GET /api/wiki/page"] = article;
+  await show();
+  fireEvent.click(screen.getByRole("button", { name: /^Cook's Assistant/ }));
+  fireEvent.click(await screen.findByRole("link", { name: "Wiki overview" }));
+  await screen.findByText("All about Cook's Assistant");
+}
+
+test("the wiki takes the place of the side panel, and gives it back as it was", async () => {
+  server.answers["GET /api/items/search"] = [];
+  await readBesideTheWork();
+  expect(reader()!.parentElement).toBe(document.querySelector(".workspace"));
+  expect(aside().hidden).toBe(true);
+  expect(isInert(".wiki-behind")).toBe(false);
+
+  fireEvent.click(screen.getByRole("button", { name: "Get & Go / Ask", description: /aside/ }));
+  expect(reader()).toBeNull();
+  expect(aside().hidden).toBe(false);
+  const reopen = () => within(aside()).getByRole("button", { name: "Wiki (1)" });
+  expect(document.activeElement).toBe(reopen());
+  const question = within(aside()).getAllByRole("textbox").at(-1)!;
+  fireEvent.change(question, { target: { value: "Where to?" } });
+
+  fireEvent.click(reopen());
+  expect(reader()!.textContent).toContain("All about Cook's Assistant");
+  expect(aside().hidden).toBe(true);
+  expect(document.activeElement).toBe(reader());
+  fireEvent.keyDown(reader()!, { key: "Escape" });
+  expect((question as HTMLInputElement).value).toBe("Where to?");
+  expect(document.activeElement).toBe(reopen());
+
+  fireEvent.click(reopen());
+  fireEvent.click(within(reader()!).getByRole("button", { name: "Close the wiki" }));
+  expect(aside().hidden).toBe(false);
+  expect(screen.queryByRole("button", { name: /^Wiki \(/ })).toBeNull();
+});
+
+test("on a narrow screen the wiki can be put aside for the drawer, and brought back", async () => {
+  setWidth(true);
+  await readBesideTheWork();
+  const modal = () => screen.getByRole("dialog", { name: /on the RuneScape Wiki$/ });
+  expect(isInert(".wiki-behind")).toBe(true);
+  fireEvent.click(within(modal()).getByRole("button", { name: "Get & Go / Ask" }));
+  const drawer = screen.getByRole("dialog", { name: "Get & Go and Ask" });
+  expect(document.activeElement).toBe(drawer);
+  fireEvent.click(within(drawer).getByRole("button", { name: "Wiki (1)" }));
+  expect(modal().textContent).toContain("All about Cook's Assistant");
+  fireEvent.keyDown(modal(), { key: "Escape" });
+  expect(screen.getByRole("dialog")).toBe(drawer); // one at a time
+  fireEvent.click(within(drawer).getByRole("button", { name: "Close" }));
+  expect(document.activeElement).toBe(toggle());
+});
+
+test.each([
+  ["wider", true],
+  ["narrower", false],
+])("the wiki stays open and keeps the focus when the window gets %s", async (_, wasNarrow) => {
+  const resize = resizable(wasNarrow);
+  await readBesideTheWork();
+  const find = () => screen.getByLabelText(/on the RuneScape Wiki$/);
+  expect(document.activeElement).toBe(find());
+  resize(!wasNarrow);
+  expect(find().getAttribute("role")).toBe(wasNarrow ? "region" : "dialog");
+  expect(isInert(".wiki-behind")).toBe(!wasNarrow);
+  expect(document.activeElement).toBe(find());
+});
+
+// --------------------------------------------------------------------------------- items
+
+const routeTo = (item: string) => ({
+  method: "gather",
+  title: `Mine ${item}`,
+  status: "met",
+  requirements: [],
+  tools: [],
+  facility: null,
+  locations: ["Al Kharid mine", "Mining Guild (60 Mining)"],
+  output_name: null,
+  conversion: null,
+  batch_yield: null,
+  batches: null,
+  is_probabilistic: false,
+  drop_kind: null,
+  chance: null,
+  price: null,
+  unit_cost: null,
+  price_text: null,
+  total_cost_gp: null,
+  inputs: [],
+  teammates: [],
+  notes: [],
+  blocked_by: [],
+  risk: { level: "none_known", reasons: [], warn: false },
+  evidence: { source: "Curated", page: item, url: "https://runescape.wiki/w/Rock" },
+});
+const acquisition = (query: URLSearchParams) => {
+  const item = query.get("item")!;
+  const drop = (title: string, drop_kind: string | null) => ({
+    ...routeTo(item),
+    ...{ method: "drop", title, drop_kind, locations: [] },
+  });
+  return {
+    coverage: { complete: [], missing: [], partial: [] },
+    craft_vs_buy: null,
+    nodes_used: 1,
+    suppressed: [],
+    teammate_can_craft: false,
+    truncated: false,
+    root: {
+      ...{ item, page: item, quantity: 1, state: "resolved", status: "met", tradeable: true },
+      ...{ best_cost_gp: null, hidden_routes: 0, blocked_routes: [] },
+      routes: [
+        routeTo(item),
+        drop("Divine rock", "gathering"),
+        drop("Old chest", "loot"),
+        drop("Goblin", "combat"),
+        drop("Stranger", null),
+      ],
+    },
+  };
+};
+const itemSearch = () => screen.getByRole<HTMLInputElement>("searchbox", { name: "Find an item" });
+const openItem = async (name: string) => {
+  fireEvent.change(itemSearch(), { target: { value: name } });
+  fireEvent.submit(itemSearch().closest("form")!);
+  await screen.findByRole("heading", { name });
+};
+const recent = () => {
+  const list = screen.queryByRole("list", { name: "Recent items" });
+  return list ? within(list).getAllByRole("button").map((button) => button.textContent) : [];
+};
+
+test("the item and the search stay while another tab is looked at", async () => {
+  server.answers["GET /api/items/acquisition"] = acquisition;
+  server.answers["GET /api/items/search"] = [];
+  server.answers["GET /api/wishlist"] = [];
+  await show();
+  openTab("Items");
+  await openItem("Coal");
+  expect(recent()).toEqual([]); // it is on screen already
+  await openItem("Iron ore");
+  expect(recent()).toEqual(["Coal"]);
+  fireEvent.change(itemSearch(), { target: { value: "rune b" } });
+
+  openTab("Quests & Run");
+  await screen.findByText("Cook's Assistant");
+  openTab("Items");
+  await screen.findByRole("heading", { name: "Iron ore" });
+  expect(itemSearch().value).toBe("rune b");
+  fireEvent.click(screen.getByRole("button", { name: "Coal" }));
+  await screen.findByRole("heading", { name: "Coal" });
+  expect(recent()).toEqual(["Iron ore"]);
+  expect(itemSearch().value).toBe("");
+});
+
+test("an item can be opened on a server from before 0.2, which says less of it", async () => {
+  const oldRoute = (title: string, changes: object = {}) => {
+    const { locations: _where, drop_kind: _kind, ...route } = routeTo(title);
+    return { ...route, title, ...changes };
+  };
+  const part = {
+    ...{ item: "Limestone", page: "Limestone", quantity: 1, state: "resolved", status: "met" },
+    ...{ tradeable: true, best_cost_gp: null, hidden_routes: 0 },
+    routes: [oldRoute("Old quarry")],
+    blocked_routes: [oldRoute("Guarded quarry", { status: "unmet" })],
+  };
+  server.answers["GET /api/items/acquisition"] = (query: URLSearchParams) => {
+    const result = acquisition(query);
+    const drop = oldRoute("Old foe", { method: "drop" });
+    const routes = [oldRoute("Old mine", { inputs: [part] }), drop];
+    const blocked_routes = [oldRoute("Locked mine", { status: "unmet" })];
+    return { ...result, root: { ...result.root, routes, blocked_routes } };
+  };
+  server.answers["GET /api/items/search"] = [];
+  await show();
+  openTab("Items");
+  await openItem("Coal");
+  for (const title of ["Old mine", "Old foe", "Locked mine", "Old quarry", "Guarded quarry"]) {
+    expect(await screen.findByText(title)).toBeTruthy();
+  }
+  expect(screen.queryByRole("list", { name: "Where" })).toBeNull();
+  openTab("Settings");
+  expect(await screen.findByRole("button", { name: "Download everything" })).toBeTruthy();
+});
+
+test("the last eight items are kept, each once", async () => {
+  server.answers["GET /api/items/acquisition"] = acquisition;
+  server.answers["GET /api/items/search"] = [];
+  await show();
+  openTab("Items");
+  for (let n = 1; n <= 9; n++) await openItem(`Item ${n}`);
+  expect(recent()).toEqual([8, 7, 6, 5, 4, 3, 2].map((n) => `Item ${n}`));
+  await openItem("item 3");
+  expect(recent()).toEqual([9, 8, 7, 6, 5, 4, 2].map((n) => `Item ${n}`));
+});
+
+test("another character starts without the items and articles of the last one", async () => {
+  server.answers["GET /api/items/acquisition"] = acquisition;
+  server.answers["GET /api/items/search"] = [];
+  server.answers["GET /api/wiki/page"] = article;
+  server.answers["GET /api/accounts"] = [
+    { id: "a", rsn: "Lima", account_mode: "main", is_members: true },
+    { id: "b", rsn: "Kilo", account_mode: "main", is_members: true },
+  ];
+  await show();
+  openTab("Items");
+  await openItem("Coal");
+  await openItem("Iron ore");
+  fireEvent.click(await screen.findByRole("link", { name: "Goblin on the wiki" }));
+  expect(reader()).not.toBeNull();
+  fireEvent.change(screen.getByRole("combobox", { name: "Character" }), { target: { value: "b" } });
+  await screen.findByText("Cook's Assistant");
+  expect(reader()).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Wiki \(/ })).toBeNull();
+  openTab("Items");
+  expect(recent()).toEqual([]);
+  expect(screen.queryByRole("heading", { name: "Iron ore" })).toBeNull();
+  expect(itemSearch().value).toBe("");
+});
+
+test("a place to gather leads to the ways there, also from behind the wiki", async () => {
+  server.answers["GET /api/items/acquisition"] = acquisition;
+  server.answers["GET /api/items/search"] = [];
+  server.answers["GET /api/wiki/page"] = article;
+  server.answers["GET /api/travel"] = [];
+  await show();
+  openTab("Items");
+  await openItem("Coal");
+  await screen.findByText("Goblin");
+  const methods = [...document.querySelectorAll(".method")].map((method) => method.textContent);
+  expect(methods).toEqual(["Gather", "Gather", "Loot", "Drop", "Drop"]);
+  expect(screen.queryByText(/Risk unknown/)).toBeNull();
+
+  fireEvent.click(screen.getByRole("link", { name: "Goblin on the wiki" }));
+  expect(aside().hidden).toBe(true);
+  const places = screen.getByRole("list", { name: "Where" });
+  expect(within(places).getAllByRole("button").map((place) => place.textContent)).toEqual([
+    "Al Kharid mine",
+    "Mining Guild (60 Mining)",
+  ]);
+  fireEvent.click(within(places).getByRole("button", { name: "Al Kharid mine" }));
+  expect(aside().hidden).toBe(false);
+  const goTo = within(aside()).getByRole<HTMLInputElement>("searchbox", { name: "Go to" });
+  expect(goTo.value).toBe("Al Kharid mine");
+  expect(within(aside()).getByRole("button", { name: "Wiki (1)" })).toBeTruthy();
 });
 
 // ----------------------------------------------------------------------------- the top bar

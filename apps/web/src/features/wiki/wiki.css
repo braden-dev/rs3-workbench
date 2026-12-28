@@ -13,27 +13,141 @@
   }
 }
 
+/* What is in it goes by the room there is, however wide the window. That is asked of this and not
+   of the part that scrolls, which has enough to do. */
 .wiki-reader {
+  display: flex;
+  flex-direction: column;
+  container: wiki / inline-size;
+  background: var(--bg-canvas);
+  animation: wiki-in 150ms ease-out;
+}
+
+.wiki-reader-modal {
   position: fixed;
   z-index: 6;
   inset: 0;
-  display: flex;
-  flex-direction: column;
-  background: var(--bg-canvas);
-  animation: wiki-in 150ms ease-out;
 }
 
 .wiki-reader:focus {
   outline: none;
 }
 
-@media (width >= 54rem) {
-  .wiki-reader {
-    inset: var(--bar) 0 0 auto;
-    width: clamp(30rem, 56vw, 60rem);
-    border-inline-start: 1px solid var(--line-strong);
-    box-shadow: -1rem 0 3rem rgb(0 0 0 / 0.5);
-  }
+/* Beside the work, in the place of the side panel. */
+.workspace > .wiki-reader {
+  position: sticky;
+  top: var(--bar);
+  height: calc(100dvh - var(--bar));
+}
+
+/* The World Pulse is above it until the page is scrolled, and pushes as much off the screen. */
+.workspace .wiki-scroller {
+  padding-bottom: 4rem;
+}
+
+/* Easier to get hold of than the line it draws. */
+.wiki-handle {
+  position: sticky;
+  z-index: 2;
+  top: var(--bar);
+  width: 9px;
+  height: calc(100dvh - var(--bar));
+  margin-inline: -4px;
+  background: linear-gradient(var(--line-strong), var(--line-strong)) center / 1px 100% no-repeat;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+}
+
+.wiki-handle::after {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 5px;
+  height: 2.5rem;
+  border-radius: 99px;
+  background: var(--line-strong);
+  content: "";
+  translate: -50% -50%;
+}
+
+.wiki-handle:is(:hover, :active, :focus-visible)::after {
+  background: var(--gold);
+}
+
+.wiki-handle:focus-visible {
+  outline-offset: -2px;
+}
+
+/* The open tabs, once there are two. They shrink to stay in view, and then scroll. */
+.wiki-tabs {
+  display: flex;
+  flex: none;
+  overflow: auto hidden;
+  padding: 0.3rem 0.4rem 0;
+  gap: 0.15rem;
+  background: var(--bg-input);
+  scrollbar-width: none;
+}
+
+.wiki-tab {
+  display: flex;
+  flex: 0 1 13rem;
+  align-items: center;
+  min-width: 4.4rem;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: var(--radius-small) var(--radius-small) 0 0;
+}
+
+.wiki-tab:hover {
+  background: var(--bg-surface);
+}
+
+.wiki-tab:has([aria-selected="true"]) {
+  border-color: var(--line);
+  background: var(--bg-surface);
+}
+
+.wiki-tab button {
+  min-height: 1.85rem;
+  border-color: transparent;
+  background: none;
+  color: var(--muted);
+}
+
+.wiki-tab [role="tab"] {
+  display: block;
+  overflow: hidden;
+  flex: 1;
+  min-width: 0;
+  padding: 0.15rem 0.2rem 0.15rem 0.6rem;
+  font-size: 0.85rem;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wiki-tab [aria-selected="true"] {
+  color: var(--text);
+}
+
+.wiki-tab .quiet {
+  flex: none;
+  padding: 0.15rem 0.35rem;
+}
+
+.wiki-tab .quiet:hover {
+  color: var(--text);
+}
+
+.wiki-tab .icon {
+  width: 0.8rem;
+  height: 0.8rem;
+}
+
+.wiki-tab button:focus-visible {
+  outline-offset: -2px;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -85,13 +199,23 @@
   background: var(--bg-hover);
 }
 
-@media (width < 36rem) {
+@container wiki (width < 46rem) {
   .wiki-bar-label {
     position: absolute;
     overflow: hidden;
     width: 1px;
     height: 1px;
     clip-path: inset(50%);
+  }
+}
+
+/* The way back to the side panel is written out for longer, as its icon says less. */
+@container wiki (28rem <= width < 46rem) {
+  .wiki-to-aside .wiki-bar-label {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
   }
 }
 
@@ -135,6 +259,8 @@
   padding: 0.9rem 1.1rem max(1.5rem, env(safe-area-inset-bottom));
   overscroll-behavior: contain;
   overflow-wrap: break-word;
+  /* Nothing in an article can change how the rest of the app looks or is laid out. */
+  contain: layout paint style;
 }
 
 .wiki-source {
@@ -243,9 +369,10 @@
   padding: 0.1em 0.3em;
 }
 
+/* Broken where it has to be, so that it needn't scroll by itself. */
 .wiki-article pre {
-  overflow-x: auto;
   padding: 0.6rem 0.8rem;
+  white-space: pre-wrap;
 }
 
 .wiki-article sup,
@@ -271,17 +398,21 @@
   font-size: 0.85rem;
 }
 
-/* Tables. A wide one scrolls by itself, whatever it is for: the article around it can't, and
-   would cut it off. */
+/* Tables. One that is too wide scrolls by itself, whatever it is for: the article around it can't,
+   and would cut it off. Only those do, which `tables.ts` finds out: in WebKitGTK, the wheel gets
+   stuck for a moment on everything that could scroll, and an article can have dozens of tables. */
 
 .wiki-article table {
-  display: block;
-  overflow-x: auto;
-  width: fit-content;
-  max-width: 100%;
   border-collapse: collapse;
   font-size: 0.88rem;
   line-height: 1.45;
+}
+
+.wiki-article .is-wide-table {
+  display: block;
+  overflow: auto hidden;
+  width: fit-content;
+  max-width: 100%;
 }
 
 .wiki-article :is(td, th) {
@@ -298,7 +429,6 @@
 .wiki-article :is(.wikitable, .questdetails, .messagebox) {
   margin-block: 0.7rem;
   border: 1px solid var(--line-strong);
-  border-radius: var(--radius-small);
   background: var(--bg-surface);
 }
 
@@ -354,9 +484,8 @@
 
 /* The box with an item's or a quest's figures. */
 
-/* The exception: it has a width of its own, and what is in it is wrapped to fit. */
+/* It has a width of its own, and what is in it is wrapped to fit. */
 .wiki-article .rsw-infobox {
-  display: table;
   overflow: hidden;
   width: 100%;
   margin-block: 0.6rem 1rem;
@@ -438,12 +567,8 @@
   text-align: center;
 }
 
-/* By the room there is in the reader: beside the text only if that leaves enough for it. */
-.wiki-scroller {
-  container: wiki / inline-size;
-}
-
-@container wiki (width >= 38rem) {
+/* Beside the text only if that leaves enough for it. */
+@container wiki (width >= 41rem) {
   .wiki-article .rsw-infobox {
     float: right;
     clear: right;

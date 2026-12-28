@@ -38,6 +38,26 @@ export function wikiPlace(address: string): Place | null {
   }
 }
 
-/** Not one that asks for a new tab, which is still the player's to have. */
+/** Not one that asks the browser for a tab or a window, or to save it. */
 export const isPlainClick = (event: MouseEvent) =>
   event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
+
+/** Where an article goes: into the tab that is being read, or one of its own. */
+export type Opening = "here" | "new-tab";
+
+/**
+ * How a click asks for an article, going by what browsers do. Null for one that is left to the
+ * browser: with Shift or Alt, or with the button for its menu.
+ */
+export function openingOf(event: MouseEvent): Opening | null {
+  if (isPlainClick(event)) return "here";
+  if (event.shiftKey || event.altKey) return null;
+  const isMiddle = event.button === 1;
+  const isModified = event.button === 0 && (event.ctrlKey || event.metaKey);
+  return isMiddle || isModified ? "new-tab" : null;
+}
+
+/** For pressing the middle button on what it opens or closes, which would start to scroll. */
+export function keepFromScrolling(event: MouseEvent): void {
+  if (event.button === 1) event.preventDefault();
+}

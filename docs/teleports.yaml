@@ -131,7 +131,7 @@ lodestones:
     page: "Eagles' Peak lodestone"
     destination: "West of the Tree Gnome Stronghold"
     is_members: true
-    areas: ["Eagles' Peak", "Tree Gnome Stronghold", "Piscatoris"]
+    areas: ["Eagles' Peak", "Tree Gnome Stronghold", "Grand Tree", "Piscatoris"]
     tags: ["hunter"]
     unlock_requirements:
       - { manual: "lodestone:eagles-peak", label: "Eagles' Peak lodestone activated" }

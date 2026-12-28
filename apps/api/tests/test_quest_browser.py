@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import Callable, Iterator
+from datetime import timedelta
 from typing import Any
 
 import httpx
@@ -12,10 +13,13 @@ from rs3_workbench.db.connection import Database
 from rs3_workbench.db.guides import load_guide
 from rs3_workbench.db.knowledge import replace_bucket
 from rs3_workbench.db.quest_order import save_quest_order
+from rs3_workbench.sync.incremental import SyncReport
 from tests.fakes import (
     START,
     Client,
+    FakeClock,
     FakeUpstream,
+    FakeWiki,
     ScriptedModel,
     player_payload,
     serve_players,
@@ -304,6 +308,322 @@ def test_a_removed_quest_cant_be_launched_by_a_redirect(
     knowledge = client.http.app.state.services.knowledge  # type: ignore[attr-defined]
     with knowledge.read() as conn:
         assert load_guide(conn, "Unstable Foundations") is None
+
+
+STEPS = "==A==\n{{Checklist|\n* Step.\n}}"
+GONE = "Unstable Foundations"
+SHAKY = "Shaky Foundations"
+
+
+@pytest.fixture
+def shaky(clock: FakeClock, upstream: FakeUpstream) -> FakeWiki:
+    """Has a quest with a page and a guide of its own."""
+    wiki = FakeWiki(clock)
+    wiki.pages |= {
+        SHAKY: (5, "Not the same quest."),
+        f"{SHAKY}/Quick guide": (6, STEPS),
+        f"{GONE}/Quick guide": (7, STEPS),
+    }
+    upstream.handlers["runescape.wiki"] = wiki.answer
+    return wiki
+
+
+def saved_quests(player: Client) -> set[str]:
+    knowledge = player.http.app.state.services.knowledge  # type: ignore[attr-defined]
+    with knowledge.read() as conn:
+        return {row["quest_page"] for row in conn.execute("SELECT * FROM quest_quick_guides")}
+
+
+@pytest.mark.parametrize("redirected", [f"{SHAKY}/Quick guide", SHAKY])
+def test_nor_when_only_one_of_its_pages_leads_to_a_removed_quest(
+    client: Client, shaky: FakeWiki, redirected: str
+) -> None:
+    shaky.pages[GONE] = (8, "Removed.")
+    shaky.redirects[redirected] = redirected.replace(SHAKY, GONE)
+    player = client.add_account("Main A")
+    before = saved_quests(player)
+    for path in ("launch", "launch", "guide", "prep"):
+        refused = (
+            player.post("/quests/launch", 404, quest=SHAKY)
+            if path == "launch"
+            else player.get(f"/quests/{path}", 404, quest=SHAKY)
+        )
+        assert refused["error"]["message"] == f"{GONE} was removed from the game"
+    assert player.get("/runs") == []
+    assert saved_quests(player) == before
+
+
+@pytest.mark.parametrize("redirected", ["Third Age/Quick guide", "Third Age"])
+def test_a_saved_guide_is_refused_once_either_of_its_pages_is_of_a_removed_quest(
+    client: Client, shaky: FakeWiki, redirected: str
+) -> None:
+    other = "Replaced since"
+    shaky.pages |= {
+        "Third Age": (1, ""),
+        "Third Age/Quick guide": (2, STEPS),
+        other: (3, ""),
+        f"{other}/Quick guide": (4, STEPS),
+    }
+    shaky.redirects[redirected] = redirected.replace("Third Age", other)
+    player = client.add_account("Main A")
+    run = player.post("/quests/launch", 201, quest="Third Age")
+    assert run["title"] == "Third Age"
+    knowledge = client.http.app.state.services.knowledge  # type: ignore[attr-defined]
+    with knowledge.write() as conn:
+        replace_bucket(
+            conn, "infobox_quest", [*CATALOGUE, quest(other, 999, removal_date="1 May 2026")]
+        )
+    player.post("/quests/launch", 404, quest="Third Age")
+    shaky.fail_when = "titles"  # nor does it take the wiki to know
+    refused = player.post("/quests/launch", 404, quest="Third Age")
+    assert refused["error"]["message"] == f"{other} was removed from the game"
+    assert [r["id"] for r in player.get("/runs")] == [run["id"]]
+
+
+def sync_wiki(client: Client) -> SyncReport:
+    assert client.http.portal
+    sync = client.http.app.state.services.sync  # type: ignore[attr-defined]
+    report: SyncReport = client.http.portal.call(sync.run_incremental)
+    assert (report.status, report.error) == ("ok", None)
+    return report
+
+
+def lead_to(wiki: FakeWiki, title: str, quest: str) -> None:
+    """Make a redirect of one of the pages about ``SHAKY``."""
+    wiki.pages.setdefault(quest, (80, "About it."))
+    wiki.pages.setdefault(f"{quest}/Quick guide", (81, STEPS))
+    wiki.redirects[title] = title.replace(SHAKY, quest)
+    wiki.change(len(wiki.changes) + 1, title)
+
+
+WITHDRAWN = "==Retired==\nThis guide has been withdrawn."
+HUB = "==Parts==\n* [[One/Quick guide]]\n* [[Two/Quick guide]]"
+
+
+# By the changes of the last hour, or by looking at everything after a long time without a sync.
+@pytest.mark.parametrize("away", [timedelta(hours=1), timedelta(days=45)])
+@pytest.mark.parametrize(
+    ("redirected", "guide"),
+    [
+        (SHAKY, STEPS),
+        (f"{SHAKY}/Quick guide", STEPS),
+        (f"{SHAKY}/Quick guide", WITHDRAWN),
+        (f"{SHAKY}/Quick guide", HUB),
+    ],
+)
+def test_a_sync_drops_a_guide_that_has_come_to_lead_to_a_removed_quest(
+    client: Client,
+    shaky: FakeWiki,
+    clock: FakeClock,
+    redirected: str,
+    guide: str,
+    away: timedelta,
+) -> None:
+    player = client.add_account("Main A")
+    player.post("/quests/launch", 201, quest=SHAKY)
+    sync_wiki(client)
+    clock.advance(seconds=away.total_seconds())
+    shaky.pages[f"{GONE}/Quick guide"] = (9, guide)
+    lead_to(shaky, redirected, GONE)
+
+    report = sync_wiki(client)
+
+    assert SHAKY in report.removed
+    assert SHAKY not in report.guides_refreshed
+    assert not any(SHAKY in warning for warning in report.warnings)  # it wasn't kept
+    assert SHAKY not in saved_quests(player)
+    player.post("/quests/launch", 404, quest=SHAKY)
+    assert len(player.get("/runs")) == 1
+
+
+@pytest.mark.parametrize("away", [timedelta(hours=1), timedelta(days=45)])
+@pytest.mark.parametrize("title", [f"{SHAKY}/Quick guide", SHAKY])
+def test_a_sync_notices_when_a_redirect_is_changed(
+    client: Client, shaky: FakeWiki, clock: FakeClock, title: str, away: timedelta
+) -> None:
+    lead_to(shaky, title, "Another quest")
+    player = client.add_account("Main A")
+    player.post("/quests/launch", 201, quest=SHAKY)
+    sync_wiki(client)
+    clock.advance(seconds=away.total_seconds())
+    lead_to(shaky, title, GONE)
+    assert SHAKY in sync_wiki(client).removed
+    player.post("/quests/launch", 404, quest=SHAKY)
+    assert len(player.get("/runs")) == 1
+
+
+@pytest.mark.parametrize("away", [timedelta(hours=1), timedelta(days=45)])
+def test_a_sync_notices_a_page_that_wasnt_there_before(
+    client: Client, shaky: FakeWiki, clock: FakeClock, away: timedelta
+) -> None:
+    del shaky.pages[SHAKY]
+    player = client.add_account("Main A")
+    player.post("/quests/launch", 201, quest=SHAKY)
+    sync_wiki(client)
+    clock.advance(seconds=away.total_seconds())
+    lead_to(shaky, SHAKY, GONE)
+    assert SHAKY in sync_wiki(client).removed
+    player.post("/quests/launch", 404, quest=SHAKY)
+    assert len(player.get("/runs")) == 1
+
+
+def test_a_sync_notices_an_edit_of_the_guide_that_a_redirect_leads_to(
+    client: Client, shaky: FakeWiki, clock: FakeClock
+) -> None:
+    lead_to(shaky, f"{SHAKY}/Quick guide", "Another quest")
+    player = client.add_account("Main A")
+    player.post("/quests/launch", 201, quest=SHAKY)
+    sync_wiki(client)
+    clock.advance(hours=1)
+    shaky.pages["Another quest/Quick guide"] = (99, STEPS.replace("* Step.", "* One.\n* Two."))
+    shaky.change(50, "Another quest/Quick guide")
+    assert sync_wiki(client).guides_refreshed == [SHAKY]
+    assert len(player.get("/quests/guide", quest=SHAKY)["steps"]) == 2
+
+
+@pytest.mark.parametrize("guide", [WITHDRAWN, HUB])
+def test_a_checklist_that_was_kept_goes_once_what_replaced_it_is_removed(
+    client: Client, shaky: FakeWiki, clock: FakeClock, guide: str
+) -> None:
+    player = client.add_account("Main A")
+    player.post("/quests/launch", 201, quest=SHAKY)
+    sync_wiki(client)
+    clock.advance(hours=1)
+    shaky.pages["Another quest/Quick guide"] = (99, guide)
+    lead_to(shaky, f"{SHAKY}/Quick guide", "Another quest")
+    assert any(SHAKY in warning for warning in sync_wiki(client).warnings)
+    assert player.post("/quests/launch", 201, quest=SHAKY)["steps_total"] == 1
+
+    remove_another(client)
+    refused = player.post("/quests/launch", 404, quest=SHAKY)
+    assert refused["error"]["message"] == "Another quest was removed from the game"
+    assert len(player.get("/runs")) == 2
+
+
+@pytest.mark.parametrize("guide", [STEPS, WITHDRAWN])
+def test_a_saved_guide_is_no_longer_used_once_a_refresh_was_refused(
+    client: Client, shaky: FakeWiki, guide: str
+) -> None:
+    player = client.add_account("Main A")
+    run = player.post("/quests/launch", 201, quest=SHAKY)
+    shaky.pages[f"{GONE}/Quick guide"] = (9, guide)
+    lead_to(shaky, f"{SHAKY}/Quick guide", GONE)
+    refused = refresh(player, run, 404)
+    assert refused["error"]["message"] == f"{GONE} was removed from the game"
+    player.post("/quests/launch", 404, quest=SHAKY)
+    assert [r["id"] for r in player.get("/runs")] == [run["id"]]
+
+
+def remove_another(client: Client) -> None:
+    knowledge = client.http.app.state.services.knowledge  # type: ignore[attr-defined]
+    gone = quest("Another quest", 999, removal_date="1 December 2026")
+    with knowledge.write() as conn:
+        replace_bucket(conn, "infobox_quest", [*CATALOGUE, gone])
+
+
+def refresh(player: Client, run: dict[str, Any], status: int) -> Any:
+    path = f"/quests/runs/{run['id']}/refresh-guide"
+    return player.post(path, status, expected_version=run["version"])
+
+
+@pytest.mark.parametrize("guide", [WITHDRAWN, HUB])
+def test_a_checklist_kept_by_a_refresh_goes_once_what_replaced_it_is_removed(
+    client: Client, shaky: FakeWiki, guide: str
+) -> None:
+    player = client.add_account("Main A")
+    run = player.post("/quests/launch", 201, quest=SHAKY)
+    shaky.pages["Another quest/Quick guide"] = (99, guide)
+    lead_to(shaky, f"{SHAKY}/Quick guide", "Another quest")
+    assert "no checklist" in refresh(player, run, 404)["error"]["message"]
+    assert player.post("/quests/launch", 201, quest=SHAKY)["steps_total"] == 1
+
+    remove_another(client)
+    shaky.fail_when = "titles"  # it is known without the wiki
+    refused = player.post("/quests/launch", 404, quest=SHAKY)
+    assert refused["error"]["message"] == "Another quest was removed from the game"
+    assert len(player.get("/runs")) == 2
+
+
+def test_a_refresh_notices_a_removed_quest_although_there_is_no_guide_any_more(
+    client: Client, shaky: FakeWiki
+) -> None:
+    player = client.add_account("Main A")
+    run = player.post("/quests/launch", 201, quest=SHAKY)
+    lead_to(shaky, SHAKY, GONE)
+    del shaky.pages[f"{SHAKY}/Quick guide"]
+    for offline in (None, "titles"):
+        if offline is None:
+            refused = refresh(player, run, 404)
+            assert refused["error"]["message"] == f"{GONE} was removed from the game"
+        shaky.fail_when = offline
+        refused = player.post("/quests/launch", 404, quest=SHAKY)
+        assert refused["error"]["message"] == f"{GONE} was removed from the game"
+    assert [r["id"] for r in player.get("/runs")] == [run["id"]]
+
+
+def test_a_checklist_outlasts_its_guide_until_its_quest_is_removed(
+    client: Client, shaky: FakeWiki
+) -> None:
+    player = client.add_account("Main A")
+    run = player.post("/quests/launch", 201, quest=SHAKY)
+    lead_to(shaky, SHAKY, "Another quest")
+    source = shaky.pages.pop(f"{SHAKY}/Quick guide")
+    assert "no quick guide" in refresh(player, run, 404)["error"]["message"]
+    player.post("/quests/launch", 201, quest=SHAKY)
+    remove_another(client)
+    player.post("/quests/launch", 404, quest=SHAKY)
+
+    # A wiki that can't be reached says nothing about the quest.
+    del shaky.redirects[SHAKY]
+    shaky.pages[f"{SHAKY}/Quick guide"] = source
+    run = player.post("/quests/launch", 201, quest=SHAKY)
+    shaky.fail_when = "titles"
+    assert refresh(player, run, 502)["error"]["code"] == "upstream_error"
+    player.post("/quests/launch", 201, quest=SHAKY)
+
+
+def test_a_refresh_leaves_no_copy_under_the_name_a_quest_had_before(
+    client: Client, shaky: FakeWiki
+) -> None:
+    player = client.add_account("Main A")
+    run = player.post("/quests/launch", 201, quest=SHAKY)
+    for title in (SHAKY, f"{SHAKY}/Quick guide"):
+        lead_to(shaky, title, "Another quest")
+    refresh(player, run, 200)
+    assert "Another quest" in saved_quests(player)
+    assert SHAKY not in saved_quests(player)
+    remove_another(client)
+    for name in (SHAKY, "Another quest"):
+        refused = player.post("/quests/launch", 404, quest=name)
+        assert refused["error"]["message"] == "Another quest was removed from the game"
+    assert [r["id"] for r in player.get("/runs")] == [run["id"]]
+
+
+def test_a_quest_that_is_removed_while_its_guide_is_fetched_is_refused(
+    client: Client, shaky: FakeWiki, upstream: FakeUpstream
+) -> None:
+    """Although both of its pages lead to one that can be played."""
+    for title in (SHAKY, f"{SHAKY}/Quick guide"):
+        lead_to(shaky, title, "Another quest")
+    knowledge = client.http.app.state.services.knowledge  # type: ignore[attr-defined]
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        with knowledge.write() as conn:
+            gone = quest(SHAKY, 999, removal_date="1 December 2026")
+            replace_bucket(conn, "infobox_quest", [*CATALOGUE, gone])
+        return shaky.answer(request)
+
+    upstream.handlers["runescape.wiki"] = answer
+    player = client.add_account("Main A")
+    before = saved_quests(player)
+    refused = player.post("/quests/launch", 404, quest=SHAKY)
+    assert refused["error"]["message"] == f"{SHAKY} was removed from the game"
+    assert player.get("/runs") == []
+    assert saved_quests(player) == before
+    with knowledge.read() as conn:
+        assert not conn.execute(
+            "SELECT 1 FROM entity_aliases WHERE alias = ? AND source = 'redirect'", (SHAKY,)
+        ).fetchall()
 
 
 def test_a_page_with_a_current_quest_isnt_removed(client: Client) -> None:

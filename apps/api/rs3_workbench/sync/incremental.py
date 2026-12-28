@@ -36,7 +36,6 @@ from rs3_workbench.adapters.wiki_http import PoliteClient
 from rs3_workbench.adapters.wiki_pages import (
     PARSER_VERSION,
     QUICK_GUIDE_SUFFIX,
-    PageSource,
     QuickGuide,
     RenderedPage,
     WikiPage,
@@ -56,7 +55,15 @@ from rs3_workbench.db.articles import (
     save_article,
 )
 from rs3_workbench.db.connection import Database
-from rs3_workbench.db.guides import delete_guide, delete_page, save_guide, save_page
+from rs3_workbench.db.guides import (
+    delete_guide,
+    delete_page,
+    may_replace,
+    note_titles,
+    removed_title,
+    save_guide,
+    save_page,
+)
 from rs3_workbench.db.knowledge import (
     BUCKET_TABLES,
     add_alias,
@@ -192,7 +199,9 @@ def _is_same_page(one: RenderedPage, other: RenderedPage) -> bool:
 class _Tracked:
     """What is held locally, i.e. what a wiki change could possibly affect."""
 
-    guides: set[str]
+    # Quest -> every title that its guide depends on: those it is asked for by, which can have led
+    # elsewhere or nowhere, and those that they led to.
+    guides: dict[str, set[str]]
     pages: set[str]
     revids: dict[str, int | None]
     # Title -> page id, where known.
@@ -223,7 +232,8 @@ class _Changes:
 
 @dataclass
 class _Plan:
-    guides: list[QuickGuide] = field(default_factory=list)
+    # By the quest that each was held for. What becomes of them is decided when they are published.
+    guides: dict[str, QuickGuide] = field(default_factory=dict)
     pages: list[WikiPage] = field(default_factory=list)
     order: QuestOrder | None = None
     removed_guides: set[str] = field(default_factory=set)
@@ -406,9 +416,7 @@ class WikiSync:
             return plan.renamed.get(title, title)
 
         guides = {
-            quest
-            for quest in tracked.guides
-            if quest in suspects or quest + QUICK_GUIDE_SUFFIX in suspects
+            quest for quest, titles in tracked.guides.items() if not titles.isdisjoint(suspects)
         } | tracked.stale_guides
         pages = tracked.pages & suspects
         if guides or pages:
@@ -424,7 +432,13 @@ class WikiSync:
                 {*homes.values(), *quests.values(), *map(current, pages)}
             )
             for quest in sorted(guides):
-                self._plan_guide(quest, sources[quests[quest]], sources[homes[quest]], plan, report)
+                guide_source = sources[homes[quest]]
+                if guide_source is None:
+                    plan.removed_guides.add(quest)
+                    continue
+                plan.guides[quest] = parse_quick_guide(
+                    sources[quests[quest]], guide_source, quests[quest]
+                )
             for title in sorted(pages):
                 source = sources[current(title)]
                 if source is None:
@@ -488,25 +502,26 @@ class WikiSync:
                 renamed.setdefault(old, move.target)
         return {old: new for old, new in renamed.items() if new != old}
 
-    @staticmethod
-    def _plan_guide(
-        quest: str,
-        quest_source: PageSource | None,
-        source: PageSource | None,
-        plan: _Plan,
-        report: SyncReport,
-    ) -> None:
-        if source is None:
-            plan.removed_guides.add(quest)
-            return
-        guide = parse_quick_guide(quest_source, source)
-        if not guide.is_usable:
-            # Better an old guide than an empty one: this is an unfamiliar layout, not an edit.
-            report.warnings.append(f"Kept the cached guide for {quest}: no steps found in the new")
-            return
-        plan.guides.append(guide)
-        if guide.quest_page != quest:
-            plan.removed_guides.add(quest)
+    def _publish_guides(self, conn: sqlite3.Connection, plan: _Plan, report: SyncReport) -> None:
+        """To be called with the catalogue up to date, as that says what was removed."""
+        usable = []
+        for quest, guide in plan.guides.items():
+            if removed_title(conn, guide.titles | {quest}):
+                plan.removed_guides.add(quest)  # whatever there is to read under that name
+            elif may_replace(conn, quest, guide):
+                usable.append(guide)
+                if guide.quest_page != quest:
+                    plan.removed_guides.add(quest)
+            else:
+                report.warnings.append(
+                    f"Kept the cached guide for {quest}: no steps found in the new"
+                )
+                note_titles(conn, quest, guide.overview_page, guide)
+        for quest in plan.removed_guides:
+            delete_guide(conn, quest)
+        for guide in usable:
+            save_guide(conn, guide, origin="wiki", fetched_at=self._clock())
+        report.guides_refreshed = [guide.quest_page for guide in usable]
 
     def _publish(
         self,
@@ -518,12 +533,8 @@ class WikiSync:
     ) -> None:
         now = self._clock()
         with self._publishing(slot) as conn:
-            for quest in plan.removed_guides:
-                delete_guide(conn, quest)
             for title in plan.removed_pages:
                 delete_page(conn, title)
-            for guide in plan.guides:
-                save_guide(conn, guide, origin="wiki", fetched_at=now)
             for page in plan.pages:
                 save_page(conn, page, fetched_at=now)
             if plan.order:
@@ -532,6 +543,7 @@ class WikiSync:
                 report.bucket_rows[bucket] = replace_bucket_scope(
                     conn, bucket, "page_name", scope, rows
                 )
+            self._publish_guides(conn, plan, report)
             if report.mode == "incremental":
                 delete_articles(conn, changes.all_titles)
             else:
@@ -548,7 +560,6 @@ class WikiSync:
             set_state(conn, WATERMARK, watermark.model_dump())
             if report.needs_full_bucket_sync:
                 _mark_buckets_stale(conn)
-        report.guides_refreshed = [guide.quest_page for guide in plan.guides]
         refreshed = [*plan.pages, *([plan.order] if plan.order else [])]
         report.pages_refreshed = list(dict.fromkeys(page.page_name for page in refreshed))
         report.removed = sorted(plan.removed_guides | plan.removed_pages)
@@ -663,28 +674,47 @@ class WikiSync:
         return {name for name, state in states.items() if state.get("coverage") != "full"}
 
     async def fetch_guide(self, quest: str) -> QuickGuide:
-        """A live copy, saved only once it is known to have steps to follow.
+        """A live copy, saved only once it is known to have steps to follow, or subquests that do.
 
         A guide that can't be read leaves the saved copy, if any, as the one in use. Quests that
-        were removed from the game are refused, whether asked for directly or by a redirect.
+        were removed from the game are refused, whether asked for directly or by a redirect of
+        either page. A saved copy then says so too, and isn't used any more. It also keeps up with
+        where the pages lead if there is nothing else to be had from them.
         """
+        quest = quest.removesuffix(QUICK_GUIDE_SUFFIX)
         with self._db.read() as conn:
-            _refuse_removed(conn, quest)
-        guide = await self._pages.fetch_guide(quest)
-        if not guide.is_usable:
-            raise NotFoundError(
-                f"The quick guide for {guide.quest_page} has no checklist to follow"
-            )
+            if is_removed_quest(conn, quest):
+                raise _removed(quest)
+        overview, source = await self._pages.fetch_guide_sources(quest)
+        overview_page = overview.title if overview else None
+        guide = parse_quick_guide(overview, source, quest) if source else None
 
-        def publish() -> None:
+        def publish() -> QuickGuide | NotFoundError:
             with self._db.write() as conn:
-                _refuse_removed(conn, guide.quest_page)
-                save_guide(conn, guide, origin="wiki", fetched_at=self._clock())
+                # Also by the name that was asked for: that may have been removed since.
+                titles = {quest, overview_page or quest} | (guide.titles if guide else set())
+                removed = removed_title(conn, titles)
+                if removed or guide is None or not may_replace(conn, quest, guide):
+                    note_titles(conn, quest, overview_page, guide)
+                    if removed:
+                        return _removed(removed)
+                    if guide is None:
+                        return NotFoundError(f"The wiki has no quick guide for '{quest}'")
+                    return NotFoundError(
+                        f"The quick guide for {guide.quest_page} has no checklist to follow"
+                    )
                 if guide.quest_page != quest:
+                    delete_guide(conn, quest)  # from when it still had pages of its own
+                save_guide(conn, guide, origin="wiki", fetched_at=self._clock())
+                # Where the two pages lead to different quests, the title is a name of neither.
+                if guide.quest_page != quest and guide.overview_page in (None, guide.quest_page):
                     add_alias(conn, quest, guide.quest_page, "redirect")
+                return guide
 
-        await asyncio.to_thread(publish)
-        return guide
+        result = await asyncio.to_thread(publish)
+        if isinstance(result, NotFoundError):
+            raise result  # out here, as in there it would undo the notes
+        return result
 
     async def fetch_page(self, title: str) -> WikiPage:
         page = await self._pages.fetch_page(title)
@@ -809,9 +839,8 @@ def _article(saved: SavedArticle, *, from_cache: bool) -> WikiArticle:
     )
 
 
-def _refuse_removed(conn: sqlite3.Connection, quest: str) -> None:
-    if is_removed_quest(conn, quest.removesuffix(QUICK_GUIDE_SUFFIX)):
-        raise NotFoundError(f"{quest} was removed from the game")
+def _removed(quest: str) -> NotFoundError:
+    return NotFoundError(f"{quest} was removed from the game")
 
 
 def _change_list(payload: dict[str, Any]) -> list[dict[str, Any]]:
@@ -856,15 +885,27 @@ def _merge_partial(
 def _load_tracked(conn: sqlite3.Connection, *, stale_before: datetime) -> _Tracked:
     revids: dict[str, int | None] = {}
     page_ids: dict[str, int] = {}
-    guides: set[str] = set()
+    guides: dict[str, set[str]] = {}
     stale: set[str] = set()
+
+    def hold(title: str, revid: int | None) -> None:
+        """Of several copies, the older one is the one that shows a change. None is for a page
+        that wasn't there, or isn't known: whatever is there now counts as a change."""
+        held = revids.get(title, revid)
+        revids[title] = None if held is None or revid is None else min(held, revid)
+
     for row in conn.execute("SELECT * FROM quest_quick_guides"):
-        guides.add(row["quest_page"])
-        revids[row["guide_title"]] = row["source_revid"]
+        quest = row["quest_page"]
+        by_guide, by_overview = {quest + QUICK_GUIDE_SUFFIX, row["guide_title"]}, {quest}
+        if row["overview_page"]:
+            by_overview.add(row["overview_page"])
+        guides[quest] = by_guide | by_overview
+        for title in by_guide:
+            hold(title, row["source_revid"])
+        for title in by_overview:
+            hold(title, row["quest_revid"])
         if row["source_page_id"]:
             page_ids[row["guide_title"]] = row["source_page_id"]
-        if row["quest_revid"] is not None:
-            revids[row["quest_page"]] = row["quest_revid"]
         if row["parser_version"] != PARSER_VERSION or parse_iso(row["fetched_at"]) < stale_before:
             stale.add(row["quest_page"])
     pages = set()

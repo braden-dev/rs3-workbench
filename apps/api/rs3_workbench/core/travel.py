@@ -41,13 +41,14 @@ class TravelResolver:
         self._db = knowledge
 
     def search(self, query: str, account: Account, limit: int = 12) -> list[TravelOption]:
-        """Teleports whose area, alias, name or tag matches what was typed."""
+        """Teleports whose area, alias, name or tag matches what was typed. If none does, those
+        for the places it mentions: nothing goes to "Falador west mine", but plenty to Falador."""
         wanted = normalise_name(query)
         scored = []
         for teleport in self._teleports():
             if (hit := _match_query(teleport, wanted)) is not None:
                 scored.append((hit[0], _option(teleport, account, hit[1])))
-        return _ranked(scored, limit)
+        return _ranked(scored, limit) or self.for_text(query, account, limit)
 
     def for_text(self, text: str, account: Account, limit: int = 6) -> list[TravelOption]:
         """Teleports for places *mentioned* in a sentence, such as a quest step."""

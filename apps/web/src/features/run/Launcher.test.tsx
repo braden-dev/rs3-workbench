@@ -374,6 +374,89 @@ test("with a run going, quests are a tap away and one can be a detour from it", 
   expect(button("Active Run").getAttribute("aria-pressed")).toBe("true");
 });
 
+// ---------------------------------------------------------- quests that are only subquests
+
+const DOD = "Dimension of Disaster";
+const part = (title: string) => ({
+  title,
+  page: `${DOD}: ${title}`,
+  url: `https://runescape.wiki/w/Dimension_of_Disaster:_${title.replaceAll(" ", "_")}`,
+});
+const HUB = {
+  quest_page: DOD,
+  url: "https://runescape.wiki/w/Dimension_of_Disaster",
+  subquests: [part("Coin of the Realm"), part("Demon Slayer"), part("Curse of Arrav")],
+};
+const WITH_HUB = [
+  ...QUESTS,
+  quest(DOD),
+  quest(`${DOD}: Coin of the Realm`, { quest_type: "subquest", progress: "COMPLETED" }),
+  quest(`${DOD}: Demon Slayer`, {
+    quest_type: "subquest",
+    progress: "NOT_STARTED",
+    eligible: false,
+    locked_reasons: ["Needs 1,000 pieces of eight"],
+  }),
+];
+const picker = () => screen.getByRole("region", { name: `Subquests of ${DOD}` });
+const row = () => screen.getByRole("button", { name: /^Dimension of Disaster(?!:)/ });
+const launches = () => requests("POST /api/quests/launch").map((r) => r.body);
+
+test("a quest that is only subquests offers those, below its own row", async () => {
+  server.answers["POST /api/quests/launch"] = HUB;
+  show({ quests: WITH_HUB });
+  await waitFor(() => expect(listed()).toHaveLength(9));
+  fireEvent.click(row());
+  await screen.findByRole("region", { name: `Subquests of ${DOD}` });
+  expect(picker().closest("li")!.contains(row())).toBe(true);
+  expect(row().getAttribute("aria-expanded")).toBe("true");
+  expect(document.querySelector(".toast")).toBeNull();
+  const parts = within(picker()).getAllByRole("listitem").map((item) => item.textContent);
+  expect(parts).toEqual([
+    "Coin of the RealmDoneStart run",
+    "Demon SlayerLockedStart run",
+    "Curse of ArravStart run", // not in the catalogue, so nothing is known of it
+  ]);
+  const overview = within(picker()).getByRole<HTMLAnchorElement>("link", { name: "Wiki overview" });
+  expect(overview.href).toBe(HUB.url);
+
+  // Pressing the row again folds it, and asks nobody anything.
+  fireEvent.click(row());
+  expect(screen.queryByRole("region", { name: /^Subquests/ })).toBeNull();
+  expect(row().getAttribute("aria-expanded")).toBeNull();
+  expect(launches()).toHaveLength(1);
+});
+
+test("a subquest is started with one click, as a detour if that is asked for", async () => {
+  server.answers["POST /api/quests/launch"] = HUB;
+  show({ quests: WITH_HUB, runs: [RUN] });
+  await screen.findByRole("heading", { name: "Plague City" });
+  click("Browse Quests");
+  await waitFor(() => expect(listed()).toHaveLength(9));
+  fireEvent.click(row());
+  await screen.findByRole("region", { name: `Subquests of ${DOD}` });
+  fireEvent.click(screen.getByRole("checkbox", { name: /As detour from Plague City/ }));
+  server.answers["POST /api/quests/launch"] = RUN;
+  click("Start run: Curse of Arrav");
+  await screen.findByRole("heading", { name: "Plague City" });
+  expect(launches()).toEqual([
+    { quest: DOD, parent_run_id: null, expected_version: null },
+    { quest: `${DOD}: Curse of Arrav`, parent_run_id: "run-1", expected_version: 7 },
+  ]);
+  expect(button("Active Run").getAttribute("aria-pressed")).toBe("true");
+});
+
+test("a quest looked up by name can turn out to be only subquests too", async () => {
+  server.answers["POST /api/quests/launch"] = HUB;
+  show();
+  await waitFor(() => expect(listed()).toHaveLength(6));
+  search("dimension of disaster");
+  fireEvent.click(await screen.findByRole("button", { name: /guide on the wiki/ }));
+  await screen.findByRole("region", { name: `Subquests of ${DOD}` });
+  click("Close subquests");
+  expect(screen.queryByRole("region", { name: /^Subquests/ })).toBeNull();
+});
+
 test("there are four tabs, and settings have one of their own", async () => {
   show();
   await waitFor(() => expect(listed()).toHaveLength(6));

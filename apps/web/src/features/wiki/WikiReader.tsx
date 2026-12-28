@@ -1,12 +1,18 @@
 import {
+  createContext,
   memo,
   useCallback,
+  useContext,
   useEffect,
+  useId,
   useLayoutEffect,
+  useMemo,
+  useReducer,
   useRef,
   useState,
   type MouseEvent,
   type ReactNode,
+  type RefObject,
 } from "react";
 import type { WikiArticle } from "../../api/client";
 import { useWikiArticle } from "../../api/hooks";
@@ -16,90 +22,198 @@ import { useWorkspace } from "../../state/workspace";
 import { Pending } from "../../ui/bits";
 import { formatAgo, useNow } from "../../ui/format";
 import { Icon } from "../../ui/icons";
-import { isOnWiki, isPlainClick, wikiUrl, type Place } from "./links";
+import {
+  isOnWiki,
+  isPlainClick,
+  keepFromScrolling,
+  openingOf,
+  wikiUrl,
+  type Opening,
+  type Place,
+} from "./links";
 import { ID_PREFIX, sanitise } from "./sanitise";
+import {
+  activeTab,
+  changeTabs,
+  MAX_TABS,
+  NO_TABS,
+  placeOf,
+  type TabAction,
+  type WikiTab,
+  type WikiTabs,
+} from "./tabs";
+import { watchTables } from "./tables";
 import { WikiReaderContext } from "./WikiLink";
+import { tabId, WikiTabStrip } from "./WikiTabStrip";
 import "./wiki.css";
 
-const MAX_TRAIL = 50;
+interface WikiState extends WikiTabs {
+  /** Undefined when nothing is open. */
+  active: WikiTab | undefined;
+  change: (action: TabAction) => void;
+  read: (place: Place, opening: Opening) => void;
+  /** Beside the work, in the place of the side panel. Otherwise, if on screen, it covers all. */
+  isDocked: boolean;
+  /** Brings back what is open. */
+  show: () => void;
+  /** Puts it out of sight. The tabs stay as they are. */
+  hide: () => void;
+  /** The same, to get to the side panel. */
+  showAside: () => void;
+  /** What the reader is in, wherever that is by now. */
+  panel: RefObject<HTMLElement | null>;
+  /** Whether the focus was in a reader as it went, for the one that takes its place. */
+  hadFocus: RefObject<boolean>;
+  /** How far down each place was left. */
+  scrolledTo: WeakMap<Place, number>;
+}
 
-/** Where the reader has been, and which of those is on screen. */
-interface Trail {
-  places: Place[];
-  index: number;
+const WikiStateContext = createContext<WikiState | null>(null);
+
+export function useWiki(): WikiState {
+  const state = useContext(WikiStateContext);
+  if (!state) throw new Error("useWiki needs a WikiReaderProvider");
+  return state;
 }
 
 /**
- * Lets every `WikiLink` below open its article in the app. The reader covers the side panel, so
- * the run stays in reach next to it. On narrow screens it covers everything.
+ * Keeps the articles that are open, and lets every `WikiLink` below open more. On wide screens
+ * `WikiSplit` shows them beside the work. On narrow ones they cover everything, from here.
  */
 export function WikiReaderProvider({ children }: { children: ReactNode }) {
-  const { isNarrow } = useWorkspace();
-  const [trail, setTrail] = useState<Trail | null>(null);
+  const { isNarrow, isWikiShown, setWikiShown, setAsideOpen } = useWorkspace();
+  const notify = useNotify();
+  const [state, change] = useReducer(changeTabs, NO_TABS);
+  const [scrolledTo] = useState(() => new WeakMap<Place, number>());
+  const panel = useRef<HTMLElement>(null);
+  const hadFocus = useRef(false);
+  const opener = useRef<Element | null>(null);
+  const active = activeTab(state);
+  const isOpen = isWikiShown && active !== undefined;
+  const isModal = isOpen && isNarrow;
+  const isFull = state.tabs.length >= MAX_TABS;
+
+  const show = useCallback(() => {
+    opener.current = document.activeElement;
+    setWikiShown(true);
+  }, [setWikiShown]);
+  const hide = useCallback(() => setWikiShown(false), [setWikiShown]);
+  const showAside = useCallback(() => {
+    opener.current = null; // going on from there, not from the link that was followed
+    setWikiShown(false);
+    if (isNarrow) setAsideOpen(true); // it is a drawer there, and otherwise in view already
+  }, [isNarrow, setWikiShown, setAsideOpen]);
   const read = useCallback(
-    (place: Place) =>
-      setTrail((trail) => {
-        const places = trail ? trail.places.slice(0, trail.index + 1) : [];
-        const next = [...places, place].slice(-MAX_TRAIL);
-        return { places: next, index: next.length - 1 };
-      }),
-    [],
+    (place: Place, opening: Opening) => {
+      if (opening === "here") change({ type: "read", place });
+      else if (isFull) notify(`${MAX_TABS} wiki tabs are open already. Close one to open another.`);
+      else change({ type: "open", place, isActive: !isOpen });
+      if (!isOpen) show();
+    },
+    [isFull, isOpen, notify, show],
   );
-  const move = useCallback(
-    (by: number) => setTrail((trail) => trail && { ...trail, index: trail.index + by }),
-    [],
+
+  // Given back when it goes, unless it is being used elsewhere by then.
+  useEffect(() => {
+    if (!isOpen) return;
+    panel.current?.focus({ preventScroll: true });
+    return () => {
+      const others = [".wiki-reopen", ".aside-toggle"].map((name) => document.querySelector(name));
+      const targets = [opener.current, ...others];
+      for (const target of targets) {
+        if (document.activeElement && document.activeElement !== document.body) return;
+        if (target instanceof HTMLElement) target.focus({ preventScroll: true });
+      }
+    };
+  }, [isOpen]);
+
+  const value = useMemo(
+    () => ({
+      ...state,
+      active,
+      change,
+      read,
+      isDocked: isOpen && !isNarrow,
+      show,
+      hide,
+      showAside,
+      panel,
+      hadFocus,
+      scrolledTo,
+    }),
+    [state, active, read, isOpen, isNarrow, show, hide, showAside, scrolledTo],
   );
-  const close = useCallback(() => setTrail(null), []);
   return (
     <WikiReaderContext value={read}>
-      <div className="wiki-behind" inert={isNarrow && trail !== null}>
-        {children}
-      </div>
-      {trail && (
-        <Reader trail={trail} isModal={isNarrow} onRead={read} onMove={move} onClose={close} />
-      )}
+      <WikiStateContext value={value}>
+        <div className="wiki-behind" inert={isModal}>
+          {children}
+        </div>
+        {isModal && <WikiReader isModal />}
+      </WikiStateContext>
     </WikiReaderContext>
   );
 }
 
-interface ReaderProps {
-  trail: Trail;
-  isModal: boolean;
-  onRead: (place: Place) => void;
-  onMove: (by: number) => void;
-  onClose: () => void;
+/** The open articles, of which one is on screen. */
+export function WikiReader({ isModal = false }: { isModal?: boolean }) {
+  const { active } = useWiki();
+  return active ? <Reader tab={active} isModal={isModal} /> : null;
 }
 
-function Reader({ trail, isModal, onRead, onMove, onClose }: ReaderProps) {
-  const place = trail.places[trail.index]!;
+function Reader({ tab, isModal }: { tab: WikiTab; isModal: boolean }) {
+  const { tabs, activeId, change, read, hide, showAside, panel, hadFocus, scrolledTo } = useWiki();
+  const place = placeOf(tab);
   const { data: article, error, refetch } = useWikiArticle(place.page);
-  const panel = useRef<HTMLElement>(null);
+  const panelId = useId();
   const scroller = useRef<HTMLDivElement>(null);
-  const scrolledTo = useRef(new WeakMap<Place, number>());
-  const [isListOpen, setListOpen] = useState(false);
   const title = article?.title ?? place.page;
+  const hasStrip = tabs.length > 1;
+  // By place, so that it is closed again wherever one goes from here.
+  const [listedPlace, setListedPlace] = useState<Place | null>(null);
+  const isListOpen = listedPlace === place;
+  const listToggle = useRef<HTMLButtonElement>(null);
 
-  // Given back when it closes, unless it is being used elsewhere by then.
-  const [opener] = useState(() => document.activeElement);
-  useEffect(() => {
-    panel.current?.focus();
+  const holdFocus = useCallback(() => panel.current?.focus({ preventScroll: true }), [panel]);
+
+  // A window that is resized puts it somewhere else, which makes a new one.
+  useLayoutEffect(() => {
+    const element = panel.current;
+    if (hadFocus.current || isModal) holdFocus();
     return () => {
-      const isLost = !document.activeElement || document.activeElement === document.body;
-      if (isLost && opener instanceof HTMLElement && opener.isConnected) opener.focus();
+      hadFocus.current = element?.contains(document.activeElement) ?? false;
     };
-  }, [opener]);
+  }, [isModal, panel, hadFocus, holdFocus]);
+
+  // Whoever closes a tab goes on from the one that is left on screen.
+  const wasInStrip = useRef(false);
+  useLayoutEffect(() => {
+    if (wasInStrip.current && !panel.current?.contains(document.activeElement)) {
+      const next = document.getElementById(tabId(panelId, activeId ?? 0));
+      (next ?? panel.current)?.focus({ preventScroll: true });
+    }
+    wasInStrip.current = false;
+  }, [tabs, activeId, panel, panelId]);
+  const close = (id: number) => {
+    wasInStrip.current = document.activeElement?.closest(".wiki-tabs") != null;
+    change({ type: "close", id });
+  };
 
   useEffect(() => {
     // Before the side panel hears of it, which would close as well.
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
+      // Beside the work, it is only meant for this when it comes from here.
+      if (!isModal && !panel.current?.contains(document.activeElement)) return;
       event.stopPropagation();
-      if (isListOpen) setListOpen(false);
-      else onClose();
+      if (!isListOpen) return hide();
+      // Before the entry that has it is gone, or the next Escape wouldn't come from here.
+      if (document.activeElement?.closest(".wiki-contents")) listToggle.current?.focus();
+      setListedPlace(null);
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [isListOpen, onClose]);
+  }, [isListOpen, isModal, hide, panel]);
 
   const jumpTo = useCallback((anchor: string, behavior: ScrollBehavior) => {
     const heading = document.getElementById(ID_PREFIX + anchor);
@@ -112,31 +226,65 @@ function Reader({ trail, isModal, onRead, onMove, onClose }: ReaderProps) {
   const html = article?.html;
   useLayoutEffect(() => {
     if (!html || !scroller.current) return;
-    const before = scrolledTo.current.get(place);
+    const before = scrolledTo.get(place);
     scroller.current.scrollTop = before ?? 0;
     if (before === undefined && place.anchor) jumpTo(place.anchor, "auto");
-  }, [place, html, jumpTo]);
+  }, [place, html, jumpTo, scrolledTo]);
 
+  // At most once a frame, and never in the way of the scrolling itself.
+  useEffect(() => {
+    const element = scroller.current;
+    if (!html || !element) return;
+    let frame = 0;
+    const onScroll = () => {
+      frame ||= requestAnimationFrame(() => {
+        frame = 0;
+        scrolledTo.set(place, element.scrollTop);
+      });
+    };
+    element.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      element.removeEventListener("scroll", onScroll);
+      cancelAnimationFrame(frame); // by now it would be about another article
+    };
+  }, [place, html, scrolledTo]);
+
+  const follow = useCallback(
+    (next: Place, opening: Opening) => {
+      if (opening === "here") holdFocus(); // the link that has it goes away with its article
+      read(next, opening);
+    },
+    [read, holdFocus],
+  );
   const move = (by: number) => {
-    setListOpen(false);
-    onMove(by);
+    if (!tab.places[tab.index + 2 * by]) holdFocus(); // nor can a button that is off keep it
+    change({ type: "move", by });
   };
   return (
     <section
       ref={panel}
       tabIndex={-1}
-      role="dialog"
+      role={isModal ? "dialog" : "region"}
       aria-modal={isModal || undefined}
       aria-label={`${title}, on the RuneScape Wiki`}
-      className="wiki-reader"
+      className={isModal ? "wiki-reader wiki-reader-modal" : "wiki-reader"}
     >
+      {hasStrip && (
+        <WikiTabStrip
+          tabs={tabs}
+          activeId={activeId}
+          panelId={panelId}
+          onActivate={(id) => change({ type: "activate", id })}
+          onClose={close}
+        />
+      )}
       <header className="wiki-bar">
         <button
           type="button"
           className="icon-button quiet"
           aria-label="Back"
           title="Back"
-          disabled={trail.index === 0}
+          disabled={tab.index === 0}
           onClick={() => move(-1)}
         >
           <Icon name="arrow-left" />
@@ -146,7 +294,7 @@ function Reader({ trail, isModal, onRead, onMove, onClose }: ReaderProps) {
           className="icon-button quiet"
           aria-label="Forward"
           title="Forward"
-          disabled={trail.index === trail.places.length - 1}
+          disabled={tab.index === tab.places.length - 1}
           onClick={() => move(1)}
         >
           <Icon name="arrow-right" />
@@ -154,9 +302,11 @@ function Reader({ trail, isModal, onRead, onMove, onClose }: ReaderProps) {
         <h2 title={title}>{title}</h2>
         {article && article.sections.length > 0 && (
           <button
+            ref={listToggle}
             type="button"
+            title="Contents"
             aria-expanded={isListOpen}
-            onClick={() => setListOpen((isOpen) => !isOpen)}
+            onClick={() => setListedPlace(isListOpen ? null : place)}
           >
             <Icon name="list" />
             <span className="wiki-bar-label">Contents</span>
@@ -165,10 +315,19 @@ function Reader({ trail, isModal, onRead, onMove, onClose }: ReaderProps) {
         <LiveLink url={wikiUrl(article?.page ?? place.page, place.anchor)} />
         <button
           type="button"
+          className="wiki-to-aside"
+          title="Put the wiki aside for now"
+          onClick={showAside}
+        >
+          <Icon name="map-pin" />
+          <span className="wiki-bar-label">Get &amp; Go / Ask</span>
+        </button>
+        <button
+          type="button"
           className="icon-button quiet"
           aria-label="Close the wiki"
-          title="Close (Esc)"
-          onClick={onClose}
+          title={hasStrip ? "Close all tabs" : "Close"}
+          onClick={() => change({ type: "close-all" })}
         >
           <Icon name="x" />
         </button>
@@ -176,7 +335,8 @@ function Reader({ trail, isModal, onRead, onMove, onClose }: ReaderProps) {
           <Contents
             sections={article.sections}
             onChoose={(anchor) => {
-              setListOpen(false);
+              holdFocus();
+              setListedPlace(null);
               const isCalm = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
               jumpTo(anchor, isCalm ? "auto" : "smooth");
             }}
@@ -185,14 +345,14 @@ function Reader({ trail, isModal, onRead, onMove, onClose }: ReaderProps) {
       </header>
       <div
         ref={scroller}
+        id={panelId}
+        role={hasStrip ? "tabpanel" : undefined}
+        aria-labelledby={hasStrip ? tabId(panelId, tab.id) : undefined}
         className="wiki-scroller"
-        onScroll={(event) => {
-          if (html) scrolledTo.current.set(place, event.currentTarget.scrollTop);
-        }}
       >
         {article ? (
           <>
-            <Article html={article.html} onRead={onRead} />
+            <Article html={article.html} onRead={follow} />
             <Source article={article} />
           </>
         ) : (
@@ -248,25 +408,40 @@ function LiveLink({ url }: { url: string }) {
  * articles say so in `data-wiki-page`, and open here. */
 const Article = memo(function Article({ html, onRead }: {
   html: string;
-  onRead: (place: Place) => void;
+  onRead: (place: Place, opening: Opening) => void;
 }) {
   const notify = useNotify();
   const content = useRef<HTMLElement>(null);
   // Before the reader looks for the heading to scroll to, which a parent's effect does later.
   useLayoutEffect(() => content.current?.replaceChildren(sanitise(html)), [html]);
+  // Also before that, as it can change how far down the heading is.
+  useLayoutEffect(() => (content.current ? watchTables(content.current) : undefined), [html]);
+  const linkOf = (event: MouseEvent) =>
+    event.target instanceof Element ? event.target.closest("a") : null;
   const followLink = (event: MouseEvent) => {
-    const link = event.target instanceof Element && event.target.closest("a");
-    if (!link || !isPlainClick(event)) return;
+    const link = linkOf(event);
+    if (!link) return;
     const { wikiPage, wikiAnchor } = link.dataset;
-    if (wikiPage) {
+    const opening = openingOf(event);
+    if (wikiPage && opening) {
       event.preventDefault();
-      onRead({ page: wikiPage, ...(wikiAnchor && { anchor: wikiAnchor }) });
-    } else if (isDesktop && isOnWiki(link.href)) {
+      onRead({ page: wikiPage, ...(wikiAnchor && { anchor: wikiAnchor }) }, opening);
+    } else if (isDesktop && isOnWiki(link.href) && isPlainClick(event)) {
       event.preventDefault(); // a page's history, say
       desktop.openWikiWindow(link.href).catch(notify);
     }
   };
-  return <article ref={content} className="wiki-article" onClick={followLink} />;
+  return (
+    <article
+      ref={content}
+      className="wiki-article"
+      onClick={followLink}
+      onAuxClick={followLink}
+      onMouseDown={(event) => {
+        if (linkOf(event)?.dataset.wikiPage) keepFromScrolling(event);
+      }}
+    />
+  );
 });
 
 function Source({ article }: { article: WikiArticle }) {

@@ -3,6 +3,7 @@
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from rs3_workbench.adapters.quest_order import OPTIMAL_ORDER_PAGE
@@ -16,6 +17,7 @@ from rs3_workbench.modules.quests.catalogue import QuestSummary, QuestType, Sort
 from rs3_workbench.modules.quests.service import (
     LaunchRequest,
     PrepReport,
+    QuestHub,
     QuestService,
 )
 
@@ -81,9 +83,19 @@ class QuestsModule:
         async def prep(ctx: AccountDep, quest: QuestName) -> PrepReport:
             return service.prep(ctx, await service.guide(quest))
 
-        @router.post("/quests/launch", status_code=201)
-        async def launch(ctx: AccountDep, request: LaunchRequest) -> Run:
-            return await service.launch(ctx, request)
+        @router.post(
+            "/quests/launch",
+            status_code=201,
+            response_model=Run,
+            responses={
+                200: {"model": QuestHub, "description": "Nothing started: one of these can be"}
+            },
+        )
+        async def launch(ctx: AccountDep, request: LaunchRequest) -> Run | JSONResponse:
+            result = await service.launch(ctx, request)
+            if isinstance(result, QuestHub):
+                return JSONResponse(result.model_dump(mode="json"))
+            return result
 
         @router.get("/quests/runs/{run_id}/prep")
         def prep_for_run(ctx: AccountDep, run_id: str) -> PrepReport:
@@ -186,6 +198,7 @@ def quest_card(prep: PrepReport) -> EvidenceCard:
     facts += [f"Requirement ({check.status}): {check.label}" for check in prep.requirements]
     facts += [f"Item: {item.text}" for item in prep.items]
     facts += [f"Fight: {kill}" for kill in prep.kills]
+    facts += [f"Subquest, with a guide of its own: {part.page}" for part in prep.subquests]
     return EvidenceCard(
         kind="quest",
         title=f"Quest: {prep.quest_page}",

@@ -22,7 +22,10 @@
   --unknown: #a9bccb;
   --radius: 10px;
   --radius-small: 7px;
-  --shadow: 0 1px 2px rgb(0 0 0 / 0.35), 0 6px 18px rgb(0 0 0 / 0.18);
+  /* Never blurred on what stays on screen. The desktop app draws without the graphics card on
+     Linux, and draws all blur in view again for each step that anything is scrolled: at four times
+     the cost of everything else together, for something hardly to be seen on a dark page. */
+  --shadow: 0 1px 0 rgb(0 0 0 / 0.35);
   --gap: 0.75rem;
   /* The top bar on wide screens, which the side panel starts below. */
   --bar: 46px;
@@ -708,6 +711,21 @@ summary > * {
   flex: 1;
 }
 
+.wiki-reopen {
+  flex: none;
+  justify-self: start;
+  align-self: flex-start;
+  min-height: 1.9rem;
+  padding-block: 0.15rem;
+  border-color: color-mix(in srgb, var(--gold) 35%, transparent);
+  border-radius: 99px;
+  font-size: 0.88rem;
+}
+
+.wiki-reopen .icon {
+  color: var(--gold);
+}
+
 /* `state/workspace.tsx` has this very condition too. */
 @media (width < 54rem) {
   .aside[data-panel="go"] .ask,
@@ -769,6 +787,11 @@ summary > * {
     background: var(--aside-bg);
   }
 
+  /* `features/wiki/WikiSplit.tsx` keeps the share within what leaves both enough. */
+  .workspace-wiki {
+    grid-template-columns: minmax(20rem, 1fr) auto minmax(20rem, var(--wiki-share));
+  }
+
   .primary {
     align-self: stretch;
     border-inline-end: 1px solid var(--line);
@@ -792,6 +815,10 @@ summary > * {
     border-radius: 0;
     box-shadow: none;
     animation: none;
+  }
+
+  .aside[hidden] {
+    display: none;
   }
 
   .aside > .panel {
@@ -1273,13 +1300,13 @@ p.notice:has(.link) {
   box-shadow: var(--shadow);
 }
 
-.quest-list li {
+.quest-list > li {
   /* Hundreds of rows, of which a dozen are on screen. */
   contain-intrinsic-size: auto 3.6rem;
   content-visibility: auto;
 }
 
-.quest-list li + li {
+.quest-list > li + li {
   border-top: 1px solid var(--line);
 }
 
@@ -1297,6 +1324,54 @@ p.notice:has(.link) {
 
 .quest:focus-visible {
   outline-offset: -2px;
+}
+
+/* What a quest with only subquests unfolds into. */
+.quest[aria-expanded="true"] {
+  background: var(--bg-elevated);
+}
+
+.quest-list .subquests {
+  padding: 0.35rem 0.8rem 0.7rem 3.7rem;
+  background: var(--bg-elevated);
+}
+
+.subquests header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.2rem 0.75rem;
+  margin-bottom: 0.35rem;
+}
+
+.subquests header p {
+  flex: 1 1 14rem;
+  color: var(--muted);
+}
+
+.subquests header .icon-button {
+  min-height: 1.75rem;
+}
+
+.subquests li {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding-block: 0.25rem;
+}
+
+.subquests li + li {
+  border-top: 1px solid var(--line);
+}
+
+.subquest-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.subquests li button {
+  flex: none;
+  min-height: 1.9rem;
 }
 
 .quest-rank {
@@ -1449,6 +1524,10 @@ p.notice:has(.link) {
   .quest-search select {
     flex: none;
   }
+
+  .quest-list .subquests {
+    padding-inline: 0.65rem;
+  }
 }
 
 /* Run ------------------------------------------------------------------------------- */
@@ -1501,9 +1580,7 @@ p.notice:has(.link) {
     color-mix(in srgb, var(--gold) 6%, var(--bg-elevated)),
     var(--bg-elevated) 7rem
   );
-  box-shadow:
-    0 2px 4px rgb(0 0 0 / 0.3),
-    0 12px 36px rgb(0 0 0 / 0.35);
+  box-shadow: var(--shadow);
 }
 
 .step-eyebrow {
@@ -1530,7 +1607,6 @@ p.notice:has(.link) {
 
 .current-step .primary-action {
   padding-inline: 1.2rem;
-  box-shadow: 0 2px 12px color-mix(in srgb, var(--gold) 25%, transparent);
 }
 
 .current-step .primary-action:active:not(:disabled) {
@@ -1920,6 +1996,23 @@ kbd {
   font-variant-numeric: tabular-nums;
 }
 
+/* Places, which unlike the figures above can be pressed. */
+.locations {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.locations .filter {
+  text-align: start;
+}
+
+.locations .icon {
+  width: 0.85rem;
+  height: 0.85rem;
+  color: var(--gold);
+}
+
 .metric-gp {
   --tint: var(--gold);
   color: var(--gold);
@@ -2060,10 +2153,24 @@ kbd {
   gap: 0.6rem;
 }
 
+.recent-items {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.6rem;
+}
+
+.recent-items h3 {
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 500;
+}
+
 .picks {
   gap: 0.35rem;
 }
 
+.recent-items ul,
 .picks ul {
   display: flex;
   flex-wrap: wrap;

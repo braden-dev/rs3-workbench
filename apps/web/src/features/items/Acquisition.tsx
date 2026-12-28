@@ -19,6 +19,13 @@ const METHOD_LABELS: Record<Route["method"], string> = {
   drop: "Drop",
 };
 
+/** The wiki calls these drops as well, though nobody dies for them. */
+const DROP_LABELS: Record<NonNullable<Route["drop_kind"]>, string> = {
+  combat: METHOD_LABELS.drop,
+  gathering: METHOD_LABELS.gather,
+  loot: "Loot",
+};
+
 const RISK_LABELS: Record<Route["risk"]["level"], string> = {
   none_known: "No known risk",
   elevated: "Combat risk",
@@ -272,10 +279,13 @@ function RouteCard({ route, path, isBest }: { route: Route; path: string[]; isBe
   const open = route.requirements.filter((r) => r.status !== "met");
   const able = route.teammates.filter((mate) => mate.status === "met");
   const isRecommended = isBest && route.status === "met";
+  // A server from before 0.2 doesn't say where, and the desktop app can be connected to one.
+  const places = Array.isArray(route.locations) ? route.locations : [];
+  const method = route.drop_kind ? DROP_LABELS[route.drop_kind] : METHOD_LABELS[route.method];
   return (
     <li className={`route route-${route.status}${isRecommended ? " route-best" : ""}`}>
       <div className="route-head">
-        <span className="method">{METHOD_LABELS[route.method]}</span>
+        <span className="method">{method}</span>
         <strong>{route.title}</strong>
         {isRecommended ? (
           <StatusChip status="met" label="Best for you" />
@@ -285,6 +295,7 @@ function RouteCard({ route, path, isBest }: { route: Route; path: string[]; isBe
         <WikiLink url={route.evidence.url} about={route.title} />
       </div>
       <Metrics route={route} />
+      {places.length > 0 && <Locations places={places} />}
       {route.status === "unmet" && route.blocked_by.length > 0 && (
         <p className="route-blocked">{route.blocked_by.join(" · ")}</p>
       )}
@@ -318,6 +329,28 @@ function RouteCard({ route, path, isBest }: { route: Route; path: string[]; isBe
         </p>
       ))}
     </li>
+  );
+}
+
+/** Where to gather it. Each leads to the ways to get there. */
+function Locations({ places }: { places: string[] }) {
+  const { inspect } = useWorkspace();
+  return (
+    <ul className="locations" aria-label="Where">
+      {places.map((place) => (
+        <li key={place}>
+          <button
+            type="button"
+            className="filter"
+            title={`How to get to ${place}`}
+            onClick={() => inspect({ kind: "travel", place })}
+          >
+            <Icon name="map-pin" />
+            {place}
+          </button>
+        </li>
+      ))}
+    </ul>
   );
 }
 

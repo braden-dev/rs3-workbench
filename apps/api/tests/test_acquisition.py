@@ -6,6 +6,8 @@ from typing import Any
 
 import pytest
 
+from rs3_workbench.config import REPO_ROOT
+from rs3_workbench.curated import read_gather_sources
 from rs3_workbench.sync.seed import import_snapshot
 from tests.fakes import Client, FakeUpstream, player_payload, serve_players, serve_prices
 
@@ -118,15 +120,33 @@ def test_shops_use_the_price_the_player_pays(client: Client) -> None:
     assert methods(result)[0] == "shop"
 
 
-def test_hardcore_sees_unknown_risk(client: Client) -> None:
+def add_drops(client: Client, tmp_path: Path, item: str, *drops: dict[str, Any]) -> None:
+    """More sources of an item, as the wiki's drop tables have them."""
+    rows = [
+        {
+            "page_name": drop["Dropped from"].partition("#")[0],
+            "item_name": item,
+            "drop_json": json.dumps({"Rarity": "1/100", "Drop Quantity": "1", **drop}),
+        }
+        for drop in drops
+    ]
+    snapshot = tmp_path / "drops.json"
+    snapshot.write_text(json.dumps({"dropsline": rows}))
+    import_snapshot(client.http.app.state.services.knowledge, snapshot, origin="test")
+
+
+def drops_of(result: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    root = result["root"]
+    routes = [*root["routes"], *root["blocked_routes"]]
+    return {r["evidence"]["page"]: r for r in routes if r["method"] == "drop"}
+
+
+def test_hardcore_sees_unknown_risk(client: Client, tmp_path: Path) -> None:
+    add_drops(client, tmp_path, "Rune bar", {"Dropped from": "Stranger", "Drop type": ["combat"]})
+
     def drop_risk(mode: str) -> dict[str, Any]:
         result = sources(client.add_account(mode[:12], mode), "Rune bar")
-        # Karl has no combat data in the fixtures.
-        return next(
-            r["risk"]
-            for r in [*result["root"]["routes"], *result["root"]["blocked_routes"]]
-            if r["evidence"]["page"] == "Karl"
-        )
+        return drops_of(result)["Stranger"]["risk"]
 
     hardcore, regular = drop_risk("hardcore_ironman"), drop_risk("ironman")
     assert hardcore["level"] == regular["level"] == "unknown"
@@ -240,3 +260,102 @@ def test_batches_round_up_and_tools_are_reused(client: Client) -> None:
     craft = route_of(result, "craft")
     assert craft["batches"] * craft["batch_yield"] >= 7
     assert {node["item"]: node["quantity"] for node in craft["inputs"]}["Iron ore"] == 7
+
+
+def test_what_was_removed_from_the_game_is_no_source(client: Client, tmp_path: Path) -> None:
+    kill = {"Drop type": ["combat"]}
+    names = ["WildyWyrm (2011, historical)", "Orc (historical)", "Test box#Historical (F2P)"]
+    add_drops(
+        client,
+        tmp_path,
+        "Runite ore",
+        *({"Dropped from": name, **kill} for name in names),
+        {"Dropped from": "Historical society", **kill},
+    )
+    found = drops_of(sources(client.add_account("Iron A", "ironman"), "Runite ore"))
+    assert "Historical society" in found
+    assert not any("historical)" in page or page == "Test box" for page in found)
+
+
+def test_a_rock_is_listed_once_and_as_gathering(client: Client, tmp_path: Path) -> None:
+    mined = {"Drop type": ["mining"], "Drop level": [[50]], "Rarity": "Always"}
+    add_drops(
+        client,
+        tmp_path,
+        "Runite ore",
+        {"Dropped from": "Runite rock", **mined},
+        {"Dropped from": "Lucky chest", "Drop type": ["thieving"], "Rarity": "1/2"},
+        {"Dropped from": "Divine runite rock", **mined},
+    )
+    result = sources(client.add_account("Iron A", "ironman"), "Runite ore")
+    routes = result["root"]["routes"]
+    assert [r["method"] for r in routes if r["evidence"]["page"] == "Runite rock"] == ["gather"]
+    pages = [r["evidence"]["page"] for r in routes]
+    assert pages.index("Runite rock") < pages.index("Divine runite rock")
+    # What it always gives comes before what takes luck.
+    assert pages.index("Divine runite rock") < pages.index("Lucky chest")
+    divine = drops_of(result)["Divine runite rock"]
+    assert divine["drop_kind"] == "gathering"
+    assert divine["risk"] == {"level": "none_known", "reasons": [], "warn": False}
+    assert [r["label"] for r in divine["requirements"] if r["kind"] == "skill"] == ["50 Mining"]
+
+
+@pytest.mark.parametrize(
+    ("source", "drop", "kind", "risk"),
+    [
+        ("Oak", {"Drop type": ["woodcutting"]}, "gathering", "none_known"),
+        ("Bakery stall", {"Drop type": ["thieving"]}, "loot", "none_known"),
+        ("Kingly impling jar", {"Drop type": ["reward"]}, "loot", "none_known"),
+        ("Bookcase", {"Drop type": ["Search"]}, "loot", "none_known"),
+        ("Altar", {"Drop type": ["runecrafting", "mining"]}, "gathering", "none_known"),
+        # Kinds that nobody here has heard of, or that could well be a fight.
+        ("Oddity", {"Drop type": ["ritual"]}, None, "unknown"),
+        ("Oddity", {"Drop type": ["mining", "ambush"]}, None, "unknown"),
+        ("Oddity", {"Drop type": ["reward", ""]}, None, "unknown"),
+        ("Oddity", {"Drop type": ["necromancy"], "Drop level": [[60]]}, None, "unknown"),
+        # Rows from before the wiki said what kind they are.
+        ("Divine bubble", {}, "loot", "none_known"),
+        ("Metamorphic geode", {}, "loot", "none_known"),
+        ("Fishing spot", {}, "loot", "none_known"),
+        ("Chest (Dorgesh-Kaan)", {}, "loot", "none_known"),
+        ("Rock crab", {}, None, "unknown"),
+        ("Living rock (monster)", {}, None, "unknown"),
+        ("Stranger", {"Drop type": ["combat"]}, "combat", "unknown"),
+        ("Stranger", {"Drop type": ["mining", "combat"]}, "combat", "unknown"),
+        ("Wilderness crate", {"Drop type": ["reward"]}, "loot", "dangerous"),
+    ],
+)
+def test_only_a_fight_or_the_wilderness_is_a_risk(
+    client: Client, tmp_path: Path, source: str, drop: dict[str, Any], kind: str | None, risk: str
+) -> None:
+    add_drops(client, tmp_path, "Test egg", {"Dropped from": source, **drop})
+    route = drops_of(sources(client.add_account("Hard A", "hardcore_ironman"), "Test egg"))[source]
+    assert (route["drop_kind"], route["risk"]["level"]) == (kind, risk)
+    assert route["risk"]["warn"] is (risk != "none_known")
+
+
+def test_gathering_says_where(client: Client) -> None:
+    player = client.add_account("Iron A", "ironman")
+    runite = route_of(sources(player, "Runite ore"), "gather")
+    assert "Mining Guild (60 Mining)" in runite["locations"]
+    # The mine there has had only luminite since the rework of Mining.
+    assert not any("Keldagrim" in place for place in runite["locations"])
+    assert any(
+        "Keldagrim" in p for p in route_of(sources(player, "Luminite"), "gather")["locations"]
+    )
+
+
+GATHERED = [
+    *("Copper ore", "Tin ore", "Iron ore", "Coal", "Mithril ore", "Adamantite ore", "Luminite"),
+    *("Runite ore", "Orichalcite ore", "Drakolith", "Necrite ore", "Phasmatite", "Banite ore"),
+    *("Light animica", "Dark animica"),
+    *("Logs", "Oak logs", "Willow logs", "Maple logs", "Yew logs", "Magic logs"),
+]
+
+
+def test_every_gathering_place_can_be_travelled_to(client: Client) -> None:
+    listed = {s.item: s.locations for s in read_gather_sources(REPO_ROOT / "docs/gathering.yaml")}
+    assert [item for item in GATHERED if not listed.get(item)] == []
+    player = client.add_account("Iron A", "ironman")
+    places = {place for locations in listed.values() for place in locations}
+    assert [p for p in sorted(places) if not player.get("/travel", q=p)] == []

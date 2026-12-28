@@ -2,7 +2,7 @@ import react from "@vitejs/plugin-react";
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { defineConfig } from "vite";
+import { defineConfig } from "vitest/config";
 
 const ROOT = import.meta.dirname;
 
@@ -39,6 +39,7 @@ export default defineConfig(({ command }) => {
   process.env.VITE_APP_VERSION = version;
   return {
     plugins: [react()],
+    test: { setupFiles: "./test-setup.ts" },
     server: {
       // Host is passed through unchanged, so the API sees same-origin requests in development.
       proxy: { "/api": { target: "http://127.0.0.1:8000", changeOrigin: false } },

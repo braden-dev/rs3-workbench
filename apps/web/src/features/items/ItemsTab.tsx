@@ -1,5 +1,5 @@
-import { useState } from "react";
 import { useItemSearch } from "../../api/hooks";
+import { useWorkspace } from "../../state/workspace";
 import { Empty } from "../../ui/bits";
 import { useSettled } from "../../ui/format";
 import { Icon } from "../../ui/icons";
@@ -7,14 +7,16 @@ import { Acquisition } from "./Acquisition";
 import { Wishlist } from "./Wishlist";
 
 export function ItemsTab() {
-  const [text, setText] = useState("");
-  const [item, setItem] = useState<string | null>(null);
+  const {
+    selectedItem: item,
+    itemSearchText: text,
+    setItemSearchText: setText,
+    recentItems,
+    openItem: choose,
+  } = useWorkspace();
   const q = useSettled(text.trim());
   const search = useItemSearch(q.length > 1 ? q : "");
-  const choose = (name: string) => {
-    setItem(name);
-    setText("");
-  };
+  const others = recentItems.filter((recent) => recent !== item);
   return (
     <>
       <section className="panel">
@@ -58,6 +60,20 @@ export function ItemsTab() {
               </li>
             )}
           </ul>
+        )}
+        {others.length > 0 && (
+          <div className="recent-items">
+            <h3 id="recent-items">Recent items</h3>
+            <ul aria-labelledby="recent-items">
+              {others.map((name) => (
+                <li key={name}>
+                  <button type="button" className="filter" onClick={() => choose(name)}>
+                    {name}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
       </section>
       <section className="panel">

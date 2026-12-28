@@ -1,7 +1,12 @@
 # Curated gathering sources. The wiki's Bucket data covers recipes, shops and drops but not
 # "mine it" or "chop it", so self-sufficient accounts would otherwise be sent the long way round.
 #
-# Levels checked against runescape.wiki (CC BY-NC-SA 3.0), December 2026.
+# `locations` is where: a few places, the handiest first, each with what it takes to get in if
+# that isn't obvious. Name the town or area too, since that is how Travel finds a way there; a test
+# makes sure that it does. Mines in the Wilderness say so.
+#
+# Levels and locations checked against runescape.wiki (CC BY-NC-SA 3.0), December 2026. The Mining
+# and Smithing rework moved many rocks: Keldagrim north mine, for one, has only luminite now.
 
 sources:
   - item: "Copper ore"
@@ -10,85 +15,234 @@ sources:
     is_members: false
     skills: [{ name: Mining, level: 1 }]
     tools: ["Pickaxe"]
+    locations:
+      - "Burthorpe mine"
+      - "Varrock south-west mine"
+      - "Lumbridge south-east mine"
+      - "Dwarven Mine, Falador"
+      - "Rimmington mine"
   - item: "Tin ore"
     title: "Mine tin rocks"
     page: "Tin rock"
     is_members: false
     skills: [{ name: Mining, level: 1 }]
     tools: ["Pickaxe"]
+    locations:
+      - "Burthorpe mine"
+      - "Varrock south-west mine"
+      - "Lumbridge south-east mine"
+      - "Dwarven Mine, Falador"
+      - "Rimmington mine"
   - item: "Iron ore"
     title: "Mine iron rocks"
     page: "Iron rock"
     is_members: false
     skills: [{ name: Mining, level: 10 }]
     tools: ["Pickaxe"]
+    locations:
+      - "Burthorpe mine"
+      - "Varrock south-west mine"
+      - "Lumbridge south-west mine"
+      - "Dwarven Mine, Falador"
+      - "Keldagrim south-west mine"
   - item: "Coal"
     title: "Mine coal rocks"
     page: "Coal rock"
     is_members: false
     skills: [{ name: Mining, level: 20 }]
     tools: ["Pickaxe"]
+    locations:
+      - "Dwarven Mine, Falador"
+      - "Falador west mine"
+      - "Lumbridge south-west mine"
+      - "Mining Guild (60 Mining)"
+      - "Keldagrim north-east mine"
+      - "Trahaearn, Prifddinas (Plague's End)"
   - item: "Mithril ore"
     title: "Mine mithril rocks"
     page: "Mithril rock"
     is_members: false
     skills: [{ name: Mining, level: 30 }]
     tools: ["Pickaxe"]
+    locations:
+      - "Varrock south-west mine"
+      - "Varrock south-east mine"
+      - "Rellekka mine"
+      - "Legends' Guild south-west mine"
+      - "Trahaearn, Prifddinas (Plague's End)"
   - item: "Adamantite ore"
     title: "Mine adamantite rocks"
     page: "Adamantite rock"
     is_members: false
     skills: [{ name: Mining, level: 40 }]
     tools: ["Pickaxe"]
+    locations:
+      - "Rimmington mine"
+      - "Varrock south-east mine"
+      - "Grand Tree Tunnels (The Grand Tree)"
+      - "Trahaearn, Prifddinas (Plague's End)"
   - item: "Luminite"
     title: "Mine luminite rocks"
     page: "Luminite rock"
     is_members: false
     skills: [{ name: Mining, level: 40 }]
     tools: ["Pickaxe"]
+    locations:
+      - "Dwarven Mine, Falador"
+      - "Mining Guild resource dungeon (45 Dungeoneering, 60 Mining)"
+      - "Keldagrim north mine (Forgiveness of a Chaos Dwarf)"
+      - "Anachronia north-west mine"
   - item: "Runite ore"
     title: "Mine runite rocks"
     page: "Runite rock"
     is_members: false
     skills: [{ name: Mining, level: 50 }]
     tools: ["Pickaxe"]
-    note: "The Mining Guild has runite rocks but needs 60 Mining to enter."
+    locations:
+      - "Mining Guild (60 Mining)"
+      - "Trahaearn, Prifddinas (Plague's End)"
+      - "Grand Tree Tunnels (The Grand Tree)"
+      - "Fight Arena mine, north-east of Yanille"
+      - "Karamja volcano mine"
+  - item: "Orichalcite ore"
+    title: "Mine orichalcite rocks"
+    page: "Orichalcite rock"
+    is_members: true
+    skills: [{ name: Mining, level: 60 }]
+    tools: ["Pickaxe"]
+    locations:
+      - "Mining Guild (60 Mining)"
+      - "Anachronia north-east mine"
+      - "Wilderness south-west mine (level 9)"
+  - item: "Drakolith"
+    title: "Mine drakolith rocks"
+    page: "Drakolith rock"
+    is_members: true
+    skills: [{ name: Mining, level: 60 }]
+    tools: ["Pickaxe"]
+    locations:
+      - "Tai Bwo Wannai mine, Karamja"
+      - "Heroes' Guild mine, near Burthorpe (Heroes' Quest)"
+      - "Al Kharid resource dungeon (75 Dungeoneering)"
+      - "Anachronia north-east mine"
+  - item: "Necrite ore"
+    title: "Mine necrite rocks"
+    page: "Necrite rock"
+    is_members: true
+    skills: [{ name: Mining, level: 70 }]
+    tools: ["Pickaxe"]
+    locations:
+      - "Uzer mine, Kharidian Desert"
+      - "Al Kharid resource dungeon (75 Dungeoneering)"
+      - "Highweald Ruins mine, Havenhythe (part of Hearts of Sanguine)"
+      - "Wilderness hobgoblin mine (level 35)"
+  - item: "Phasmatite"
+    title: "Mine phasmatite rocks"
+    page: "Phasmatite rock"
+    is_members: true
+    skills: [{ name: Mining, level: 70 }]
+    tools: ["Pickaxe"]
+    locations:
+      - "Port Phasmatys south mine"
+      - "Highweald Ruins mine, Havenhythe (part of Hearts of Sanguine)"
+      - "Wilderness Lava Maze mine (level 47)"
+  - item: "Banite ore"
+    title: "Mine banite rocks"
+    page: "Banite rock"
+    is_members: true
+    skills: [{ name: Mining, level: 80 }]
+    tools: ["Pickaxe"]
+    locations:
+      - "Rellekka Hunter area"
+      - "Tarshak's Sanctum, Brimhaven Dungeon"
+      - "Jatizso dungeon mine, near Rellekka (elite Fremennik achievements)"
+      - "Wilderness Pirates' Hideout mine (level 54)"
+  - item: "Light animica"
+    title: "Mine light animica rocks"
+    page: "Light animica rock"
+    is_members: true
+    skills: [{ name: Mining, level: 90 }]
+    tools: ["Pickaxe"]
+    locations:
+      - "Tumeken's Remnant, west of Pollnivneach"
+      - "Lletya mine (Regicide)"
+      - "Anachronia south-west mine"
+  - item: "Dark animica"
+    title: "Mine dark animica rocks"
+    page: "Dark animica rock"
+    is_members: true
+    skills: [{ name: Mining, level: 90 }]
+    tools: ["Pickaxe"]
+    locations:
+      - "Empty Throne Room, Varrock Dig Site"
+      - "Anachronia south-east mine"
   - item: "Logs"
     title: "Chop trees"
     page: "Tree"
     is_members: false
     skills: [{ name: Woodcutting, level: 1 }]
     tools: ["Hatchet"]
+    locations:
+      - "Lumbridge"
+      - "Draynor Village"
+      - "Varrock"
+      - "Falador"
   - item: "Oak logs"
     title: "Chop oak trees"
     page: "Oak"
     is_members: false
     skills: [{ name: Woodcutting, level: 10 }]
     tools: ["Hatchet"]
+    locations:
+      - "Draynor Village"
+      - "East of Varrock"
+      - "West of Falador"
+      - "South of Seers' Village"
   - item: "Willow logs"
     title: "Chop willow trees"
     page: "Willow"
     is_members: false
     skills: [{ name: Woodcutting, level: 20 }]
     tools: ["Hatchet"]
+    locations:
+      - "Draynor Village"
+      - "Port Sarim"
+      - "West of Falador"
+      - "Seers' Village"
+      - "Catherby"
   - item: "Maple logs"
     title: "Chop maple trees"
     page: "Maple"
     is_members: false
     skills: [{ name: Woodcutting, level: 40 }]
     tools: ["Hatchet"]
+    locations:
+      - "Seers' Village"
+      - "Outside the Legends' Guild"
+      - "Daemonheim Peninsula Island (30 Dungeoneering)"
   - item: "Yew logs"
     title: "Chop yew trees"
     page: "Yew"
     is_members: false
     skills: [{ name: Woodcutting, level: 70 }]
     tools: ["Hatchet"]
+    locations:
+      - "Varrock Palace"
+      - "Falador"
+      - "Rimmington"
+      - "Seers' Village"
+      - "Catherby"
   - item: "Magic logs"
     title: "Chop magic trees"
     page: "Magic tree"
     is_members: true
     skills: [{ name: Woodcutting, level: 80 }]
     tools: ["Hatchet"]
+    locations:
+      - "Sorcerer's Tower, south of Seers' Village"
+      - "Ranging Guild"
+      - "Crwys, Prifddinas (Plague's End)"
+      - "Tree Gnome Stronghold"
   - item: "Snape grass"
     title: "Grow snape grass in an allotment"
     page: "Snape grass"
@@ -96,3 +250,8 @@ sources:
     skills: [{ name: Farming, level: 34 }]
     tools: ["Snape grass seed (3)"]
     note: "It also spawns on the ground in a few places."
+    locations:
+      - "Allotments south of Falador"
+      - "Allotments north of Catherby"
+      - "Allotments north of Ardougne"
+      - "Allotments west of Port Phasmatys"

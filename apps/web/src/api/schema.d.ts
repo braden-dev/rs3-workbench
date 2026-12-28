@@ -1500,6 +1500,8 @@ export interface components {
             /** Start */
             start: string;
             status: components["schemas"]["Status"];
+            /** Subquests */
+            subquests?: components["schemas"]["SubquestLink"][];
             /** Url */
             url: string;
             /**
@@ -1631,6 +1633,18 @@ export interface components {
             /** Title */
             title: string;
         };
+        /**
+         * QuestHub
+         * @description What there is instead of a run for a quest that is only the sum of its subquests.
+         */
+        QuestHub: {
+            /** Quest Page */
+            quest_page: string;
+            /** Subquests */
+            subquests: components["schemas"]["SubquestLink"][];
+            /** Url */
+            url: string;
+        };
         /** QuestProgress */
         QuestProgress: {
             /** Eligible */
@@ -1740,6 +1754,8 @@ export interface components {
             content_hash: string;
             /** Guide Title */
             guide_title: string;
+            /** Overview Page */
+            overview_page?: string | null;
             /**
              * Parser Version
              * @default 1
@@ -1758,6 +1774,8 @@ export interface components {
             source_revid?: number | null;
             /** Steps */
             steps: components["schemas"]["StepDraft"][];
+            /** Subquests */
+            subquests?: components["schemas"]["SubquestLink"][];
         };
         /**
          * ReconcileReport
@@ -1832,6 +1850,8 @@ export interface components {
             blocked_by: string[];
             chance: components["schemas"]["DropChance"] | null;
             conversion: components["schemas"]["DoseConversion"] | null;
+            /** Drop Kind */
+            drop_kind: ("combat" | "gathering" | "loot") | null;
             evidence: components["schemas"]["Evidence"];
             /** Facility */
             facility: string | null;
@@ -1842,6 +1862,8 @@ export interface components {
              * @default false
              */
             is_probabilistic: boolean;
+            /** Locations */
+            locations: string[];
             /**
              * Method
              * @enum {string}
@@ -2107,6 +2129,18 @@ export interface components {
             section: string;
             /** Title */
             title: string;
+        };
+        /**
+         * SubquestLink
+         * @description A part of a quest that has a guide, and so a run, of its own.
+         */
+        SubquestLink: {
+            /** Page */
+            page: string;
+            /** Title */
+            title: string;
+            /** Url */
+            url: string;
         };
         /** SyncReport */
         SyncReport: {
@@ -3188,6 +3222,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Nothing started: one of these can be */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuestHub"];
+                };
+            };
             /** @description Successful Response */
             201: {
                 headers: {

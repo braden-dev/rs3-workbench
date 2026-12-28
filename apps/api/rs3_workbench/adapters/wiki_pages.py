@@ -31,6 +31,9 @@ _LIST_ITEM = re.compile(r"^([*#:]+)\s*(.*)$", re.DOTALL)
 _CHOICE = re.compile(r"^(\d)\s+(.+)$", re.DOTALL)
 _DIALOGUE_TEMPLATES = frozenset({"chat options", "chat option"})
 _BOILERPLATE_SECTIONS = frozenset({"", "overview", "rewards", "required for completing"})
+# Those that a guide without steps of its own names other guides with.
+_GUIDE_TEMPLATES = frozenset({"main", "questicon"})
+_NOT_IN_TITLES = re.compile(r"[\x00-\x1f\x7f<>\[\]{}|]")
 
 
 class SkillNeed(BaseModel):
@@ -58,9 +61,19 @@ class GuideSection(BaseModel):
     recommended: list[ItemNeed] = Field(default_factory=list)
 
 
+class SubquestLink(BaseModel):
+    """A part of a quest that has a guide, and so a run, of its own."""
+
+    title: str
+    page: str
+    url: str
+
+
 class QuickGuide(BaseModel):
     quest_page: str
     guide_title: str
+    # Where the wiki's page about the quest is. Someone else's if it isn't ``quest_page``.
+    overview_page: str | None = None
     source_page_id: int | None = None
     source_revid: int | None = None
     quest_revid: int | None = None
@@ -69,11 +82,24 @@ class QuickGuide(BaseModel):
     requirements: QuestRequirements
     sections: list[GuideSection]
     steps: list[StepDraft]
+    # In the order they are done in. Only looked for when there are no steps.
+    subquests: list[SubquestLink] = Field(default_factory=list)
 
     @property
     def is_usable(self) -> bool:
         """False when the page has a layout the parser found no steps in."""
         return any(step.title.strip() for step in self.steps)
+
+    @property
+    def is_hub(self) -> bool:
+        """Whether all it does is lead to the guides of its subquests."""
+        return not self.is_usable and bool(self.subquests)
+
+    @property
+    def titles(self) -> set[str]:
+        """Every name that the wiki has it under. They differ where one page is a redirect."""
+        names = {self.quest_page, self.guide_title.removesuffix(QUICK_GUIDE_SUFFIX)}
+        return names | ({self.overview_page} if self.overview_page else set())
 
 
 @dataclass(frozen=True)
@@ -117,7 +143,10 @@ class RenderedPage:
 # --------------------------------------------------------------------------- parsing
 
 
-def parse_quick_guide(quest: PageSource | None, guide: PageSource) -> QuickGuide:
+def parse_quick_guide(
+    overview: PageSource | None, guide: PageSource, quest: str | None = None
+) -> QuickGuide:
+    """``quest`` is the title that both were asked for by, which can have led to other quests."""
     sections: list[GuideSection] = []
     steps: list[StepDraft] = []
     parent = ""
@@ -142,20 +171,62 @@ def parse_quick_guide(quest: PageSource | None, guide: PageSource) -> QuickGuide
             sections.append(entry)
             steps += section_steps
 
+    quest_page = guide.title.removesuffix(QUICK_GUIDE_SUFFIX)
+    about = overview
+    if overview and (quest is None or _is_same_title(overview.title, quest)):
+        quest_page = overview.title
+    elif overview and overview.title != quest_page:
+        # The title of a subquest may lead to the quest it is part of. That one has a guide, a
+        # name and requirements of its own, none of which are this one's.
+        about = None
     digest = sha256(guide.text.encode())
-    if quest:
-        digest.update(b"\x00" + quest.text.encode())
-    return QuickGuide(
-        quest_page=quest.title if quest else guide.title.removesuffix(QUICK_GUIDE_SUFFIX),
+    if about:
+        digest.update(b"\x00" + about.text.encode())
+    parsed = QuickGuide(
+        quest_page=quest_page,
         guide_title=guide.title,
+        overview_page=overview.title if overview else None,
         source_page_id=guide.page_id,
         source_revid=guide.revid,
-        quest_revid=quest.revid if quest else None,
+        quest_revid=about.revid if about else None,
         content_hash=digest.hexdigest(),
-        requirements=parse_quest_details(quest.text) if quest else QuestRequirements(),
+        requirements=parse_quest_details(about.text) if about else QuestRequirements(),
         sections=sections,
         steps=steps,
     )
+    if not parsed.is_usable:
+        parsed.subquests = parse_subquests(quest_page, guide)
+    return parsed
+
+
+def _is_same_title(one: str, other: str) -> bool:
+    return wikitext.page_title(one).casefold() == wikitext.page_title(other).casefold()
+
+
+def parse_subquests(quest_page: str, guide: PageSource) -> list[SubquestLink]:
+    """The quests whose quick guides this one leads to, in order.
+
+    The wiki has several ways to do so: a link, an icon with one, "Main article:" above a section,
+    and showing the whole guide as part of this one.
+    """
+    own = {quest_page.casefold(), guide.title.removesuffix(QUICK_GUIDE_SUFFIX).casefold()}
+    pages: dict[str, str] = {}
+    for section in wikitext.split_sections(wikitext.strip_comments(guide.text)):
+        if section.title.casefold() in _BOILERPLATE_SECTIONS:
+            continue
+        for target in wikitext.targets(section.body, _GUIDE_TEMPLATES):
+            title = wikitext.page_title(target)
+            page = title.removesuffix(QUICK_GUIDE_SUFFIX).strip()
+            if page and page != title and not _NOT_IN_TITLES.search(page):
+                pages.setdefault(page.casefold(), page)
+    found = [page for key, page in pages.items() if key not in own]
+    # They are named after the quest they belong to. Any others are only mentioned, if so.
+    prefix = f"{quest_page}: ".casefold()
+    parts = [page for page in found if page.casefold().startswith(prefix)]
+    return [
+        SubquestLink(title=page[len(prefix) :] if parts else page, page=page, url=wiki_url(page))
+        for page in parts or found
+    ]
 
 
 def _parse_checklist(body: str, section: str) -> list[StepDraft]:
@@ -385,14 +456,11 @@ class WikiPages:
                 raise UpstreamError("The wiki repeated a page of results")
             continuation = following
 
-    async def fetch_guide(self, quest: str) -> QuickGuide:
-        quest = quest.removesuffix(QUICK_GUIDE_SUFFIX)
+    async def fetch_guide_sources(self, quest: str) -> tuple[PageSource | None, PageSource | None]:
+        """The page about a quest and its quick guide, or whatever they redirect to."""
         guide_title = quest + QUICK_GUIDE_SUFFIX
         sources = await self.fetch_sources([quest, guide_title])
-        guide = sources[guide_title]
-        if guide is None:
-            raise NotFoundError(f"The wiki has no quick guide for '{quest}'")
-        return parse_quick_guide(sources[quest], guide)
+        return sources[quest], sources[guide_title]
 
     async def fetch_page(self, title: str) -> WikiPage:
         source = (await self.fetch_sources([title]))[title]

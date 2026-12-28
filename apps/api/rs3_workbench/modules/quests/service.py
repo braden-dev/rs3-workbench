@@ -1,19 +1,26 @@
 """Quest guides turned into runs, and what a character still needs before starting."""
 
+import sqlite3
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from rs3_workbench.adapters.wiki_pages import GuideSection, QuestRequirements, QuickGuide, wiki_url
+from rs3_workbench.adapters.wiki_pages import (
+    GuideSection,
+    QuestRequirements,
+    QuickGuide,
+    SubquestLink,
+    wiki_url,
+)
 from rs3_workbench.core import requirements as req
 from rs3_workbench.core.accounts import AccountContext
 from rs3_workbench.core.requirements import Requirement, Status
 from rs3_workbench.core.runs import PreviewApproval, ReconcileReport, Run, RunDraft, RunEngine
 from rs3_workbench.core.steps import ItemNeed
 from rs3_workbench.db.connection import Database
-from rs3_workbench.db.guides import load_guide
+from rs3_workbench.db.guides import load_guide, removed_title
 from rs3_workbench.db.knowledge import is_removed_quest, normalise_name
-from rs3_workbench.errors import UpstreamError, ValidationFailedError
+from rs3_workbench.errors import NotFoundError, UpstreamError, ValidationFailedError
 from rs3_workbench.modules.quests.catalogue import (
     QuestSummary,
     QuestType,
@@ -60,6 +67,16 @@ class PrepReport(BaseModel):
     recommended: list[str]
     kills: list[str]
     warn_combat: bool = False
+    # Of a quest without steps of its own, which are what can be started instead.
+    subquests: list[SubquestLink] = Field(default_factory=list)
+
+
+class QuestHub(BaseModel):
+    """What there is instead of a run for a quest that is only the sum of its subquests."""
+
+    quest_page: str
+    url: str
+    subquests: list[SubquestLink]
 
 
 class LaunchRequest(BaseModel):
@@ -136,7 +153,9 @@ class QuestService:
         """Not for a quest that can't be played any more, though its guide may still be saved."""
         with self._db.read() as conn:
             found = None if is_removed_quest(conn, quest) else load_guide(conn, quest)
-        return found[0] if found else None
+            if found is None or removed_title(conn, found[0].titles):
+                return None
+            return _without_removed(conn, found[0])
 
     async def guide(self, quest: str) -> QuickGuide:
         """The cached guide, or a live copy the first time a quest is opened.
@@ -146,17 +165,29 @@ class QuestService:
         if cached := self.cached_guide(quest):
             return cached
         try:
-            return await self._sync.fetch_guide(quest)
+            guide = await self._sync.fetch_guide(quest)
         except UpstreamError as exc:
+            self._refuse_saved(quest)
             raise UpstreamError(
                 f"The guide for {quest} isn't saved yet and the wiki can't be reached",
                 cause=exc.message,
             ) from exc
+        with self._db.read() as conn:
+            return _without_removed(conn, guide)
+
+    def _refuse_saved(self, quest: str) -> None:
+        """Says what is wrong with a saved guide that can't be used, if there is one."""
+        with self._db.read() as conn:
+            found = load_guide(conn, quest)
+            if found and (title := removed_title(conn, found[0].titles)):
+                raise NotFoundError(f"{title} was removed from the game")
 
     # -- preparing
 
     def prep(self, ctx: AccountContext, guide: QuickGuide) -> PrepReport:
-        return _compile_prep(ctx, _state_of(guide), guide.source_revid, done=set())
+        report = _compile_prep(ctx, _state_of(guide), guide.source_revid, done=set())
+        report.subquests = guide.subquests
+        return report
 
     def prep_for_run(self, ctx: AccountContext, run_id: str) -> PrepReport:
         """From the run's own snapshot, leaving out nothing but marking finished sections."""
@@ -168,8 +199,15 @@ class QuestService:
 
     # -- running
 
-    async def launch(self, ctx: AccountContext, request: LaunchRequest) -> Run:
-        draft = _draft(await self.guide(request.quest))
+    async def launch(self, ctx: AccountContext, request: LaunchRequest) -> Run | QuestHub:
+        """A run, or the subquests to choose from if the quest has nothing else to follow."""
+        guide = await self.guide(request.quest)
+        if not guide.is_usable:
+            if not guide.subquests:
+                raise NotFoundError(f"Nothing of {guide.quest_page} is left in the game")
+            url = wiki_url(guide.quest_page)
+            return QuestHub(quest_page=guide.quest_page, url=url, subquests=guide.subquests)
+        draft = _draft(guide)
         if request.parent_run_id is None:
             return self._runs.start(ctx, draft)
         if request.expected_version is None:
@@ -191,10 +229,18 @@ class QuestService:
         run = self._runs.require_editable(ctx, run_id, expected_version)
         state = QuestRunState.model_validate(_require_quest(run).state)
         guide = await self._sync.fetch_guide(state.quest_page)
+        if not guide.is_usable:
+            raise NotFoundError(f"The quick guide for {guide.quest_page} has no checklist any more")
         return self._runs.reconcile(ctx, run_id, _draft(guide), expected_version, approval)
 
     def _quest_run(self, ctx: AccountContext, run_id: str) -> Run:
         return _require_quest(self._runs.get(ctx, run_id))
+
+
+def _without_removed(conn: sqlite3.Connection, guide: QuickGuide) -> QuickGuide:
+    """Subquests can't be started either once they are gone from the game."""
+    playable = [quest for quest in guide.subquests if not is_removed_quest(conn, quest.page)]
+    return guide.model_copy(update={"subquests": playable})
 
 
 def _require_quest(run: Run) -> Run:

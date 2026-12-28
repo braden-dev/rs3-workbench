@@ -12,6 +12,7 @@
 mod config;
 mod error;
 mod http;
+mod scrolling;
 mod sidecar;
 mod state;
 mod target;
@@ -178,8 +179,9 @@ fn main() {
                     log_file: paths.app_log_dir()?.join("local-workbench.log"),
                 },
             );
-            if state.view().always_on_top {
-                if let Some(window) = app.get_webview_window("main") {
+            if let Some(window) = app.get_webview_window("main") {
+                scrolling::keep_up_with_the_wheel(&window)?;
+                if state.view().always_on_top {
                     window.set_always_on_top(true)?;
                 }
             }
@@ -220,7 +222,8 @@ fn choose_display_backend() {
         std::env::set_var("GDK_BACKEND", "x11");
     }
     // With NVIDIA's driver, WebKitGTK's usual way to share buffers can leave the window blank on
-    // X11 ("Failed to create GBM buffer"). The older way is fast enough for a page of text.
+    // X11 ("Failed to create GBM buffer"). The older way is fast enough for a page of text,
+    // as long as nothing is blurred (see `--shadow` in the page's styles) and `scrolling` helps.
     if !is_set("WEBKIT_DISABLE_DMABUF_RENDERER") {
         std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
     }

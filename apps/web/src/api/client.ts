@@ -21,6 +21,7 @@ export type PrepReport = Schemas["PrepReport"];
 export type ProfileDraft = Schemas["ProfileDraft"];
 export type PulseCard = Schemas["PulseCard"];
 export type Quest = Schemas["QuestSummary"];
+export type QuestHub = Schemas["QuestHub"];
 export type ReconcileReport = Schemas["ReconcileReport"];
 export type Requirement = Schemas["Requirement"];
 export type Route = Schemas["Route"];

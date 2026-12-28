@@ -20,6 +20,8 @@ from typing import Annotated
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
+from rs3_workbench import __version__
+
 PACKAGE_DIR = Path(__file__).resolve().parent
 
 
@@ -168,4 +170,4 @@ class Settings(BaseSettings):
     @property
     def user_agent(self) -> str:
         contact = f"; {self.upstream_contact}" if self.upstream_contact else ""
-        return f"rs3-workbench/0.1 (self-hosted RuneScape 3 companion{contact})"
+        return f"rs3-workbench/{__version__} (self-hosted RuneScape 3 companion{contact})"

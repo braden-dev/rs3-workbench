@@ -9,6 +9,7 @@ import { SettingsTab } from "./features/settings/SettingsTab";
 import { Tabs } from "./features/topbar/Tabs";
 import { TopBar } from "./features/topbar/TopBar";
 import { WikiReaderProvider } from "./features/wiki/WikiReader";
+import { WikiSplit } from "./features/wiki/WikiSplit";
 import { useAccounts } from "./state/account";
 import { useSession } from "./state/session";
 import { useIsDrawerOpen, useWorkspace, WorkspaceProvider } from "./state/workspace";
@@ -64,7 +65,7 @@ function Welcome() {
 function Workspace() {
   const { tab, isNarrow } = useWorkspace();
   return (
-    <div className="workspace">
+    <WikiSplit>
       <div className="primary" inert={useIsDrawerOpen()}>
         {isNarrow && <Tabs />}
         <main>
@@ -75,6 +76,6 @@ function Workspace() {
         </main>
       </div>
       <Aside />
-    </div>
+    </WikiSplit>
   );
 }

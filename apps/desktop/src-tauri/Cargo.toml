@@ -1,6 +1,6 @@
 [package]
 name = "rs3-workbench-desktop"
-version = "0.1.0"
+version = "0.2.0"
 description = "RS3 Workbench as a desktop app"
 edition = "2021"
 rust-version = "1.92"
@@ -24,7 +24,7 @@ url = "2"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
-# The one that Tauri uses, for the settings of the wiki's window that Tauri doesn't offer.
+# The one that Tauri uses, for the settings of a window that Tauri doesn't offer.
 [target.'cfg(target_os = "linux")'.dependencies]
 webkit2gtk = "3"
 

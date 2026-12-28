@@ -1,9 +1,10 @@
+import type { ReactNode } from "react";
 import type { Quest } from "../../api/client";
 import { Icon } from "../../ui/icons";
 import { isBlocked, questState, type QuestState } from "./quests";
 
 /** Nothing for "unknown": saying so on each of hundreds of rows would tell nobody anything. */
-const STATE_LABELS: Record<QuestState, string | null> = {
+export const STATE_LABELS: Record<QuestState, string | null> = {
   started: "In progress",
   ready: "Ready",
   unknown: null,
@@ -15,9 +16,11 @@ interface Props {
   quest: Quest;
   isDisabled: boolean;
   onStart: () => void;
+  /** What it unfolded into, if anything: the subquests to start instead. */
+  children?: ReactNode;
 }
 
-export function QuestRow({ quest, isDisabled, onStart }: Props) {
+export function QuestRow({ quest, isDisabled, onStart, children }: Props) {
   const state = questState(quest);
   const reasons = quest.locked_reasons ?? [];
   const facts = [
@@ -32,6 +35,7 @@ export function QuestRow({ quest, isDisabled, onStart }: Props) {
         type="button"
         className={`quest quest-${state}`}
         disabled={isDisabled}
+        aria-expanded={children ? true : undefined}
         title={quest.has_guide ? undefined : "Its guide is fetched from the wiki when you start"}
         onClick={onStart}
       >
@@ -71,6 +75,7 @@ export function QuestRow({ quest, isDisabled, onStart }: Props) {
           )}
         </span>
       </button>
+      {children}
     </li>
   );
 }

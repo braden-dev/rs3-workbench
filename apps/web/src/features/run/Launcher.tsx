@@ -1,12 +1,13 @@
 import { useDeferredValue, useMemo, useState } from "react";
 import { useAccountParam, useAction, useQuests, useSyncStats } from "../../api/hooks";
-import { api, data, type Quest, type Run } from "../../api/client";
+import { api, data, type Quest, type QuestHub, type Run } from "../../api/client";
 import { useAccount } from "../../state/account";
 import { useWorkspace } from "../../state/workspace";
 import { Empty, Pending } from "../../ui/bits";
 import { Icon } from "../../ui/icons";
 import { QuestRow } from "./QuestRow";
 import { QuestStats } from "./QuestStats";
+import { SubquestPicker } from "./SubquestPicker";
 import {
   filterQuests,
   groupQuests,
@@ -33,6 +34,8 @@ export function Launcher({ parent, onDone }: Props) {
   const query = useAccountParam();
   const { questView: view, changeQuestView: change } = useWorkspace();
   const [asDetour, setAsDetour] = useState(false);
+  // The last one asked for that turned out to have only subquests, by the name it was asked by.
+  const [opened, setOpened] = useState<{ quest: string; hub: QuestHub } | null>(null);
   const catalogue = useQuests();
   const quests = catalogue.data ?? NO_QUESTS;
   // Known only after a sync that found any, which a private profile prevents.
@@ -58,7 +61,12 @@ export function Launcher({ parent, onDone }: Props) {
           },
         }),
       ),
-    { onSuccess: onDone },
+    {
+      onSuccess: (result, quest) => {
+        if ("subquests" in result) setOpened({ quest, hub: result });
+        else onDone(result);
+      },
+    },
   );
   const startPlain = useAction(
     (title: string) =>
@@ -67,6 +75,22 @@ export function Launcher({ parent, onDone }: Props) {
   );
   const isBusy = launch.isPending || startPlain.isPending;
   const title = view.text.trim();
+  const start = (quest: string) => {
+    setOpened(null);
+    // Opening what is open already is how it is closed.
+    if (quest !== opened?.quest) launch.mutate(quest);
+  };
+  const picker = opened && (
+    <SubquestPicker
+      hub={opened.hub}
+      quests={quests}
+      isDisabled={isBusy}
+      onStart={(page) => launch.mutate(page)}
+      onClose={() => setOpened(null)}
+    />
+  );
+  // Below its own row, unless it was looked up by name or has been filtered out since.
+  const isInList = shown.some((quest) => quest.page === opened?.quest);
   const showAll = () => change({ ...INITIAL_VIEW, text: view.text, sort: view.sort });
 
   return (
@@ -131,6 +155,7 @@ export function Launcher({ parent, onDone }: Props) {
         </p>
       )}
 
+      {picker && !isInList && <div className="panel">{picker}</div>}
       {groups.map((group) => (
         <section key={group.title} className="quest-group">
           {group.title && (
@@ -144,8 +169,10 @@ export function Launcher({ parent, onDone }: Props) {
                 key={quest.page}
                 quest={quest}
                 isDisabled={isBusy}
-                onStart={() => launch.mutate(quest.page)}
-              />
+                onStart={() => start(quest.page)}
+              >
+                {quest.page === opened?.quest && picker}
+              </QuestRow>
             ))}
           </ul>
         </section>
@@ -154,7 +181,7 @@ export function Launcher({ parent, onDone }: Props) {
       {title !== "" && (
         <div className="actions">
           {found.length === 0 && !catalogue.isPending && (
-            <button type="button" disabled={isBusy} onClick={() => launch.mutate(title)}>
+            <button type="button" disabled={isBusy} onClick={() => start(title)}>
               <Icon name="search" />
               Look for a &ldquo;{title}&rdquo; guide on the wiki
             </button>

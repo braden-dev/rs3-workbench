@@ -33,12 +33,15 @@ from rs3_workbench.core.accounts import Account, AccountContext
 from rs3_workbench.core.policy import AccountPolicy, GePolicy
 from rs3_workbench.core.prices import ItemPrice, lookup_price
 from rs3_workbench.core.requirements import Requirement, Status
+from rs3_workbench.core.skills import canonical_skill
 from rs3_workbench.core.view import View
 from rs3_workbench.db.connection import Database
 from rs3_workbench.db.knowledge import get_state, normalise_name
 
 Method = Literal["ge", "shop", "craft", "gather", "disassembly", "drop"]
 RiskLevel = Literal["none_known", "elevated", "unknown", "dangerous"]
+# What has to be done for what the wiki calls a drop: fight, use a skill, or open something.
+DropKind = Literal["combat", "gathering", "loot"]
 NodeState = Literal["resolved", "no_known_source", "cycle", "budget_exhausted"]
 
 DEFAULT_MAX_NODES = 120
@@ -46,6 +49,17 @@ MAX_ROUTES_ROOT = 12
 MAX_ROUTES_NESTED = 4
 MAX_DISASSEMBLY_SOURCES = 6
 DANGEROUS_COMBAT_LEVEL = 90
+# As the wiki's drop tables call them. Any others have nothing to do with a fight.
+COMBAT_DROPS = frozenset({"combat", "slayer"})
+GATHERING_SKILLS = frozenset(
+    {"Mining", "Woodcutting", "Fishing", "Hunter", "Farming", "Archaeology", "Divination"}
+)
+# The other kinds that mean no fight. The first five aren't skills: "sof" and "th" are for what was
+# Squeal of Fortune and Treasure Hunter. Those that this leaves out, such as "magic", could be one.
+LOOT_DROPS = frozenset({"reward", "search", "sof", "store", "th"}) | {
+    *("agility", "construction", "cooking", "crafting", "firemaking", "fletching", "herblore"),
+    *("invention", "prayer", "runecrafting", "smithing", "summoning", "thieving"),
+}
 INVENTION_PREREQUISITES = (("Crafting", 80), ("Divination", 80), ("Smithing", 80))
 
 _RISK_ORDER: dict[RiskLevel, int] = {
@@ -138,12 +152,16 @@ class Route(View):
     # Reused, so never multiplied by the number of batches.
     tools: list[str] = Field(default_factory=list)
     facility: str | None = None
+    # Where to gather it, the handiest places first.
+    locations: list[str] = Field(default_factory=list)
     # What the recipe makes. When that isn't the item itself, ``conversion`` bridges the two.
     output_name: str | None = None
     conversion: DoseConversion | None = None
     batch_yield: int | None = None
     batches: int | None = None
     is_probabilistic: bool = False
+    # Of a drop. None when the wiki doesn't say.
+    drop_kind: DropKind | None = None
     chance: DropChance | None = None
     price: ItemPrice | None = None
     # Coins each. Other currencies appear only in price_text, as they cannot be compared.
@@ -360,13 +378,14 @@ class _Search:
             return self._enqueue(name, quantity, path, pending.depth + 1)
 
         cap = MAX_ROUTES_ROOT if pending.depth == 0 else MAX_ROUTES_NESTED
+        gathered = self._gather_routes(item)
         routes = [
             *self._ge_routes(item, node.quantity, is_root=pending.depth == 0),
             *self._limit(node, self._shop_routes(item, node.quantity), cap),
-            *self._gather_routes(item),
+            *gathered,
             *self._craft_routes(item, node.quantity, need),
             *self._disassembly_routes(item, need),
-            *self._limit(node, self._drop_routes(item), cap),
+            *self._limit(node, self._drop_routes(item, gathered), cap),
         ]
         if item.known and (gate := req.membership(item.is_members_only, self.account)):
             for route in routes:
@@ -505,6 +524,7 @@ class _Search:
                     status=Status.UNKNOWN,
                     requirements=[*self._membership(source.get("is_members")), *needs],
                     tools=source.get("tools", []),
+                    locations=source.get("locations", []),
                     teammates=self._teammates(item, lambda mate, s=source: _gather_needs(s, mate)),
                     notes=[source["note"]] if source.get("note") else [],
                     evidence=_evidence("Curated gathering data", source["page"]),
@@ -636,13 +656,18 @@ class _Search:
             )
         return routes
 
-    def _drop_routes(self, item: _Item) -> list[Route]:
+    def _drop_routes(self, item: _Item, gathered: list[Route]) -> list[Route]:
+        """``gathered`` are the routes already there. The wiki has a rock's ore as its drop too."""
+        already = {normalise_name(route.evidence.page) for route in gathered}
         seen: set[tuple[str, str, str]] = set()
-        monsters: dict[str, tuple[list[Requirement], Risk]] = {}
+        monsters: dict[str, tuple[list[Requirement], Risk] | None] = {}
         routes = []
         for row in self._rows_by_name("drops", "item_name", item):
             drop = json.loads(row["drop_json"] or "{}")
-            monster = drop.get("Dropped from") or row["page_name"]
+            page = row["page_name"]
+            monster = drop.get("Dropped from") or page
+            if _is_historical(monster) or _is_historical(page) or normalise_name(page) in already:
+                continue
             chance = DropChance(
                 rarity=str(drop.get("Rarity") or "Unknown"),
                 quantity=str(drop.get("Drop Quantity") or ""),
@@ -652,10 +677,10 @@ class _Search:
             if key in seen:
                 continue
             seen.add(key)
-            page = row["page_name"]
             if page not in monsters:
                 monsters[page] = self._monster(page)
-            needs, risk = monsters[page]
+            kind, levels = _drop_kind(drop, page)
+            needs, risk = monsters[page] or self._no_monster(page, kind, levels)
             routes.append(
                 Route(
                     method="drop",
@@ -663,6 +688,7 @@ class _Search:
                     status=Status.UNKNOWN,
                     requirements=list(needs),
                     is_probabilistic=True,
+                    drop_kind=kind,
                     chance=chance,
                     risk=risk.model_copy(),
                     evidence=_evidence("Drop table", page),
@@ -670,18 +696,30 @@ class _Search:
             )
         return routes
 
-    def _monster(self, page: str) -> tuple[list[Requirement], Risk]:
+    def _no_monster(
+        self, page: str, kind: DropKind | None, levels: dict[str, int]
+    ) -> tuple[list[Requirement], Risk]:
+        """For a source without combat data. That is only a worry if there is a fight."""
+        needs = self._membership(None)
+        needs += [req.skill(skill, level, self.account) for skill, level in levels.items()]
+        if not levels:
+            needs.append(
+                Requirement(kind="other", label="Requirements not on record", status=Status.UNKNOWN)
+            )
+        if "wilderness" in page.casefold():
+            return needs, self._risk("dangerous", "In the Wilderness")
+        if kind in ("gathering", "loot"):
+            return needs, Risk(level="none_known")
+        return needs, self._risk("unknown", "No combat data for this source")
+
+    def _monster(self, page: str) -> tuple[list[Requirement], Risk] | None:
+        """None if it isn't one that is known here."""
         rows = self.conn.execute(
             "SELECT combat_level, slayer_level, is_members_only FROM monsters WHERE page_name = ?",
             (page,),
         ).fetchall()
         if not rows:
-            unlisted = Requirement(
-                kind="other", label="Requirements not on record", status=Status.UNKNOWN
-            )
-            return [*self._membership(None), unlisted], self._risk(
-                "unknown", "No combat data for this source"
-            )
+            return None
         flags = {_bool(r["is_members_only"]) for r in rows}
         # Killable by a free player if any version of it is free-to-play.
         needs = self._membership(False if False in flags else None if None in flags else True)
@@ -823,6 +861,46 @@ def _probability(rarity: str) -> float | None:
         return numerator / denominator if denominator else None
     words = {"common": 1e-1, "uncommon": 1e-2, "rare": 1e-3, "very rare": 1e-4}
     return words.get(rarity.casefold())
+
+
+# "Soldier (historical)", "WildyWyrm (2011, historical)": what it was before it was changed or
+# removed. A page can also have an old version beside the current one: "Mystery box#Historical".
+_HISTORICAL = re.compile(r"\([^()]*\bhistorical\)|#historical\b", re.IGNORECASE)
+# For rows that don't say what kind of drop they are. The last word tells: a "Rock crab" fights
+# back.
+_SCENERY = re.compile(
+    r"^divine .*|(?:^|.* )(?:rocks?|trees?|chests?|stalls?|crates?|geodes?|fishing spots?"
+    r"|impling jars?)$",
+    re.IGNORECASE,
+)
+
+
+def _is_historical(name: str) -> bool:
+    return _HISTORICAL.search(name) is not None
+
+
+def _drop_kind(drop: dict[str, Any], page: str) -> tuple[DropKind | None, dict[str, int]]:
+    """What kind of drop it is, and the skill levels it takes if there is no fight.
+
+    The wiki lists the kinds, and beside each its levels: one for every variant of the source.
+    """
+    kinds, levels = drop.get("Drop type"), drop.get("Drop level")
+    kinds = [str(kind).casefold() for kind in kinds] if isinstance(kinds, list) else []
+    if not kinds:
+        name, _, detail = page.partition(" (")
+        is_scenery = _SCENERY.match(name) and not detail.casefold().startswith("monster")
+        return ("loot" if is_scenery else None), {}
+    if not COMBAT_DROPS.isdisjoint(kinds):
+        return "combat", {}
+    needed = {}
+    for kind, listed in zip(kinds, levels if isinstance(levels, list) else [], strict=False):
+        numbers = [n for n in listed if isinstance(n, int)] if isinstance(listed, list) else []
+        if numbers and (skill := canonical_skill(kind)):
+            needed[skill] = min(numbers)
+    gathered = {kind for kind in kinds if canonical_skill(kind) in GATHERING_SKILLS}
+    if not LOOT_DROPS.issuperset(set(kinds) - gathered):
+        return None, needed  # nobody knows what the wiki means by it, so it may be a fight
+    return ("gathering" if gathered else "loot"), needed
 
 
 def _json_dict(text: str | None) -> dict[str, Any]:

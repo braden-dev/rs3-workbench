@@ -1542,6 +1542,13 @@
           "status": {
             "$ref": "#/components/schemas/Status"
           },
+          "subquests": {
+            "items": {
+              "$ref": "#/components/schemas/SubquestLink"
+            },
+            "title": "Subquests",
+            "type": "array"
+          },
           "url": {
             "title": "Url",
             "type": "string"
@@ -1863,6 +1870,33 @@
           "title"
         ],
         "title": "PushDetour",
+        "type": "object"
+      },
+      "QuestHub": {
+        "description": "What there is instead of a run for a quest that is only the sum of its subquests.",
+        "properties": {
+          "quest_page": {
+            "title": "Quest Page",
+            "type": "string"
+          },
+          "subquests": {
+            "items": {
+              "$ref": "#/components/schemas/SubquestLink"
+            },
+            "title": "Subquests",
+            "type": "array"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "quest_page",
+          "url",
+          "subquests"
+        ],
+        "title": "QuestHub",
         "type": "object"
       },
       "QuestProgress": {
@@ -2224,6 +2258,17 @@
             "title": "Guide Title",
             "type": "string"
           },
+          "overview_page": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overview Page"
+          },
           "parser_version": {
             "default": 1,
             "title": "Parser Version",
@@ -2281,6 +2326,13 @@
               "$ref": "#/components/schemas/StepDraft"
             },
             "title": "Steps",
+            "type": "array"
+          },
+          "subquests": {
+            "items": {
+              "$ref": "#/components/schemas/SubquestLink"
+            },
+            "title": "Subquests",
             "type": "array"
           }
         },
@@ -2526,6 +2578,22 @@
               }
             ]
           },
+          "drop_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "combat",
+                  "gathering",
+                  "loot"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Drop Kind"
+          },
           "evidence": {
             "$ref": "#/components/schemas/Evidence"
           },
@@ -2551,6 +2619,13 @@
             "default": false,
             "title": "Is Probabilistic",
             "type": "boolean"
+          },
+          "locations": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Locations",
+            "type": "array"
           },
           "method": {
             "enum": [
@@ -2666,11 +2741,13 @@
           "inputs",
           "tools",
           "facility",
+          "locations",
           "output_name",
           "conversion",
           "batch_yield",
           "batches",
           "is_probabilistic",
+          "drop_kind",
           "chance",
           "price",
           "unit_cost",
@@ -3331,6 +3408,30 @@
           "title"
         ],
         "title": "StepDraft",
+        "type": "object"
+      },
+      "SubquestLink": {
+        "description": "A part of a quest that has a guide, and so a run, of its own.",
+        "properties": {
+          "page": {
+            "title": "Page",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "page",
+          "url"
+        ],
+        "title": "SubquestLink",
         "type": "object"
       },
       "SyncReport": {
@@ -4008,7 +4109,7 @@
   },
   "info": {
     "title": "RS3 Workbench",
-    "version": "0.1.0"
+    "version": "0.2.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -5297,6 +5398,16 @@
           "required": true
         },
         "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuestHub"
+                }
+              }
+            },
+            "description": "Nothing started: one of these can be"
+          },
           "201": {
             "content": {
               "application/json": {

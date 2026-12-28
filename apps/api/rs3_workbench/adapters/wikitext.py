@@ -1,7 +1,7 @@
 """Just enough wikitext parsing for quick guides: templates, links, lists and headings."""
 
 import re
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from dataclasses import dataclass, field
 
 _HEADING = re.compile(r"^(={2,6})\s*(.*?)\s*\1\s*$", re.MULTILINE)
@@ -125,9 +125,26 @@ def expand_templates(text: str) -> str:
     return "".join([*out, text[cursor:]])
 
 
+def targets(text: str, templates: Collection[str]) -> list[str]:
+    """What the links and these templates point at, and which pages are shown as part of this one
+    (``{{:Page}}``). As written, in order of appearance, however deep they are nested."""
+    found = [(match.start(), match[1]) for match in _LINK.finditer(text)]
+    waiting = [(0, text)]
+    while waiting:
+        offset, source = waiting.pop()
+        for start, end, template in iter_templates(source):
+            if template.name.startswith(":"):
+                found.append((offset + start, template.name))
+            elif template.key in templates:
+                found += [(offset + start, argument) for argument in template.positional]
+            waiting.append((offset + start + 2, source[start + 2 : end - 2]))
+    return [target for _, target in sorted(found, key=lambda entry: entry[0])]
+
+
 def page_title(target: str) -> str:
     """Canonical page title of a link target (MediaWiki ignores first-letter case)."""
-    title = target.split("#", 1)[0].replace("_", " ").strip()
+    # A colon in front makes a link of what would otherwise be shown, such as a picture.
+    title = " ".join(target.split("#", 1)[0].replace("_", " ").split()).lstrip(": ")
     return title[:1].upper() + title[1:]
 
 

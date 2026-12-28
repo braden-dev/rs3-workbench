@@ -9,22 +9,24 @@ from rs3_workbench.adapters.wiki_pages import (
     GuideSection,
     QuestRequirements,
     QuickGuide,
+    SubquestLink,
     WikiPage,
 )
 from rs3_workbench.clock import iso, parse_iso
 from rs3_workbench.core.steps import StepDraft
-from rs3_workbench.db.knowledge import add_entity
+from rs3_workbench.db.knowledge import add_entity, is_removed_quest
 
 
 def save_guide(
     conn: sqlite3.Connection, guide: QuickGuide, *, origin: str, fetched_at: datetime
 ) -> None:
-    if not guide.is_usable:
+    if not guide.is_usable and not guide.is_hub:
         raise ValueError(f"Refusing to save a guide without steps: {guide.quest_page}")
     conn.execute(
         "INSERT OR REPLACE INTO quest_quick_guides (quest_page, guide_title, source_page_id,"
         " source_revid, quest_revid, content_hash, parser_version, requirements_json,"
-        " sections_json, steps_json, origin, fetched_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+        " sections_json, steps_json, subquests_json, overview_page, origin, fetched_at)"
+        " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (
             guide.quest_page,
             guide.guide_title,
@@ -36,6 +38,8 @@ def save_guide(
             guide.requirements.model_dump_json(),
             json.dumps([s.model_dump() for s in guide.sections], ensure_ascii=False),
             json.dumps([s.model_dump() for s in guide.steps], ensure_ascii=False),
+            json.dumps([s.model_dump() for s in guide.subquests], ensure_ascii=False),
+            guide.overview_page,
             origin,
             iso(fetched_at),
         ),
@@ -53,6 +57,7 @@ def load_guide(conn: sqlite3.Connection, quest: str) -> tuple[QuickGuide, dateti
     guide = QuickGuide(
         quest_page=row["quest_page"],
         guide_title=row["guide_title"],
+        overview_page=row["overview_page"],
         source_page_id=row["source_page_id"],
         source_revid=row["source_revid"],
         quest_revid=row["quest_revid"],
@@ -61,9 +66,42 @@ def load_guide(conn: sqlite3.Connection, quest: str) -> tuple[QuickGuide, dateti
         requirements=QuestRequirements.model_validate_json(row["requirements_json"]),
         sections=[GuideSection.model_validate(s) for s in json.loads(row["sections_json"])],
         steps=[StepDraft.model_validate(s) for s in json.loads(row["steps_json"])],
+        subquests=[SubquestLink.model_validate(s) for s in json.loads(row["subquests_json"])],
     )
     # Saved by an earlier version that didn't check. Treated as absent, so it is fetched again.
-    return (guide, parse_iso(row["fetched_at"])) if guide.is_usable else None
+    is_kept = guide.is_usable or guide.is_hub
+    return (guide, parse_iso(row["fetched_at"])) if is_kept else None
+
+
+def removed_title(conn: sqlite3.Connection, titles: set[str]) -> str | None:
+    """Whichever of a quest's names it is that was removed from the game, if any."""
+    return next((title for title in sorted(titles) if is_removed_quest(conn, title)), None)
+
+
+def may_replace(conn: sqlite3.Connection, quest: str, guide: QuickGuide) -> bool:
+    """Whether this is worth saving for ``quest``. Better an old checklist than none: one that has
+    gone missing is more likely a mistake, or an unfamiliar layout, than a new subquest."""
+    if not guide.is_hub:
+        return guide.is_usable
+    saved = [load_guide(conn, title) for title in (quest, guide.quest_page)]
+    return not any(found and found[0].is_usable for found in saved)
+
+
+def note_titles(
+    conn: sqlite3.Connection, quest: str, overview_page: str | None, guide: QuickGuide | None
+) -> None:
+    """Where the pages of a saved guide lead by now, without what is there. Any of those can be
+    removed later. Without a ``guide`` there is no such page any more."""
+    conn.execute(
+        "UPDATE quest_quick_guides SET overview_page = ? WHERE quest_page = ?",
+        (overview_page, quest),
+    )
+    if guide:
+        conn.execute(
+            "UPDATE quest_quick_guides SET guide_title = ?, source_page_id = ?"
+            " WHERE quest_page = ?",
+            (guide.guide_title, guide.source_page_id, quest),
+        )
 
 
 def delete_guide(conn: sqlite3.Connection, quest: str) -> None:

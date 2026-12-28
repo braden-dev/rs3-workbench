@@ -134,6 +134,8 @@ class FakeWiki(httpx.AsyncBaseTransport):
         self.pages: dict[str, tuple[int, str]] = {}
         # Title -> page id. A moved page keeps its id; see ``move``.
         self.ids: dict[str, int] = {}
+        # Title -> where it leads.
+        self.redirects: dict[str, str] = {}
         self.buckets: dict[str, list[dict[str, Any]]] = {}
         # What ``action=parse`` answers, by title; see ``render``.
         self.rendered: dict[str, dict[str, Any]] = {}
@@ -223,8 +225,10 @@ class FakeWiki(httpx.AsyncBaseTransport):
                     ]
                 }
             }
-        titles = query["titles"].split("|")
-        assert len(titles) <= 50
+        asked = query["titles"].split("|")
+        assert len(asked) <= 50
+        titles = dict.fromkeys(self.redirects.get(title, title) for title in asked)
+        redirects = [{"from": t, "to": self.redirects[t]} for t in asked if t in self.redirects]
         pages = []
         for title in titles:
             if title not in self.pages:
@@ -233,7 +237,7 @@ class FakeWiki(httpx.AsyncBaseTransport):
             revid, text = self.pages[title]
             revision = {"revid": revid, "slots": {"main": {"content": text}}}
             pages.append({"title": title, "pageid": self.id_of(title), "revisions": [revision]})
-        return {"query": {"pages": pages}}
+        return {"query": {"redirects": redirects, "pages": pages}}
 
     def _bucket(self, query: str) -> dict[str, Any]:
         found = re.match(r"bucket\('(\w+)'\)", query)

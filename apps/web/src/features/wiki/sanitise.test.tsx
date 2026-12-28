@@ -7,6 +7,7 @@ import { WorkspaceProvider } from "../../state/workspace";
 import { ALLOWED_TAGS, DROPPED_TAGS, KEPT_CLASSES, sanitise } from "./sanitise";
 import { WikiLink } from "./WikiLink";
 import { WikiReaderProvider } from "./WikiReader";
+import { WikiSplit } from "./WikiSplit";
 
 const answer = vi.hoisted(() => {
   const answer = { html: "" };
@@ -71,7 +72,9 @@ test("a server's own HTML never gets into the page, whatever it sends", async ()
     <IdentityProvider>
       <WorkspaceProvider>
         <WikiReaderProvider>
-          <WikiLink url="https://runescape.wiki/w/Whip">Read</WikiLink>
+          <WikiSplit>
+            <WikiLink url="https://runescape.wiki/w/Whip">Read</WikiLink>
+          </WikiSplit>
         </WikiReaderProvider>
       </WorkspaceProvider>
     </IdentityProvider>,
@@ -81,7 +84,7 @@ test("a server's own HTML never gets into the page, whatever it sends", async ()
   const article = document.querySelector(".wiki-article")!;
   const elements = [...article.querySelectorAll("*")];
   const allowed = new Set([
-    ..."alt class colspan height href id loading open referrerpolicy rel rowspan scope".split(" "),
+    ..."alt class colspan decoding height href id loading open referrerpolicy rel rowspan scope".split(" "),
     ..."src start target title value width data-wiki-page data-wiki-anchor".split(" "),
   ]);
   for (const element of elements) {
@@ -105,7 +108,7 @@ test("a server's own HTML never gets into the page, whatever it sends", async ()
   expect(live.href).toBe("https://runescape.wiki/w/Whip");
 });
 
-test("what the server makes of an article comes through as it is", () => {
+test("what the server makes of an article comes through", () => {
   const html =
     '<div class="hatnote">For another, see <a href="https://runescape.wiki/w/A/B_(c)" ' +
     'rel="noopener noreferrer" data-wiki-page="A/B (c)">this</a>.</div>' +
@@ -118,7 +121,8 @@ test("what the server makes of an article comes through as it is", () => {
     '<a href="https://www.youtube.com/watch?v=1&amp;t=2" target="_blank" ' +
     'rel="noopener noreferrer">video</a>';
   const holder = document.createElement("div");
-  holder.innerHTML = html;
+  // All that is added: scrolling doesn't have to wait until a picture is ready to be drawn.
+  holder.innerHTML = html.replace("<img ", '<img decoding="async" ');
   const ours = document.createElement("div");
   ours.append(sanitise(html));
   // The order of attributes says nothing.

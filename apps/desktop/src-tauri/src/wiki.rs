@@ -10,6 +10,7 @@ use tauri::{AppHandle, Manager, Runtime, WebviewUrl};
 use url::Url;
 
 use crate::error::{DesktopError, Result};
+use crate::scrolling;
 
 pub const WINDOW: &str = "wiki";
 const HOST: &str = "runescape.wiki";
@@ -67,7 +68,10 @@ pub fn show<R: Runtime>(app: &AppHandle<R>, page: Url, on_top: bool) -> Result<(
             .initialization_script(SAME_WINDOW)
             .on_new_window(|url, _| open_from_page(&url))
             .build()
-            .and_then(|window| silence(&window))
+            .and_then(|window| {
+                silence(&window)?;
+                scrolling::keep_up_with_the_wheel(&window)
+            })
     };
     show().map_err(|error| DesktopError::new("window", error.to_string()))
 }

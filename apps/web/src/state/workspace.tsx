@@ -14,6 +14,8 @@ import { INITIAL_VIEW, type QuestView } from "../features/run/quests";
 export type Tab = "run" | "items" | "routines" | "settings";
 export type AsidePanel = "go" | "ask";
 
+const MAX_RECENT_ITEMS = 8;
+
 /** What the Get & Go inspector is showing. */
 export type Subject =
   | { kind: "item"; name: string; quantity?: number; ancestors?: string[] }
@@ -33,6 +35,13 @@ interface WorkspaceState {
   /** How the quest list is sorted and filtered, which outlasts a look at another tab. */
   questView: QuestView;
   changeQuestView: (changes: Partial<QuestView>) => void;
+  /** What the Items tab shows and has in its search box, which outlasts a look at another tab. */
+  selectedItem: string | null;
+  itemSearchText: string;
+  setItemSearchText: (text: string) => void;
+  /** The last few that were opened there, each once, the latest first. */
+  recentItems: string[];
+  openItem: (name: string) => void;
   subject: Subject | null;
   canGoBack: boolean;
   inspect: (subject: Subject) => void;
@@ -48,6 +57,10 @@ interface WorkspaceState {
   /** Which half of that drawer is showing. Beside the work, on wide screens, both are. */
   asidePanel: AsidePanel;
   setAsidePanel: (panel: AsidePanel) => void;
+  /** Whether the wiki is to be seen, if any of it is open. Beside the work it takes the place of
+   * the side panel, so what is meant for that one puts it away. */
+  isWikiShown: boolean;
+  setWikiShown: (isShown: boolean) => void;
 }
 
 const WorkspaceContext = createContext<WorkspaceState | null>(null);
@@ -61,6 +74,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [asidePanel, setAsidePanel] = useState<AsidePanel>("go");
   const [isBrowsing, setBrowsing] = useState(false);
   const [questView, setQuestView] = useState(INITIAL_VIEW);
+  const [selectedItem, setSelectedItem] = useState<string | null>(null);
+  const [itemSearchText, setItemSearchText] = useState("");
+  const [recentItems, setRecentItems] = useState<string[]>([]);
+  const [isWikiShown, setWikiShown] = useState(false);
   const isNarrow = useSyncExternalStore(watchWidth, readIsNarrow);
   const tabFocus = useRef<string | null>(null);
 
@@ -74,10 +91,17 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     setBrowsing(false);
     setTab("run");
   }, [setTab]);
+  const openItem = useCallback((name: string) => {
+    setSelectedItem(name);
+    setItemSearchText("");
+    const isOther = (item: string) => item.toLowerCase() !== name.toLowerCase();
+    setRecentItems((all) => [name, ...all.filter(isOther)].slice(0, MAX_RECENT_ITEMS));
+  }, []);
   const inspect = useCallback((subject: Subject) => {
     setTrail((all) => [...all.slice(-19), subject]);
     setAsidePanel("go");
     setAsideOpen(true);
+    setWikiShown(false);
   }, []);
   const changeQuestView = useCallback(
     (changes: Partial<QuestView>) => setQuestView((view) => ({ ...view, ...changes })),
@@ -96,6 +120,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       setBrowsing,
       questView,
       changeQuestView,
+      selectedItem,
+      itemSearchText,
+      setItemSearchText,
+      recentItems,
+      openItem,
       subject: trail.at(-1) ?? null,
       canGoBack: trail.length > 1,
       inspect,
@@ -107,6 +136,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       setAsideOpen,
       asidePanel,
       setAsidePanel,
+      isWikiShown,
+      setWikiShown,
     }),
     [
       tab,
@@ -116,6 +147,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       isBrowsing,
       questView,
       changeQuestView,
+      selectedItem,
+      itemSearchText,
+      recentItems,
+      openItem,
       trail,
       inspect,
       goBack,
@@ -123,6 +158,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       isNarrow,
       isAsideOpen,
       asidePanel,
+      isWikiShown,
     ],
   );
   return <WorkspaceContext value={value}>{children}</WorkspaceContext>;

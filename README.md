@@ -7,7 +7,7 @@ A cross-platform (Linux Wayland, Windows, mobile PWA) companion workbench for **
 - **One stateful workspace instead of 5 browser tabs:** Active Runs, a resumable Detour Stack, inline "Get" acquisition cards, "Go" teleport cards, and live World Pulse / daily routines.
 - **Account-mode-aware (with first-class GIM niceties):** Switch effortlessly between Main, Ironman, HCIM, and Group Ironman characters. Mains see GE instant buy/sell & craft-vs-buy insights first; Ironmen get ranked shop/craft/disassembly/drop trees; Group Ironman accounts layer on teammate capability checks (*"Teammate has 82 Smithing"*) and a shared Group Wishlist.
 - **Dual-mode transportability:** Runs as a single Docker container on a home server (syncing across Linux, Windows, and teammates) **or** standalone locally with zero external databases or brokers. The desktop app does both: it runs its own workbench, or connects to the one on your server.
-- **The wiki, inside the app:** Links to the RuneScape Wiki open the article next to what you are doing, with Back, Forward and a table of contents. `Esc` closes it, and **Live wiki** opens the real page.
+- **The wiki, inside the app:** Links to the RuneScape Wiki open the article next to what you are doing, with Back, Forward and a table of contents. Drag the line between them to resize. A middle click, or `Ctrl`+click, opens a tab of its own, up to eight. **Get & Go / Ask** or `Esc` puts the wiki aside, **Wiki (2)** brings its tabs back, and **Live wiki** opens the real page.
 - **Pluggable activity modules:** Shared core primitives (`Entity`, `Run`, `AcquisitionResolver`, `TravelResolver`) extended by self-contained modules (`quests`, `items`, `routines`, and later `skilling`, `minigames`, `pvm`).
 - **Hexagonal LLM architecture:** Clean `LLMPort` boundary supporting local OpenAI-compatible servers (`llama-swap` / Qwen 4 35B-A3B, `llama.cpp`, Ollama, LM Studio), cloud APIs (Anthropic, OpenAI, OpenRouter), an optional, fail-closed local `claude` CLI adapter, and a `NullLLMAdapter` fallback so every deterministic feature works with AI off.
 - **Incremental wiki freshness:** Structured Bucket API sync + on-demand page caching updated via MediaWiki `recentchanges` watermarks and batched revision-ID checks—never blindly re-downloading the entire wiki.
@@ -21,11 +21,11 @@ terminal. Get a package from the **Desktop app** workflow under GitHub Actions, 
 [build it](#building-the-desktop-app).
 
 ```sh
-sudo dnf install ./"RS3 Workbench-0.1.0-1.x86_64.rpm"                          # Fedora
-chmod +x RS3*.AppImage && ./"RS3 Workbench_0.1.0_amd64.AppImage"               # any other Linux
+sudo dnf install ./"RS3 Workbench-0.2.0-1.x86_64.rpm"                          # Fedora
+chmod +x RS3*.AppImage && ./"RS3 Workbench_0.2.0_amd64.AppImage"               # any other Linux
 ```
 
-On Windows, run `RS3 Workbench_0.1.0_x64-setup.exe`. The packages aren't signed, so SmartScreen warns
+On Windows, run `RS3 Workbench_0.2.0_x64-setup.exe`. The packages aren't signed, so SmartScreen warns
 you the first time.
 
 It has two modes. Switch under **Settings › Desktop & Connection**, or with the connection
