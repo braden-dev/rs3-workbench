@@ -8,6 +8,7 @@ import { RunTab } from "./features/run/RunTab";
 import { SettingsTab } from "./features/settings/SettingsTab";
 import { Tabs } from "./features/topbar/Tabs";
 import { TopBar } from "./features/topbar/TopBar";
+import { WikiReaderProvider } from "./features/wiki/WikiReader";
 import { useAccounts } from "./state/account";
 import { useSession } from "./state/session";
 import { useIsDrawerOpen, useWorkspace, WorkspaceProvider } from "./state/workspace";
@@ -28,8 +29,10 @@ export function App() {
   return (
     // A new character gets a fresh workspace: no run, search or inspector carries over.
     <WorkspaceProvider key={account.id}>
-      <TopBar />
-      <Workspace />
+      <WikiReaderProvider>
+        <TopBar />
+        <Workspace />
+      </WikiReaderProvider>
     </WorkspaceProvider>
   );
 }

@@ -6,6 +6,7 @@ import { useSession } from "../../state/session";
 import { useNotify } from "../../state/toasts";
 import { Pending, StatusChip } from "../../ui/bits";
 import { formatAgo, formatMoment, formatNumber, useNow } from "../../ui/format";
+import { WikiLink } from "../wiki/WikiLink";
 
 const BUCKET_LABELS: Record<string, string> = {
   infobox_item: "Items",
@@ -133,9 +134,7 @@ export function WikiSettings() {
       )}
       <p className="muted">
         Game data from the{" "}
-        <a href="https://runescape.wiki" target="_blank" rel="noreferrer">
-          RuneScape Wiki
-        </a>
+        <WikiLink url="https://runescape.wiki/">RuneScape Wiki</WikiLink>
         , CC BY-NC-SA 3.0. Not affiliated with Jagex.
       </p>
     </section>

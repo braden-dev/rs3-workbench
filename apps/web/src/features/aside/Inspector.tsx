@@ -2,6 +2,8 @@ import { useItemSearch } from "../../api/hooks";
 import { useWorkspace, type Subject } from "../../state/workspace";
 import { Pending } from "../../ui/bits";
 import { Acquisition } from "../items/Acquisition";
+import { wikiUrl } from "../wiki/links";
+import { WikiLink } from "../wiki/WikiLink";
 import { QuickLookup } from "./QuickLookup";
 import { TravelPanel } from "./Travel";
 
@@ -53,5 +55,12 @@ function LinkedSubject({ name }: { name: string }) {
   const search = useItemSearch(name);
   if (!search.data) return <Pending error={search.error} onRetry={() => void search.refetch()} />;
   const item = search.data.find((found) => found.match !== "search");
-  return item ? <Acquisition item={item.ref.name} /> : <TravelPanel initialPlace={name} />;
+  return (
+    <>
+      <p>
+        <WikiLink url={wikiUrl(name)}>Read about {name}</WikiLink>
+      </p>
+      {item ? <Acquisition item={item.ref.name} /> : <TravelPanel initialPlace={name} />}
+    </>
+  );
 }

@@ -7,6 +7,7 @@ A cross-platform (Linux Wayland, Windows, mobile PWA) companion workbench for **
 - **One stateful workspace instead of 5 browser tabs:** Active Runs, a resumable Detour Stack, inline "Get" acquisition cards, "Go" teleport cards, and live World Pulse / daily routines.
 - **Account-mode-aware (with first-class GIM niceties):** Switch effortlessly between Main, Ironman, HCIM, and Group Ironman characters. Mains see GE instant buy/sell & craft-vs-buy insights first; Ironmen get ranked shop/craft/disassembly/drop trees; Group Ironman accounts layer on teammate capability checks (*"Teammate has 82 Smithing"*) and a shared Group Wishlist.
 - **Dual-mode transportability:** Runs as a single Docker container on a home server (syncing across Linux, Windows, and teammates) **or** standalone locally with zero external databases or brokers. The desktop app does both: it runs its own workbench, or connects to the one on your server.
+- **The wiki, inside the app:** Links to the RuneScape Wiki open the article next to what you are doing, with Back, Forward and a table of contents. `Esc` closes it, and **Live wiki** opens the real page.
 - **Pluggable activity modules:** Shared core primitives (`Entity`, `Run`, `AcquisitionResolver`, `TravelResolver`) extended by self-contained modules (`quests`, `items`, `routines`, and later `skilling`, `minigames`, `pvm`).
 - **Hexagonal LLM architecture:** Clean `LLMPort` boundary supporting local OpenAI-compatible servers (`llama-swap` / Qwen 4 35B-A3B, `llama.cpp`, Ollama, LM Studio), cloud APIs (Anthropic, OpenAI, OpenRouter), an optional, fail-closed local `claude` CLI adapter, and a `NullLLMAdapter` fallback so every deterministic feature works with AI off.
 - **Incremental wiki freshness:** Structured Bucket API sync + on-demand page caching updated via MediaWiki `recentchanges` watermarks and batched revision-ID checks—never blindly re-downloading the entire wiki.
@@ -54,6 +55,20 @@ listed with, never to a different one entered in the app.
 
 **Pin on top** keeps the window above the game. Wayland has no way for an app to do that, so on Linux the
 app runs through XWayland. Setting `GDK_BACKEND=wayland` turns that off, and the button with it.
+
+### Updates
+
+**Settings › Desktop & Connection** shows the app's version and has **Check for update**. When you are
+connected to a server that is newer than the app, the top bar offers **Update vX.Y.Z** if there is a
+release to install: one click downloads it, checks its signature, installs it and restarts the app.
+If there is none, the settings say **Server updated**, and **Open web app** opens the server's own page,
+which is always up to date.
+
+| | Updates itself |
+| --- | --- |
+| AppImage, Windows `.exe` and `.msi` | Yes, if it is from a [signed release](#releases-that-update-themselves) |
+| `.rpm` | No. Install the new one with `dnf`, or switch to the AppImage. |
+| Anything built at home | No: it has no key to check an update with. |
 
 ## Quickstart: on this computer
 
@@ -243,7 +258,45 @@ with the same or a newer glibc, so the workflow builds it on an old one. Neither
 can build for another system, so the Windows packages come from Windows or from the workflow
 (`.github/workflows/desktop-build.yml`), which runs by hand and for `v*` tags.
 
-To work on it:
+### Releases that update themselves
+
+The app only installs updates signed with your key. Set that up once:
+
+1. Make a key pair, and choose a password when it asks:
+
+   ```sh
+   cd apps/desktop && pnpm tauri signer generate -w ~/.tauri/rs3-workbench.key
+   ```
+
+   **Back up the private key and its password.** Without them, no copy that is already installed can ever
+   be updated again. Never commit them.
+2. Store them as secrets of the repository. The last command asks for the password:
+
+   ```sh
+   gh secret set TAURI_SIGNING_PRIVATE_KEY < ~/.tauri/rs3-workbench.key
+   gh secret set TAURI_UPDATER_PUBKEY < ~/.tauri/rs3-workbench.key.pub
+   gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+   ```
+
+3. **Make the releases readable without signing in.** The app looks for
+   `https://github.com/braden-dev/rs3-workbench/releases/latest/download/latest.json`, which GitHub
+   doesn't show to anyone else while the repository is private. Make it public, or change the address in
+   `src-tauri/tauri.conf.json` and in `scripts/collect_release.py` to one that is.
+
+Then, for each release:
+
+1. Raise the version everywhere it stands. A test fails if one was missed: `apps/api/pyproject.toml`,
+   `apps/api/rs3_workbench/__init__.py`, `package.json` in `apps/web` and `apps/desktop`, and
+   `Cargo.toml` and `tauri.conf.json` in `apps/desktop/src-tauri`. Then run `uv lock` in `apps/api` and
+   `cargo check` in `apps/desktop/src-tauri`, which put it in their lock files.
+2. Push a tag with that version, such as `v0.2.0`. The workflow builds and signs the packages, and drafts
+   a release with them and `latest.json`.
+3. Look at the draft and publish it. Until then, no installed copy sees it.
+
+Copies from before you added the key have to be replaced by hand, once. Without the secrets, the workflow
+builds the same packages as at home and drafts nothing.
+
+### Working on the desktop app
 
 ```sh
 cd apps/desktop

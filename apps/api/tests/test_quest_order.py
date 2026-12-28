@@ -207,7 +207,8 @@ def test_an_older_database_gains_the_columns_and_is_marked_out_of_date(
         assert load_quest_order(conn) == []
     db.close()
     with closing(sqlite3.connect(path)) as conn:
-        assert conn.execute("SELECT max(version) FROM schema_migrations").fetchone() == (2,)
+        newest = migrations.load_migrations("knowledge")[-1].version
+        assert conn.execute("SELECT max(version) FROM schema_migrations").fetchone() == (newest,)
 
 
 # ------------------------------------------------------------------------------- syncing

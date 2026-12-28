@@ -62,24 +62,6 @@ export function Field({ label, hint, children }: {
   );
 }
 
-/** With `about`, only the icon is on screen, and says what it is about to those who can't see it. */
-export function WikiLink({ url, about }: { url: string; about?: string }) {
-  const label = about && `${about} on the wiki`;
-  return (
-    <a
-      href={url}
-      target="_blank"
-      rel="noreferrer"
-      className={about ? "wiki-link wiki-link-icon" : "wiki-link"}
-      aria-label={label}
-      title={label}
-    >
-      {!about && "Wiki"}
-      <Icon name="external-link" />
-    </a>
-  );
-}
-
 /** A choice between a few views, of which one is always on. */
 export function Segmented<T extends string>({ label, options, value, onChange }: {
   label: string;

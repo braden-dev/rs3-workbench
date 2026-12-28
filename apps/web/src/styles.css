@@ -398,6 +398,21 @@ summary > * {
   background-color: transparent;
 }
 
+.badge-update,
+.badge-update:hover:not(:disabled) {
+  flex: none;
+  border-color: color-mix(in srgb, var(--gold) 55%, transparent);
+  background-color: color-mix(in srgb, var(--gold) 13%, transparent);
+  color: var(--gold);
+}
+
+.updates {
+  display: grid;
+  gap: 0.5rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--line);
+}
+
 .connection {
   flex: 0 1 auto;
   max-width: 14rem;
@@ -601,8 +616,22 @@ summary > * {
     gap: 0.35rem;
   }
 
+  /* A long name gives way first, and stays readable. Only then do the badges, so that the buttons
+     always fit. */
+  .topbar-start {
+    flex-shrink: 1000;
+    min-width: 7rem;
+  }
+
   .account-select {
+    flex: 0 1000 auto;
+    min-width: 4rem;
     padding-inline: 0.65rem 1.6rem;
+    text-overflow: ellipsis;
+  }
+
+  .badge-update .version {
+    display: none;
   }
 
   .connection {

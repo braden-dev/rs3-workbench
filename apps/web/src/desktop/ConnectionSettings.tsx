@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Field, StatusChip } from "../ui/bits";
 import { desktop, useDesktop, type DesktopState } from "./bridge";
+import { Updates } from "./Updates";
 
 /** Where the workbench runs. Also shown wherever the current one can't be used. */
 export function ConnectionSettings() {
@@ -75,6 +76,7 @@ function Connection({ state }: { state: DesktopState }) {
         Local data is kept in <code className="path">{state.data_dir}</code>
         {state.mode === "remote" && ". It isn't used while you're connected to a server"}.
       </p>
+      <Updates />
     </section>
   );
 }

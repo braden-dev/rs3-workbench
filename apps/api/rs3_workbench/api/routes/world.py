@@ -12,6 +12,7 @@ from rs3_workbench.config import DeploymentMode
 from rs3_workbench.core.entities import EntityMatch
 from rs3_workbench.core.travel import TravelOption
 from rs3_workbench.modules.base import PulseCard, RequestContext
+from rs3_workbench.web_build import web_build
 
 router = APIRouter(tags=["world"])
 # The only routes that need no principal.
@@ -21,6 +22,8 @@ public_router = APIRouter(tags=["world"])
 class Health(BaseModel):
     status: str
     version: str
+    # Of the web client that is served here. "dev" if there is none.
+    web_build: str
     mode: DeploymentMode
     # False just means nothing has been synced or seeded yet; runs still work.
     has_knowledge: bool
@@ -41,6 +44,7 @@ def health(services: ServicesDep) -> Health:
     return Health(
         status="ok",
         version=__version__,
+        web_build=web_build(services.settings.web_dist_dir),
         mode=services.settings.mode,
         has_knowledge=has_items,
     )

@@ -2,6 +2,7 @@ import { useNotify } from "../state/toasts";
 import { useWorkspace } from "../state/workspace";
 import { Icon } from "../ui/icons";
 import { desktop, useDesktop } from "./bridge";
+import { useInstallUpdate, useUpdate } from "./updating";
 
 /** The desktop app's part of the top bar. */
 export function DesktopControls() {
@@ -11,6 +12,7 @@ export function DesktopControls() {
   if (!state) return null;
   return (
     <>
+      <UpdatePill />
       <button
         type="button"
         className="badge badge-button connection"
@@ -42,5 +44,30 @@ export function DesktopControls() {
         <Icon name="pin" />
       </button>
     </>
+  );
+}
+
+/** Only for an update that one click can install. Everything else about them is in the settings. */
+function UpdatePill() {
+  const { version } = useUpdate();
+  const { install, isInstalling } = useInstallUpdate();
+  if (!version) return null;
+  return (
+    <button
+      type="button"
+      className="badge badge-button badge-update"
+      aria-label={isInstalling ? undefined : `Update v${version}`}
+      title={`Install version ${version} and restart. Your progress is kept`}
+      disabled={isInstalling}
+      onClick={install}
+    >
+      {isInstalling ? (
+        "Updating…"
+      ) : (
+        <>
+          Update<span className="version"> v{version}</span>
+        </>
+      )}
+    </button>
   );
 }

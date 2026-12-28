@@ -1,6 +1,7 @@
 //! Which workbench is in use, and switching between them.
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use reqwest::Client;
@@ -19,6 +20,8 @@ pub struct DesktopState {
     http: Client,
     /// Held for all of a switch, so that there is one at a time. Requests don't wait for it.
     switching: async_runtime::Mutex<()>,
+    /// Set while the app is being replaced. From then on no local workbench may start.
+    is_updating: AtomicBool,
     current: Mutex<Current>,
 }
 
@@ -75,8 +78,12 @@ impl Current {
         match &self.local {
             Local::Running(sidecar) => Ok(sidecar.target()),
             Local::Failed(reason) => Err(DesktopError::new("local_failed", reason)),
-            Local::Starting | Local::Stopped => {
+            Local::Starting => {
                 Err(DesktopError::new("offline", "The local workbench is still starting"))
+            }
+            // Only for the moment between that and the end of the app.
+            Local::Stopped => {
+                Err(DesktopError::new("offline", "The local workbench was stopped for an update"))
             }
         }
     }
@@ -100,6 +107,7 @@ impl DesktopState {
             launch,
             http: http::client(),
             switching: async_runtime::Mutex::new(()),
+            is_updating: AtomicBool::new(false),
             current: Mutex::new(Current { config, local }),
         }
     }
@@ -139,6 +147,10 @@ impl DesktopState {
     /// were, and a server that was in use still is.
     pub async fn switch(&self, to: Connection) -> Result<()> {
         let _switching = self.switching.lock().await;
+        // Checked while holding that, so that an update either sees this switch or stops it.
+        if self.is_updating.load(Ordering::SeqCst) {
+            return Err(DesktopError::new("updating", "The app is being updated"));
+        }
         let mut next = self.current().config.clone();
         next.mode = to.mode;
         if let Some(url) = to.llm_base_url {
@@ -158,6 +170,30 @@ impl DesktopState {
             }
             Mode::Local => self.switch_to_local(next).await,
         }
+    }
+
+    /// Replaces the app with `install`, when no local workbench is running, starting or stopping.
+    /// One that is could still have the databases open, or its own program, when the next version
+    /// wants them. If it works, none can start again before the app ends. If not, everything is
+    /// put back as it was.
+    pub async fn while_stopped<T, E>(
+        &self,
+        install: impl FnOnce() -> std::result::Result<T, E>,
+    ) -> std::result::Result<T, E> {
+        // First, so that those who are waiting for the lock give up when they get it.
+        self.is_updating.store(true, Ordering::SeqCst);
+        {
+            // A switch holds it until what it started is in `current`, and what it stopped is gone.
+            let _switching = self.switching.lock().await;
+            self.replace_local(Local::Stopped).await;
+        }
+        let result = install();
+        if result.is_err() {
+            self.is_updating.store(false, Ordering::SeqCst);
+            // If this fails, the page finds out from the state.
+            let _ = self.resume().await;
+        }
+        result
     }
 
     async fn switch_to_local(&self, next: Config) -> Result<()> {
@@ -230,6 +266,15 @@ impl DesktopState {
         http::check_server(&self.http, &Target::remote(address)?).await
     }
 
+    /// The address of the server that is connected to.
+    pub fn server_in_use(&self) -> Result<String> {
+        let current = self.current();
+        match (current.config.mode, &current.config.remote_url) {
+            (Mode::Remote, Some(origin)) => Ok(origin.clone()),
+            _ => Err(DesktopError::invalid("There is no server to open")),
+        }
+    }
+
     /// For when the app exits.
     pub fn stop(&self) {
         let local = std::mem::replace(&mut self.current().local, Local::Stopped);
@@ -278,9 +323,10 @@ mod tests {
     use std::io::{Read, Write};
     use std::net::TcpListener;
     use std::path::Path;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::AtomicUsize;
     use std::sync::Arc;
     use std::thread;
+    use std::time::{Duration, Instant};
 
     use super::*;
     use crate::sidecar::fake::{launch, READY};
@@ -430,7 +476,7 @@ mod tests {
         let state = state(folder.path(), &script);
         block_on(state.resume()).unwrap();
         while state.view().local_status == "running" {
-            thread::sleep(std::time::Duration::from_millis(10));
+            thread::sleep(Duration::from_millis(10));
         }
         assert_eq!(state.view().local_status, "failed");
         block_on(state.switch(local(None))).unwrap();
@@ -443,7 +489,7 @@ mod tests {
         let state = state(folder.path(), &format!("sleep 0.3\n{READY}\ncat"));
         thread::scope(|scope| {
             let switch = scope.spawn(|| block_on(state.switch(local(Some("")))));
-            thread::sleep(std::time::Duration::from_millis(100));
+            thread::sleep(Duration::from_millis(100));
             state.set_always_on_top(true).unwrap();
             assert_eq!(state.view().local_status, "starting", "it was too quick to tell");
             switch.join().unwrap().unwrap();
@@ -466,6 +512,104 @@ mod tests {
         block_on(state.switch(local(Some("")))).unwrap_err();
         assert_eq!(state.view().local_status, "failed");
         assert_eq!(log(folder.path()).iter().filter(|line| *line == "stop").count(), 2);
+    }
+
+    /// Runs `switch` in the background, until its script has written `line` to the log.
+    fn meanwhile<'s>(
+        scope: &'s thread::Scope<'s, '_>,
+        state: &'s DesktopState,
+        folder: &Path,
+        to: Connection,
+        line: &str,
+    ) -> thread::ScopedJoinHandle<'s, Result<()>> {
+        let switch = scope.spawn(move || block_on(state.switch(to)));
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while log(folder).last().is_none_or(|last| last != line) {
+            assert!(Instant::now() < deadline, "it never got to {line}");
+            thread::sleep(Duration::from_millis(5));
+        }
+        switch
+    }
+
+    fn installs() -> std::result::Result<(), &'static str> {
+        Ok(())
+    }
+
+    #[test]
+    fn an_update_waits_for_a_workbench_that_is_starting_and_stops_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let script = format!("echo starting >> log\nsleep 0.4\n{READY}\ncat\nsleep 0.2\necho gone >> log");
+        let state = state(folder.path(), &script);
+        thread::scope(|scope| {
+            let switch = meanwhile(scope, &state, folder.path(), local(None), "starting");
+            // This one is still waiting for its turn when the update comes.
+            let waiting = scope.spawn(|| block_on(state.switch(local(Some("")))));
+            thread::sleep(Duration::from_millis(50));
+            block_on(state.while_stopped(|| {
+                assert_eq!(log(folder.path()), ["starting", "gone"]);
+                assert_eq!(state.view().local_status, "stopped");
+                installs()
+            }))
+            .unwrap();
+            switch.join().unwrap().unwrap();
+            assert_eq!(waiting.join().unwrap().unwrap_err().code, "updating");
+        });
+        // Nor does anything start between then and the end of the app.
+        for to in [local(None), local(Some("http://127.0.0.1:1/v1")), remote("https://rs3.example")] {
+            assert_eq!(block_on(state.switch(to)).unwrap_err().code, "updating");
+        }
+        assert_eq!(block_on(state.resume()).unwrap_err().code, "updating");
+        assert_eq!(block_on(state.request(LOCAL_KEY, request())).unwrap_err().code, "offline");
+        state.stop();
+        assert_eq!(log(folder.path()), ["starting", "gone"]);
+    }
+
+    #[test]
+    fn an_update_waits_for_a_workbench_that_is_stopping() {
+        let folder = tempfile::tempdir().unwrap();
+        let script = format!("{READY}\ncat\necho stopping >> log\nsleep 0.4\necho gone >> log");
+        let state = state(folder.path(), &script);
+        block_on(state.resume()).unwrap();
+        thread::scope(|scope| {
+            let to = remote("https://rs3.example");
+            let switch = meanwhile(scope, &state, folder.path(), to, "stopping");
+            // The state says so already, though the process is still there.
+            assert_eq!(state.view().local_status, "stopped");
+            block_on(state.while_stopped(|| {
+                assert_eq!(log(folder.path()), ["stopping", "gone"]);
+                installs()
+            }))
+            .unwrap();
+            switch.join().unwrap().unwrap();
+        });
+    }
+
+    #[test]
+    fn an_update_that_fails_puts_the_workbench_back() {
+        let folder = tempfile::tempdir().unwrap();
+        let script = format!("echo starting >> log\nsleep 0.3\n{READY}\ncat\nsleep 0.2\necho gone >> log");
+        let state = state(folder.path(), &script);
+        thread::scope(|scope| {
+            let to = local(Some("http://127.0.0.1:9999/v1"));
+            let switch = meanwhile(scope, &state, folder.path(), to, "starting");
+            let failed = block_on(state.while_stopped(|| {
+                assert_eq!(log(folder.path()), ["starting", "gone"]);
+                Err::<(), _>("no room")
+            }));
+            assert_eq!(failed, Err("no room"));
+            switch.join().unwrap().unwrap();
+        });
+        let view = state.view();
+        assert_eq!((view.mode, view.local_status), (Mode::Local, "running"));
+        assert_eq!(view.llm_base_url, "http://127.0.0.1:9999/v1", "the switch before it counts");
+        block_on(state.switch(remote("https://rs3.example"))).unwrap();
+        assert_eq!(log(folder.path()), ["starting", "gone", "starting", "gone"]);
+
+        // With a server in use there is nothing to start again.
+        block_on(state.while_stopped(|| Err::<(), _>("no room"))).unwrap_err();
+        let view = state.view();
+        assert_eq!((view.target.as_str(), view.local_status), ("https://rs3.example", "stopped"));
+        assert_eq!(log(folder.path()).len(), 4);
     }
 
     #[test]

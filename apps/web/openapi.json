@@ -1067,11 +1067,16 @@
           "version": {
             "title": "Version",
             "type": "string"
+          },
+          "web_build": {
+            "title": "Web Build",
+            "type": "string"
           }
         },
         "required": [
           "status",
           "version",
+          "web_build",
           "mode",
           "has_knowledge"
         ],
@@ -3716,6 +3721,92 @@
           "last_rc_timestamp"
         ],
         "title": "Watermark",
+        "type": "object"
+      },
+      "WikiArticle": {
+        "properties": {
+          "fetched_at": {
+            "title": "Fetched At",
+            "type": "string"
+          },
+          "from_cache": {
+            "title": "From Cache",
+            "type": "boolean"
+          },
+          "html": {
+            "title": "Html",
+            "type": "string"
+          },
+          "page": {
+            "title": "Page",
+            "type": "string"
+          },
+          "revid": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revid"
+          },
+          "sections": {
+            "items": {
+              "$ref": "#/components/schemas/WikiSection"
+            },
+            "title": "Sections",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "page",
+          "revid",
+          "url",
+          "sections",
+          "html",
+          "fetched_at",
+          "from_cache"
+        ],
+        "title": "WikiArticle",
+        "type": "object"
+      },
+      "WikiSection": {
+        "properties": {
+          "anchor": {
+            "title": "Anchor",
+            "type": "string"
+          },
+          "index": {
+            "title": "Index",
+            "type": "string"
+          },
+          "level": {
+            "title": "Level",
+            "type": "integer"
+          },
+          "line": {
+            "title": "Line",
+            "type": "string"
+          }
+        },
+        "required": [
+          "index",
+          "level",
+          "line",
+          "anchor"
+        ],
+        "title": "WikiSection",
         "type": "object"
       },
       "WishlistChanges": {
@@ -6666,6 +6757,51 @@
         "summary": "Travel For Text",
         "tags": [
           "world"
+        ]
+      }
+    },
+    "/api/wiki/page": {
+      "get": {
+        "description": "An article, by its title or its address on runescape.wiki. The HTML is sanitised.",
+        "operationId": "page_api_wiki_page_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "title",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Title",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WikiArticle"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Page",
+        "tags": [
+          "wiki"
         ]
       }
     },

@@ -19,7 +19,7 @@ from rs3_workbench import __version__, sidecar
 from rs3_workbench.api.auth import Authenticator
 from rs3_workbench.api.deps import get_principal
 from rs3_workbench.api.errors import install_error_handlers
-from rs3_workbench.api.routes import accounts, ai, runs, session, sync, world
+from rs3_workbench.api.routes import accounts, ai, runs, session, sync, wiki, world
 from rs3_workbench.api.security import install_security
 from rs3_workbench.config import Settings
 from rs3_workbench.services import Services, build_services
@@ -51,7 +51,7 @@ def create_app(
 
     app.include_router(world.public_router, prefix="/api")
     api = APIRouter(prefix="/api", dependencies=[Depends(get_principal)])
-    for routes in (session, world, accounts, runs, ai, sync):
+    for routes in (session, world, accounts, runs, ai, sync, wiki):
         api.include_router(routes.router)
     for module in services.modules:
         router = APIRouter(tags=[module.module_id])

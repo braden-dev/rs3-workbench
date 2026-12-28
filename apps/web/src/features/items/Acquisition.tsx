@@ -5,9 +5,10 @@ import { useAccount } from "../../state/account";
 import { useNotify } from "../../state/toasts";
 import { useWorkspace } from "../../state/workspace";
 import { useDisplayedRun } from "../run/displayedRun";
-import { Empty, Pending, RequirementItem, StatusChip, WikiLink } from "../../ui/bits";
+import { Empty, Pending, RequirementItem, StatusChip } from "../../ui/bits";
 import { formatGp, formatNumber } from "../../ui/format";
 import { Icon } from "../../ui/icons";
+import { WikiLink } from "../wiki/WikiLink";
 
 const METHOD_LABELS: Record<Route["method"], string> = {
   ge: "Exchange",

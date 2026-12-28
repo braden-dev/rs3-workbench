@@ -1,0 +1,467 @@
+/* The wiki reader. What is in an article has no classes but those that `_KEPT_CLASSES` in
+   `adapters/wiki_html.py` lists, and no styles of its own. */
+
+/* Only there to be switched off. The page is laid out as if it weren't. */
+.wiki-behind {
+  display: contents;
+}
+
+@keyframes wiki-in {
+  from {
+    translate: 1.5rem 0;
+    opacity: 0;
+  }
+}
+
+.wiki-reader {
+  position: fixed;
+  z-index: 6;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-canvas);
+  animation: wiki-in 150ms ease-out;
+}
+
+.wiki-reader:focus {
+  outline: none;
+}
+
+@media (width >= 54rem) {
+  .wiki-reader {
+    inset: var(--bar) 0 0 auto;
+    width: clamp(30rem, 56vw, 60rem);
+    border-inline-start: 1px solid var(--line-strong);
+    box-shadow: -1rem 0 3rem rgb(0 0 0 / 0.5);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wiki-reader {
+    animation: none;
+  }
+}
+
+.wiki-bar {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.4rem 0.6rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-surface);
+}
+
+.wiki-bar h2 {
+  overflow: hidden;
+  flex: 1;
+  margin-inline: 0.35rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wiki-bar button,
+.wiki-live {
+  flex: none;
+  min-height: 2rem;
+}
+
+.wiki-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.3rem 0.75rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-small);
+  background: var(--bg-elevated);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.wiki-live:hover {
+  border-color: rgb(255 255 255 / 0.22);
+  background: var(--bg-hover);
+}
+
+@media (width < 36rem) {
+  .wiki-bar-label {
+    position: absolute;
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+}
+
+.wiki-contents {
+  position: absolute;
+  top: calc(100% + 0.35rem);
+  right: 0.6rem;
+  overflow-y: auto;
+  width: min(22rem, calc(100% - 1.2rem));
+  max-height: min(28rem, 70dvh);
+  padding: 0.35rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  box-shadow: 0 1rem 2.5rem rgb(0 0 0 / 0.55);
+}
+
+.wiki-contents button {
+  justify-content: flex-start;
+  width: 100%;
+  min-height: 1.9rem;
+  text-align: start;
+}
+
+.wiki-contents button:hover:not(:disabled) {
+  background-color: var(--bg-hover);
+}
+
+.wiki-contents [data-level="3"] button {
+  padding-inline-start: 1.75rem;
+}
+
+.wiki-contents [data-level="4"] button {
+  padding-inline-start: 2.75rem;
+}
+
+.wiki-scroller {
+  position: relative;
+  overflow: hidden auto;
+  flex: 1;
+  padding: 0.9rem 1.1rem max(1.5rem, env(safe-area-inset-bottom));
+  overscroll-behavior: contain;
+  overflow-wrap: break-word;
+}
+
+.wiki-source {
+  clear: both;
+  margin-top: 1.5rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--line);
+}
+
+/* An article ------------------------------------------------------------------------- */
+
+.wiki-article {
+  line-height: 1.6;
+}
+
+.wiki-article::after {
+  display: block;
+  clear: both;
+  content: "";
+}
+
+.wiki-article a {
+  text-decoration: none;
+}
+
+.wiki-article a:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
+.wiki-article p {
+  margin-block: 0.6rem;
+}
+
+.wiki-article :is(h2, h3, h4, h5, h6) {
+  margin-block: 1.4rem 0.5rem;
+  scroll-margin-top: 0.75rem;
+}
+
+.wiki-article h2 {
+  padding-bottom: 0.3rem;
+  border-bottom: 1px solid var(--line-strong);
+  color: var(--gold);
+  font-size: 1.2rem;
+}
+
+.wiki-article h3 {
+  font-size: 1.03rem;
+}
+
+.wiki-article :is(h4, h5, h6) {
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+
+.wiki-article :is(ul, ol) {
+  margin-block: 0.4rem;
+  padding-inline-start: 1.35rem;
+}
+
+.wiki-article ul {
+  list-style: disc;
+}
+
+.wiki-article ol {
+  list-style: decimal;
+}
+
+.wiki-article li::marker {
+  color: var(--muted);
+}
+
+.wiki-article dt {
+  font-weight: 600;
+}
+
+.wiki-article dd {
+  margin-inline-start: 1.35rem;
+}
+
+.wiki-article img {
+  max-width: 100%;
+  height: auto;
+  vertical-align: middle;
+}
+
+.wiki-article hr {
+  border: 0;
+  border-top: 1px solid var(--line-strong);
+}
+
+.wiki-article :is(blockquote, .pullquote) {
+  margin: 0.8rem 0;
+  padding: 0.3rem 0.9rem;
+  border-inline-start: 3px solid var(--line-strong);
+  color: var(--muted);
+}
+
+.wiki-article :is(code, pre) {
+  border-radius: 4px;
+  background: var(--bg-input);
+  font: 0.88em ui-monospace, monospace;
+}
+
+.wiki-article code {
+  padding: 0.1em 0.3em;
+}
+
+.wiki-article pre {
+  overflow-x: auto;
+  padding: 0.6rem 0.8rem;
+}
+
+.wiki-article sup,
+.wiki-article sub {
+  line-height: 0;
+}
+
+.wiki-article .hatnote {
+  margin-block: 0.25rem;
+  color: var(--muted);
+  font-size: 0.88rem;
+  font-style: italic;
+}
+
+/* Prices and rewards, where the wiki draws a pile of coins. */
+.wiki-article .coins::after {
+  color: var(--muted);
+  content: " gp";
+}
+
+.wiki-article .references {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+/* Tables. A wide one scrolls by itself, whatever it is for: the article around it can't, and
+   would cut it off. */
+
+.wiki-article table {
+  display: block;
+  overflow-x: auto;
+  width: fit-content;
+  max-width: 100%;
+  border-collapse: collapse;
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+
+.wiki-article :is(td, th) {
+  padding: 0.3rem 0.55rem;
+  text-align: start;
+}
+
+.wiki-article caption {
+  padding-block: 0.3rem;
+  font-weight: 600;
+  text-align: start;
+}
+
+.wiki-article :is(.wikitable, .questdetails, .messagebox) {
+  margin-block: 0.7rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-small);
+  background: var(--bg-surface);
+}
+
+.wiki-article :is(.wikitable, .questdetails) :is(td, th) {
+  border: 1px solid var(--line);
+}
+
+/* The box itself has a line around it already. */
+.wiki-article :is(.wikitable, .questdetails) tr:first-child > * {
+  border-top: 0;
+}
+
+.wiki-article :is(.wikitable, .questdetails) tr > :first-child {
+  border-inline-start: 0;
+}
+
+.wiki-article :is(.wikitable, .questdetails) tr > :last-child {
+  border-inline-end: 0;
+}
+
+.wiki-article :is(.wikitable th, .questdetails-header) {
+  background: var(--bg-elevated);
+  font-weight: 600;
+}
+
+.wiki-article .wikitable tr:hover > td {
+  background: color-mix(in srgb, var(--bg-hover) 55%, transparent);
+}
+
+.wiki-article .messagebox {
+  border-inline-start: 3px solid var(--indigo);
+}
+
+.wiki-article :is(.table-yes, .table-bg-green) {
+  background: color-mix(in srgb, var(--emerald) 13%, transparent);
+}
+
+.wiki-article :is(.table-no, .table-bg-red) {
+  background: color-mix(in srgb, var(--rose) 13%, transparent);
+}
+
+.wiki-article .table-bg-yellow {
+  background: color-mix(in srgb, var(--gold) 13%, transparent);
+}
+
+.wiki-article .table-na {
+  color: var(--muted);
+}
+
+.wiki-article .inventory-image {
+  text-align: center;
+}
+
+/* The box with an item's or a quest's figures. */
+
+/* The exception: it has a width of its own, and what is in it is wrapped to fit. */
+.wiki-article .rsw-infobox {
+  display: table;
+  overflow: hidden;
+  width: 100%;
+  margin-block: 0.6rem 1rem;
+  border: 1px solid var(--line-strong);
+  border-collapse: separate;
+  border-radius: var(--radius);
+  border-spacing: 0;
+  background: var(--bg-surface);
+  box-shadow: var(--shadow);
+  table-layout: fixed;
+}
+
+.wiki-article .rsw-infobox th {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.wiki-article .rsw-infobox .infobox-header {
+  padding: 0.5rem 0.7rem;
+  background: linear-gradient(
+    color-mix(in srgb, var(--gold) 14%, var(--bg-elevated)),
+    var(--bg-elevated)
+  );
+  color: var(--gold);
+  font-size: 1rem;
+  font-weight: 600;
+  text-align: center;
+}
+
+.wiki-article .rsw-infobox .infobox-subheader {
+  border-block: 1px solid var(--line);
+  background: var(--bg-elevated);
+  color: var(--text);
+  font-weight: 600;
+  text-align: center;
+}
+
+.wiki-article .infobox-image {
+  padding-block: 0.8rem;
+  text-align: center;
+}
+
+.wiki-article .infobox-padding {
+  height: 0.15rem;
+  padding: 0;
+}
+
+/* Pictures beside the text. */
+
+.wiki-article figure,
+.wiki-article .thumb {
+  max-width: 100%;
+  margin: 0.6rem 0;
+}
+
+.wiki-article :is(figcaption, .gallerytext) {
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.wiki-article .mw-halign-center {
+  text-align: center;
+}
+
+.wiki-article .gallery {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  padding: 0;
+  list-style: none;
+}
+
+.wiki-article .gallerybox {
+  max-width: 13rem;
+  padding: 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-small);
+  background: var(--bg-surface);
+  text-align: center;
+}
+
+/* By the room there is in the reader: beside the text only if that leaves enough for it. */
+.wiki-scroller {
+  container: wiki / inline-size;
+}
+
+@container wiki (width >= 38rem) {
+  .wiki-article .rsw-infobox {
+    float: right;
+    clear: right;
+    width: 18.5rem;
+    margin: 0.2rem 0 1rem 1.1rem;
+  }
+
+  .wiki-article :is(.mw-halign-right, .tright) {
+    float: right;
+    clear: right;
+    max-width: 45%;
+    margin-inline-start: 1.1rem;
+  }
+
+  .wiki-article :is(.mw-halign-left, .tleft) {
+    float: left;
+    clear: left;
+    max-width: 45%;
+    margin-inline-end: 1.1rem;
+  }
+}

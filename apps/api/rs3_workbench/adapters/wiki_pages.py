@@ -1,16 +1,17 @@
-"""Wiki articles: quest quick guides parsed into steps, and an on-demand page cache."""
+"""Wiki pages: quest quick guides parsed into steps, extracts, and articles to read."""
 
+import asyncio
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 from hashlib import sha256
 from typing import Any, TypeGuard
-from urllib.parse import quote
 
 from pydantic import BaseModel, Field
 
 from rs3_workbench.adapters import wikitext
 from rs3_workbench.adapters.wiki_bucket import chunked
+from rs3_workbench.adapters.wiki_html import plain_text, sanitise, wiki_url
 from rs3_workbench.adapters.wiki_http import PoliteClient
 from rs3_workbench.core.steps import DialogueChoice, ItemNeed, StepDraft
 from rs3_workbench.errors import NotFoundError, UpstreamError
@@ -20,6 +21,10 @@ PARSER_VERSION = 1
 QUICK_GUIDE_SUFFIX = "/Quick guide"
 MAX_TITLES_PER_REQUEST = 50
 MAX_EXTRACT_CHARS = 8000
+# Well past the longest lists on the wiki, and about as much as a phone can still scroll through.
+MAX_ARTICLE_CHARS = 6_000_000
+# How the wiki says that there is nothing to read under a title.
+_NO_SUCH_PAGE = frozenset({"missingtitle", "invalidtitle", "pagecannotexist"})
 
 _LEADING_QUANTITY = re.compile(r"^\s*(\d[\d,]*)\s*(?:x\s+)?(?=\D)")
 _LIST_ITEM = re.compile(r"^([*#:]+)\s*(.*)$", re.DOTALL)
@@ -89,8 +94,24 @@ class WikiPage(BaseModel):
     source_url: str
 
 
-def wiki_url(title: str) -> str:
-    return "https://runescape.wiki/w/" + quote(title.replace(" ", "_"), safe="/:()',!")
+class WikiSection(BaseModel):
+    index: str
+    level: int
+    line: str
+    # With "wiki-sec-" before it, the id of the heading in ``WikiArticle.html``.
+    anchor: str
+
+
+@dataclass(frozen=True)
+class RenderedPage:
+    """An article as the wiki shows it, already sanitised."""
+
+    title: str
+    page: str
+    page_id: int | None
+    revid: int | None
+    sections: list[WikiSection]
+    html: str
 
 
 # --------------------------------------------------------------------------- parsing
@@ -238,6 +259,34 @@ def _parse_requirement_lines(
     return skills, other
 
 
+def parse_rendered(payload: dict[str, Any]) -> RenderedPage:
+    """The answer to ``action=parse``."""
+    try:
+        parsed = payload["parse"]
+        page, source = parsed["title"], parsed["text"]
+        if not isinstance(page, str) or not isinstance(source, str):
+            raise TypeError("title or text")
+        sections = [
+            WikiSection(
+                index=str(section["index"]),
+                level=int(section["level"]),
+                line=plain_text(section["line"]),
+                anchor=section["anchor"],
+            )
+            for section in parsed["sections"]
+        ]
+        page_id, revid = parsed.get("pageid"), parsed.get("revid")
+        title = plain_text(parsed.get("displaytitle") or "") or page
+    except (KeyError, TypeError, ValueError) as exc:
+        raise UpstreamError("The wiki sent a page that can't be read") from exc
+    if len(source) > MAX_ARTICLE_CHARS:
+        raise UpstreamError(f"'{page}' is too long to show here")
+    # A page that isn't saved as such has 0 for either.
+    return RenderedPage(
+        title, page, page_id or None, revid or None, sections, sanitise(source, page)
+    )
+
+
 # -------------------------------------------------------------------------- fetching
 
 
@@ -350,6 +399,24 @@ class WikiPages:
         if source is None:
             raise NotFoundError(f"The wiki has no page called '{title}'")
         return page_from_source(source)
+
+    async def fetch_rendered(self, title: str) -> RenderedPage:
+        """The page as the wiki shows it, following a redirect."""
+        try:
+            payload = await self._client.wiki(
+                {
+                    "action": "parse",
+                    "page": title,
+                    "prop": "text|displaytitle|sections|revid",
+                    "disableeditsection": 1,
+                    "redirects": 1,
+                }
+            )
+        except UpstreamError as exc:
+            if exc.details.get("wiki_code") in _NO_SUCH_PAGE:
+                raise NotFoundError(f"The wiki has no page called '{title}'") from exc
+            raise
+        return await asyncio.to_thread(parse_rendered, payload)
 
 
 def _exists(page: dict[str, Any] | None, what: str) -> TypeGuard[dict[str, Any]]:

@@ -1,11 +1,14 @@
 """The app shell: modules, search, travel, accounts, web hosting and request guards."""
 
 import json
+import re
+import tomllib
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
+from rs3_workbench import __version__
 from rs3_workbench.config import REPO_ROOT, Settings
 from rs3_workbench.curated import read_gather_sources, read_teleports
 from tests.fakes import Client, FakeUpstream, player_payload, serve_players
@@ -15,6 +18,43 @@ def test_health_and_modules(client: Client) -> None:
     health = client.get("/health")
     assert (health["status"], health["mode"], health["has_knowledge"]) == ("ok", "local", True)
     assert [m["module_id"] for m in client.get("/modules")] == ["quests", "items", "routines"]
+
+
+def test_health_says_which_web_client_is_served(
+    boot: Callable[..., Client], tmp_path: Path
+) -> None:
+    dist = tmp_path / "dist"
+    assert boot(web_dist_dir=dist).get("/health")["web_build"] == "dev"
+
+    dist.mkdir()
+    page = dist / "index.html"
+    page.write_text('<head><meta name="web-build" content="0123456789ab" /></head>')
+    client = boot(web_dist_dir=dist)
+    assert client.get("/health")["web_build"] == "0123456789ab"
+    # One that isn't marked, or not with a hash, goes by its own. Replacing it is noticed.
+    builds = []
+    for text in ("<head></head>", '<meta name="web-build" content="%VITE_WEB_BUILD%" />'):
+        page.write_text(text)
+        builds += [client.get("/health")["web_build"] for _ in range(2)]
+    assert builds[0] == builds[1] != builds[2] == builds[3]
+    assert all(re.fullmatch("[0-9a-f]{12}", build) for build in builds)
+
+
+def test_every_part_has_the_same_version() -> None:
+    """The desktop app compares its version with a server's, and a release's with its own."""
+    apps = REPO_ROOT / "apps"
+    versions = {
+        name: json.loads((apps / name).read_text("utf-8"))["version"]
+        for name in (
+            "web/package.json",
+            "desktop/package.json",
+            "desktop/src-tauri/tauri.conf.json",
+        )
+    }
+    for name in ("api/pyproject.toml", "desktop/src-tauri/Cargo.toml"):
+        project = tomllib.loads((apps / name).read_text("utf-8"))
+        versions[name] = (project.get("project") or project.get("package"))["version"]
+    assert set(versions.values()) == {__version__}, versions
 
 
 def test_web_client_types_match_this_api(client: Client) -> None:

@@ -135,6 +135,8 @@ class FakeWiki(httpx.AsyncBaseTransport):
         # Title -> page id. A moved page keeps its id; see ``move``.
         self.ids: dict[str, int] = {}
         self.buckets: dict[str, list[dict[str, Any]]] = {}
+        # What ``action=parse`` answers, by title; see ``render``.
+        self.rendered: dict[str, dict[str, Any]] = {}
         self.page_size = 500
         self.fail_when: str | None = None
         self.queries: list[dict[str, str]] = []
@@ -160,6 +162,18 @@ class FakeWiki(httpx.AsyncBaseTransport):
         if old in self.pages:
             self.pages[new] = self.pages.pop(old)
 
+    def render(self, title: str, html: str, revid: int = 1, **extra: Any) -> None:
+        """Give a page its text as the wiki shows it."""
+        self.rendered[title] = {
+            "title": title,
+            "pageid": self.id_of(title),
+            "revid": revid,
+            "displaytitle": title,
+            "sections": [],
+            "text": html,
+            **extra,
+        }
+
     def count(self, text: str) -> int:
         return sum(text in str(query) for query in self.queries)
 
@@ -171,6 +185,11 @@ class FakeWiki(httpx.AsyncBaseTransport):
         self.queries.append(query)
         if self.fail_when and self.fail_when in str(query):
             return httpx.Response(500)
+        if query["action"] == "parse":
+            if query["page"] not in self.rendered:
+                error = {"code": "missingtitle", "info": "The page you specified doesn't exist."}
+                return httpx.Response(200, json={"error": error})
+            return httpx.Response(200, json={"parse": self.rendered[query["page"]]})
         if query["action"] == "bucket":
             return httpx.Response(200, json=self._bucket(query["query"]))
         if query.get("meta") == "siteinfo":

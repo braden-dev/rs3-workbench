@@ -5,7 +5,7 @@ import { api, data, type ActionProposal, type AskResult, type EvidenceCard } fro
 import { useWorkbenchMutation } from "../../state/identity";
 import { useNotify } from "../../state/toasts";
 import { useWorkspace } from "../../state/workspace";
-import { WikiLink } from "../../ui/bits";
+import { WikiLink } from "../wiki/WikiLink";
 import { Icon } from "../../ui/icons";
 import { useDisplayedRun } from "../run/displayedRun";
 

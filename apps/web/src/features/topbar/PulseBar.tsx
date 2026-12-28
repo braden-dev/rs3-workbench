@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { accountKey, useAccountParam } from "../../api/hooks";
 import { api, data, type PulseCard } from "../../api/client";
 import { formatCountdown, useNow } from "../../ui/format";
+import { WikiLink } from "../wiki/WikiLink";
 
 /** What can be acted on. The server also lists what is gone, or not known at the moment. */
 const isShown = ({ state }: PulseCard) => state === "live" || state === "countdown";
@@ -35,9 +36,7 @@ export function PulseBar({ isInert }: { isInert: boolean }) {
         <li key={card.id} className={`pill pill-${card.state}`} title={card.detail || undefined}>
           <span className="dot" />
           {card.url ? (
-            <a href={card.url} target="_blank" rel="noreferrer">
-              {card.title}
-            </a>
+            <WikiLink url={card.url}>{card.title}</WikiLink>
           ) : (
             <span>{card.title}</span>
           )}

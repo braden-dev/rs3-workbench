@@ -853,6 +853,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/wiki/page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Page
+         * @description An article, by its title or its address on runescape.wiki. The HTML is sanitised.
+         */
+        get: operations["page_api_wiki_page_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/wishlist": {
         parameters: {
             query?: never;
@@ -1310,6 +1330,8 @@ export interface components {
             status: string;
             /** Version */
             version: string;
+            /** Web Build */
+            web_build: string;
         };
         /** ItemNeed */
         ItemNeed: {
@@ -2237,6 +2259,36 @@ export interface components {
             last_rc_id: number;
             /** Last Rc Timestamp */
             last_rc_timestamp: string;
+        };
+        /** WikiArticle */
+        WikiArticle: {
+            /** Fetched At */
+            fetched_at: string;
+            /** From Cache */
+            from_cache: boolean;
+            /** Html */
+            html: string;
+            /** Page */
+            page: string;
+            /** Revid */
+            revid: number | null;
+            /** Sections */
+            sections: components["schemas"]["WikiSection"][];
+            /** Title */
+            title: string;
+            /** Url */
+            url: string;
+        };
+        /** WikiSection */
+        WikiSection: {
+            /** Anchor */
+            anchor: string;
+            /** Index */
+            index: string;
+            /** Level */
+            level: number;
+            /** Line */
+            line: string;
         };
         /** WishlistChanges */
         WishlistChanges: {
@@ -4045,6 +4097,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TravelOption"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    page_api_wiki_page_get: {
+        parameters: {
+            query: {
+                title: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WikiArticle"];
                 };
             };
             /** @description Validation Error */

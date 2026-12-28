@@ -3,9 +3,10 @@ import { useState } from "react";
 import { accountKey, useAccountParam, useAction } from "../../api/hooks";
 import { api, data, type Requirement, type TravelOption } from "../../api/client";
 import { useAccount } from "../../state/account";
-import { Empty, Pending, RequirementItem, StatusChip, WikiLink } from "../../ui/bits";
+import { Empty, Pending, RequirementItem, StatusChip } from "../../ui/bits";
 import { useSettled } from "../../ui/format";
 import { Icon } from "../../ui/icons";
+import { WikiLink } from "../wiki/WikiLink";
 
 const AVAILABILITY = {
   available: { status: "met", label: "You have this" },

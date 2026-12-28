@@ -2,7 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { accountKey, useAccountParam } from "../../api/hooks";
 import { api, data, type ItemNeed, type Run } from "../../api/client";
 import { useWorkspace } from "../../state/workspace";
-import { RequirementItem, StatusChip, WikiLink } from "../../ui/bits";
+import { RequirementItem, StatusChip } from "../../ui/bits";
+import { WikiLink } from "../wiki/WikiLink";
 
 /** What a quest run needs, checked against the current character. */
 function usePrep(runId: string) {

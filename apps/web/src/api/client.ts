@@ -31,7 +31,9 @@ export type RunStep = Schemas["RunStep"];
 export type Session = Schemas["Session"];
 export type Status = Schemas["Status"];
 export type SyncStatus = Schemas["SyncStatus"];
+export type ServerHealth = Schemas["Health"];
 export type TravelOption = Schemas["TravelOption"];
+export type WikiArticle = Schemas["WikiArticle"];
 export type WishlistItem = Schemas["WishlistItem"];
 
 /** A failed request, carrying the server's own explanation. */

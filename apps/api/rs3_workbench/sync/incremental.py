@@ -14,6 +14,7 @@ it: the sync may have brought something newer, and used up the change that said 
 
 import asyncio
 import contextlib
+import itertools
 import logging
 import sqlite3
 from collections.abc import Iterable, Iterator
@@ -30,19 +31,30 @@ from rs3_workbench.adapters.quest_order import (
     parse_quest_order,
 )
 from rs3_workbench.adapters.wiki_bucket import BUCKETS, BucketClient, Row
+from rs3_workbench.adapters.wiki_html import wiki_url
 from rs3_workbench.adapters.wiki_http import PoliteClient
 from rs3_workbench.adapters.wiki_pages import (
     PARSER_VERSION,
     QUICK_GUIDE_SUFFIX,
     PageSource,
     QuickGuide,
+    RenderedPage,
     WikiPage,
     WikiPages,
+    WikiSection,
     page_from_source,
     parse_quick_guide,
 )
 from rs3_workbench.clock import Clock, iso, parse_iso, utcnow
 from rs3_workbench.core.view import View
+from rs3_workbench.db.articles import (
+    SavedArticle,
+    delete_all_articles,
+    delete_articles,
+    load_article,
+    load_later_revision,
+    save_article,
+)
 from rs3_workbench.db.connection import Database
 from rs3_workbench.db.guides import delete_guide, delete_page, save_guide, save_page
 from rs3_workbench.db.knowledge import (
@@ -69,6 +81,8 @@ OVERLAP = timedelta(minutes=10)
 RETENTION = timedelta(days=30)
 # Template and Lua edits don't bump a page's revision; re-reading old guides catches those.
 HOT_GUIDE_MAX_AGE = timedelta(days=7)
+# Articles have prices in them, and not everybody has the wiki checked for changes.
+ARTICLE_MAX_AGE = timedelta(hours=24)
 
 WATERMARK = "rc_watermark"
 STATUS = "last_sync"
@@ -120,6 +134,60 @@ class SyncStatus(View):
     teleports: int
 
 
+class WikiArticle(View):
+    title: str
+    page: str
+    revid: int | None = None
+    url: str
+    sections: list[WikiSection] = Field(default_factory=list)
+    # From ``adapters/wiki_html.py``, and so safe to put on a page as it is.
+    html: str
+    fetched_at: str
+    from_cache: bool
+
+
+@dataclass(eq=False)
+class _Read:
+    """An article on its way from the wiki, and what other reads have saved in the meantime.
+
+    Requests to the wiki go out one after another, but what comes of them can be ready in any
+    order. All that is kept here is written and read under the write lock.
+    """
+
+    asked_for: str
+    number: int
+    # The numbers of the others, with the titles they saved something for.
+    saved_meanwhile: list[tuple[int, set[str], SavedArticle]] = field(default_factory=list)
+    is_over: bool = False
+
+    def is_outdated(self, page: RenderedPage) -> bool:
+        """Whether something newer has been saved for a title that this is about to be saved for.
+        Either can be the name of the page or one that leads to it, now or until a moment ago."""
+        titles = {page.page, self.asked_for}
+        return any(
+            not titles.isdisjoint(others) and self._is_newer(number, other.page, page)
+            for number, others, other in self.saved_meanwhile
+        )
+
+    def newer_copy(self, page: RenderedPage) -> SavedArticle | None:
+        """The last one saved meanwhile that is of the same page."""
+        for number, _, other in reversed(self.saved_meanwhile):
+            if _is_same_page(other.page, page) and self._is_newer(number, other.page, page):
+                return other
+        return None
+
+    def _is_newer(self, number: int, other: RenderedPage, page: RenderedPage) -> bool:
+        if _is_same_page(other, page) and other.revid and page.revid and other.revid != page.revid:
+            return other.revid > page.revid
+        # Revisions of different pages say nothing about where a title leads. And one revision
+        # can look different after a change to a template.
+        return number > self.number
+
+
+def _is_same_page(one: RenderedPage, other: RenderedPage) -> bool:
+    return one.page == other.page and one.page_id == other.page_id
+
+
 @dataclass
 class _Tracked:
     """What is held locally, i.e. what a wiki change could possibly affect."""
@@ -147,6 +215,8 @@ class _Move:
 class _Changes:
     rcids: dict[int, str] = field(default_factory=dict)
     touched: set[str] = field(default_factory=set)
+    # As well as those, what isn't an article, such as "Update:" and "File:" pages.
+    all_titles: set[str] = field(default_factory=set)
     moved: dict[str, _Move] = field(default_factory=dict)
     newest: tuple[str, int] | None = None
 
@@ -181,6 +251,8 @@ class WikiSync:
         # whether either has happened since.
         self._generation = 0
         self._is_reserved = False
+        self._reads: list[_Read] = []  # those under way
+        self._read_numbers = itertools.count()
 
     @property
     def is_running(self) -> bool:
@@ -304,10 +376,11 @@ class WikiSync:
                     continue
                 changes.rcids[change["rcid"]] = change["timestamp"]
                 title = change.get("title")  # absent when a log entry has been hidden
-                if change.get("ns", 0) != 0 or not title:
-                    continue  # talk, files and transcripts never back anything held here
-                changes.touched.add(title)
                 target = (change.get("logparams") or {}).get("target_title")
+                changes.all_titles |= {name for name in (title, target) if name}
+                if change.get("ns", 0) != 0 or not title:
+                    continue  # talk, files and transcripts only back what is read as it is
+                changes.touched.add(title)
                 if change.get("logtype") == "move" and target:
                     # Newest first, so what stays is the oldest move away from a title: the one
                     # that took the page held here, if several pages have had that name.
@@ -459,6 +532,10 @@ class WikiSync:
                 report.bucket_rows[bucket] = replace_bucket_scope(
                     conn, bucket, "page_name", scope, rows
                 )
+            if report.mode == "incremental":
+                delete_articles(conn, changes.all_titles)
+            else:
+                delete_all_articles(conn)  # nobody knows which of them have changed
             for old, move in changes.moved.items():
                 add_alias(conn, old, plan.renamed.get(old, move.target), "move")
             conn.executemany(
@@ -621,6 +698,62 @@ class WikiSync:
         await asyncio.to_thread(publish)
         return page
 
+    async def read_article(self, title: str) -> WikiArticle:
+        """A page as the wiki shows it, from the cache if that was filled lately enough.
+
+        Old is better than nothing: if the wiki can't be reached, any saved copy will do.
+        """
+        saved = await asyncio.to_thread(self._load_article, title)
+        if saved and self._clock() - saved.fetched_at < ARTICLE_MAX_AGE:
+            return _article(saved, from_cache=True)
+        generation = self._generation
+        read = _Read(title, next(self._read_numbers))
+        self._reads.append(read)
+        try:
+            page = await self._pages.fetch_rendered(title)
+            fetched = SavedArticle(page, self._clock())
+            try:
+                newest = await asyncio.to_thread(self._keep_article, read, fetched, generation)
+            except InvalidStateError:
+                # A sync that began or ended meanwhile may have used up the news of a change to
+                # it. It can still be read, but not kept.
+                newest = await asyncio.to_thread(self._later_revision, page) or fetched
+        except UpstreamError:
+            if saved:
+                return _article(saved, from_cache=True)
+            raise
+        finally:
+            read.is_over = True
+            self._reads.remove(read)
+        return _article(newest, from_cache=newest is not fetched)
+
+    def _keep_article(self, read: _Read, fetched: SavedArticle, generation: int) -> SavedArticle:
+        """Saves it unless something newer has been saved, and returns the newest there is."""
+        page = fetched.page
+        with self._publishing(generation) as conn:
+            # The wiki's servers aren't all equally up to date. One that is behind can answer long
+            # after a later revision was saved, so also before this read began. Where it says that
+            # the title leads isn't kept either: that can be just as old.
+            if later := load_later_revision(conn, page):
+                return later
+            # If its task was cancelled, nobody has told it of what was saved since then.
+            if read.is_over or read.is_outdated(page):
+                return read.newer_copy(page) or fetched
+            save_article(conn, page, asked_for=read.asked_for, fetched_at=fetched.fetched_at)
+            for other in list(self._reads):
+                if other is not read:
+                    titles = {page.page, read.asked_for}
+                    other.saved_meanwhile.append((read.number, titles, fetched))
+            return fetched
+
+    def _later_revision(self, page: RenderedPage) -> SavedArticle | None:
+        with self._db.read() as conn:
+            return load_later_revision(conn, page)
+
+    def _load_article(self, title: str) -> SavedArticle | None:
+        with self._db.read() as conn:
+            return load_article(conn, title)
+
     # ----------------------------------------------------------------- status
 
     def history(self) -> tuple[Watermark | None, SyncReport | None]:
@@ -660,6 +793,20 @@ class WikiSync:
     def _refuse_if_running(self) -> None:
         if self._is_reserved:
             raise InvalidStateError("A wiki sync is already running")
+
+
+def _article(saved: SavedArticle, *, from_cache: bool) -> WikiArticle:
+    page = saved.page
+    return WikiArticle(
+        title=page.title,
+        page=page.page,
+        revid=page.revid,
+        url=wiki_url(page.page),
+        sections=page.sections,
+        html=page.html,
+        fetched_at=iso(saved.fetched_at),
+        from_cache=from_cache,
+    )
 
 
 def _refuse_removed(conn: sqlite3.Connection, quest: str) -> None:

@@ -32,6 +32,17 @@ export interface ServerInfo {
   version: string;
 }
 
+/** `UpdateInfo` in `src-tauri/src/updates.rs`. */
+export interface UpdateInfo {
+  available: boolean;
+  current_version: string;
+  latest_version: string | null;
+  notes: string | null;
+  configured: boolean;
+  supported: boolean;
+  reason: string | null;
+}
+
 export class DesktopError extends Error {
   constructor(
     message: string,
@@ -79,6 +90,17 @@ export const desktop = {
   },
 
   testServer: (url: string) => call<ServerInfo>("test_remote_server", { url }),
+
+  /** The wiki as it is, in a window that can't reach anything of this app. */
+  openWikiWindow: (url: string) => call<void>("open_wiki_window", { url }),
+
+  /** The server in use, in the browser. */
+  openWebApp: () => call<void>("open_web_app"),
+
+  checkForUpdate: () => call<UpdateInfo>("check_for_update"),
+
+  /** Ends with the app restarting, or an error. */
+  installUpdate: () => call<void>("install_update_and_restart"),
 
   setAlwaysOnTop: async (enabled: boolean) => accept(await call("set_always_on_top", { enabled })),
 };

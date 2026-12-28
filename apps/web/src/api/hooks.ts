@@ -3,7 +3,7 @@ import { useEffect, useRef } from "react";
 import { useAccount } from "../state/account";
 import { useWorkbenchMutation } from "../state/identity";
 import { useNotify } from "../state/toasts";
-import { ApiError, api, data, type Run, type SyncStatus } from "./client";
+import { ApiError, api, data, type Run, type SyncStatus, type WikiArticle } from "./client";
 
 /** Everything cached for one character lives under this prefix. */
 export const accountKey = (accountId: string, ...rest: unknown[]) => ["account", accountId, ...rest];
@@ -47,6 +47,35 @@ export function useItemSearch(q: string) {
     queryKey: ["item-search", q],
     queryFn: () => data(api.GET("/api/items/search", { params: { query: { q } } })),
     enabled: q !== "",
+  });
+}
+
+/** Whether an article was edited since the other, or else fetched since then: a change to a template
+ * leaves the revision as it is. */
+function isNewer(one: WikiArticle, other: WikiArticle) {
+  if (one.revid && other.revid && one.revid !== other.revid) return one.revid > other.revid;
+  return Date.parse(one.fetched_at) > Date.parse(other.fetched_at);
+}
+
+/** An article to read here. Its HTML goes through `features/wiki/sanitise.ts` before it is shown. */
+export function useWikiArticle(title: string) {
+  const client = useQueryClient();
+  return useQuery({
+    queryKey: ["wiki", title],
+    queryFn: async () => {
+      const article = await data(api.GET("/api/wiki/page", { params: { query: { title } } }));
+      if (article.page === title) return article;
+      // It was asked for by another name, but its own links use this one. By now it can also have
+      // been read, or be on its way, under that. Such an answer is never replaced by an older one.
+      const itself = ["wiki", article.page];
+      const known = client.getQueryData<WikiArticle>(itself);
+      if (known && isNewer(known, article)) return known;
+      if (!client.isFetching({ queryKey: itself, exact: true })) {
+        client.setQueryData(itself, article);
+      }
+      return article;
+    },
+    staleTime: 10 * 60_000,
   });
 }
 
@@ -98,7 +127,8 @@ export function useRefreshAfterWikiSync() {
     if (!hasStopped && savedVersion(before) === savedVersion(status)) return;
     // Runs keep their own copy of a guide, and reloading one could undo a step just ticked.
     const isAffected = ([scope, , kind]: readonly unknown[]) =>
-      scope === "item-search" || (scope === "account" && kind !== "run" && kind !== "runs");
+      scope === "item-search" ||
+      scope === "wiki" || (scope === "account" && kind !== "run" && kind !== "runs");
     void client.invalidateQueries({ predicate: ({ queryKey }) => isAffected(queryKey) });
   }, [client, status]);
 }
