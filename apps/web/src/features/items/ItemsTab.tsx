@@ -1,8 +1,8 @@
-import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { api, data } from "../../api/client";
+import { useItemSearch } from "../../api/hooks";
 import { Empty } from "../../ui/bits";
 import { useSettled } from "../../ui/format";
+import { Icon } from "../../ui/icons";
 import { Acquisition } from "./Acquisition";
 import { Wishlist } from "./Wishlist";
 
@@ -10,11 +10,7 @@ export function ItemsTab() {
   const [text, setText] = useState("");
   const [item, setItem] = useState<string | null>(null);
   const q = useSettled(text.trim());
-  const search = useQuery({
-    queryKey: ["item-search", q],
-    queryFn: () => data(api.GET("/api/items/search", { params: { query: { q } } })),
-    enabled: q.length > 1,
-  });
+  const search = useItemSearch(q.length > 1 ? q : "");
   const choose = (name: string) => {
     setItem(name);
     setText("");
@@ -32,13 +28,16 @@ export function ItemsTab() {
         >
           <label className="field">
             <span>Find an item</span>
-            <input
-              type="search"
-              value={text}
-              placeholder="Rune bar, super restore, weird gloop…"
-              autoComplete="off"
-              onChange={(event) => setText(event.target.value)}
-            />
+            <span className="search-box">
+              <Icon name="search" />
+              <input
+                type="search"
+                value={text}
+                placeholder="Rune bar, super restore, weird gloop…"
+                autoComplete="off"
+                onChange={(event) => setText(event.target.value)}
+              />
+            </span>
           </label>
         </form>
         {q.length > 1 && text.trim() !== "" && search.data && (

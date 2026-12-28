@@ -23,6 +23,7 @@ from rs3_workbench.core.runs import RunEngine
 from rs3_workbench.core.travel import TravelResolver
 from rs3_workbench.curated import load_curated
 from rs3_workbench.db.connection import Database, open_knowledge, open_workspace
+from rs3_workbench.db.knowledge import QuestIds, quest_ids
 from rs3_workbench.llm.core_tools import register_core_tools
 from rs3_workbench.llm.orchestrator import AgentOrchestrator
 from rs3_workbench.llm.proposals import ProposalExecutor
@@ -132,6 +133,10 @@ def build_services(
     for module in modules:
         module.register_tools(tools)
 
+    def known_quest_ids() -> QuestIds:
+        with knowledge.read() as conn:
+            return quest_ids(conn)
+
     evidence = EvidenceFinder(entities, acquisition, travel, runs, quests)
     return Services(
         settings=settings,
@@ -139,7 +144,7 @@ def build_services(
         knowledge=knowledge,
         workspace=workspace,
         upstream=upstream,
-        accounts=AccountStore(workspace, clock),
+        accounts=AccountStore(workspace, clock, known_quest_ids),
         runs=runs,
         entities=entities,
         travel=travel,

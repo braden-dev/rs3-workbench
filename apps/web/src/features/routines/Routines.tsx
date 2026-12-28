@@ -1,9 +1,10 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import { accountKey, useAccountParam, useAction } from "../../api/hooks";
 import { api, data, type Routine, type RoutineBoard } from "../../api/client";
-import { Pending } from "../../ui/bits";
+import { Pending, Progress } from "../../ui/bits";
 import { capitalise, formatCountdown, useNow } from "../../ui/format";
+import { Icon } from "../../ui/icons";
 
 export function Routines() {
   const query = useAccountParam();
@@ -28,10 +29,14 @@ function Board({ board }: { board: RoutineBoard }) {
     <section className="panel">
       <header className="panel-head">
         <h2>{capitalise(board.cadence)}</h2>
-        <small>
-          {done} of {board.routines.length} done · resets in {formatCountdown(board.resets_at, now)}
-        </small>
+        <small>Resets in {formatCountdown(board.resets_at, now)}</small>
       </header>
+      <div className="progress">
+        <Progress value={done} max={board.routines.length} label={`${capitalise(board.cadence)} routines done`} />
+        <span>
+          {done} of {board.routines.length} done
+        </span>
+      </div>
       <ul className="routines">
         {board.routines.map((routine) => (
           <RoutineRow key={routine.id} routine={routine} resetKey={board.reset_key} />
@@ -68,12 +73,14 @@ function RoutineRow({ routine, resetKey }: { routine: Routine; resetKey: string 
       <button
         type="button"
         className="tally"
+        style={{ "--share": Math.min(1, routine.count / routine.target_count) } as CSSProperties}
+        title={isDone ? "Start over" : "Add one"}
         disabled={setCount.isPending}
         aria-label={`${routine.title}: ${routine.count} of ${routine.target_count} done`}
         // One tap adds one; a tap on a finished routine starts it over.
         onClick={() => setCount.mutate(isDone ? 0 : routine.count + 1)}
       >
-        {isDone ? "✓" : `${routine.count}/${routine.target_count}`}
+        {isDone ? <Icon name="check" size={18} /> : `${routine.count}/${routine.target_count}`}
       </button>
       <div>
         <span>{routine.title}</span>
@@ -82,8 +89,15 @@ function RoutineRow({ routine, resetKey }: { routine: Routine; resetKey: string 
         </small>
       </div>
       {routine.is_custom && (
-        <button type="button" className="quiet" disabled={remove.isPending} onClick={() => remove.mutate()}>
-          Remove
+        <button
+          type="button"
+          className="icon-button quiet"
+          aria-label={`Remove ${routine.title}`}
+          title="Remove"
+          disabled={remove.isPending}
+          onClick={() => remove.mutate()}
+        >
+          <Icon name="x" />
         </button>
       )}
     </li>

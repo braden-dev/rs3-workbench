@@ -4,6 +4,7 @@ import { api, data, type WishlistItem } from "../../api/client";
 import { useAccount } from "../../state/account";
 import { Empty, Pending } from "../../ui/bits";
 import { formatNumber } from "../../ui/format";
+import { Icon } from "../../ui/icons";
 
 type OnOpen = (item: string) => void;
 
@@ -47,7 +48,14 @@ function WishlistSection({ title, items, empty, onOpen }: {
 }) {
   return (
     <section className="panel">
-      <h2>{title}</h2>
+      <header className="panel-head">
+        <h2>{title}</h2>
+        {items.length > 0 && (
+          <small>
+            {items.filter((item) => item.completed).length} of {items.length} obtained
+          </small>
+        )}
+      </header>
       {items.length === 0 && <Empty>{empty}</Empty>}
       <ul className="wishlist">
         {items.map((item) => (
@@ -108,12 +116,13 @@ function WishlistRow({ item, onOpen }: { item: WishlistItem; onOpen: OnOpen }) {
       )}
       <button
         type="button"
-        className="quiet"
+        className="icon-button quiet"
         aria-label={`Remove ${item.item_name}`}
+        title="Remove"
         disabled={remove.isPending}
         onClick={() => remove.mutate()}
       >
-        Remove
+        <Icon name="x" />
       </button>
     </li>
   );

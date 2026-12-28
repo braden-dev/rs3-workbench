@@ -3,6 +3,7 @@
 import json
 import re
 import sqlite3
+from collections.abc import Callable
 from datetime import datetime
 from typing import Any, Literal
 from uuid import uuid4
@@ -14,7 +15,7 @@ from rs3_workbench.clock import Clock, iso, utcnow
 from rs3_workbench.core.policy import AccountMode, AccountPolicy, Group, GroupMode, can_join
 from rs3_workbench.core.skills import canonical_skill
 from rs3_workbench.db.connection import Database
-from rs3_workbench.db.knowledge import normalise_name
+from rs3_workbench.db.knowledge import QuestIds, quest_key
 from rs3_workbench.errors import (
     ConflictError,
     ForbiddenError,
@@ -34,6 +35,7 @@ class Account(BaseModel):
     group_id: str | None = None
     # None = never synced, so every requirement that depends on it is "unknown".
     skills: dict[str, SkillLevel] | None = None
+    # Keyed by id, or by title if last synced by an older version. Go by the values.
     quests: dict[str, QuestProgress] | None = None
     qp: int | None = None
     qp_max: int | None = None
@@ -49,12 +51,11 @@ class Account(BaseModel):
         return self.skills[name].level
 
     def quest(self, title: str) -> QuestProgress | None:
-        if self.quests is None:
-            return None
-        if title in self.quests:
-            return self.quests[title]
-        wanted = normalise_name(title)
-        return next((q for t, q in self.quests.items() if normalise_name(t) == wanted), None)
+        listed = (self.quests or {}).values()
+        if exact := next((quest for quest in listed if quest.title == title), None):
+            return exact
+        wanted = quest_key(title)
+        return next((quest for quest in listed if quest_key(quest.title) == wanted), None)
 
 
 class AccountContext(BaseModel):
@@ -90,9 +91,15 @@ class AccountContext(BaseModel):
 
 
 class AccountStore:
-    def __init__(self, workspace: Database, clock: Clock = utcnow) -> None:
+    def __init__(
+        self,
+        workspace: Database,
+        clock: Clock = utcnow,
+        quest_ids: Callable[[], QuestIds] = QuestIds,
+    ) -> None:
         self._db = workspace
         self._clock = clock
+        self._quest_ids = quest_ids
 
     # -- accounts
 
@@ -102,8 +109,16 @@ class AccountStore:
             return [_account(row) for row in rows]
 
     def context(self, account_id: str) -> AccountContext:
+        """What requirements are judged by, so without progress in quests that no longer exist."""
         with self._db.read() as conn:
-            return load_context(conn, account_id)
+            ctx = load_context(conn, account_id)
+        ids = self._quest_ids()
+        return ctx.model_copy(
+            update={
+                "account": _playable_only(ctx.account, ids),
+                "teammates": [_playable_only(mate, ids) for mate in ctx.teammates],
+            }
+        )
 
     def create(
         self, *, rsn: str, account_mode: AccountMode, is_members: bool, group_id: str | None = None
@@ -220,6 +235,16 @@ class AccountStore:
                 (group.id, group.name, mode, group.allows_item_transfer, iso(self._clock())),
             )
         return group
+
+
+def _playable_only(account: Account, ids: QuestIds) -> Account:
+    """Jagex goes on listing removed quests, some under the title of their replacement. That one
+    comes first, so that it is what ``Account.quest`` finds."""
+    if account.quests is None:
+        return account
+    listed = sorted(account.quests.items(), key=lambda item: item[1].quest_id not in ids.current)
+    quests = {key: quest for key, quest in listed if quest.quest_id not in ids.removed}
+    return account.model_copy(update={"quests": quests})
 
 
 def get_account(conn: sqlite3.Connection, account_id: str) -> Account:

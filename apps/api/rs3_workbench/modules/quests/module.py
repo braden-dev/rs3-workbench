@@ -1,20 +1,22 @@
 """Quest runs from the wiki's quick guides."""
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field
 
-from rs3_workbench.adapters.wiki_pages import QuickGuide
+from rs3_workbench.adapters.quest_order import OPTIMAL_ORDER_PAGE
+from rs3_workbench.adapters.wiki_pages import QuickGuide, wiki_url
 from rs3_workbench.api.deps import AccountDep
+from rs3_workbench.core.accounts import AccountContext
 from rs3_workbench.core.runs import PreviewApproval, ReconcileReport, Run
 from rs3_workbench.llm.tool_registry import EvidenceCard, Tool, ToolArgs, ToolContext, ToolRegistry
 from rs3_workbench.modules.base import PulseCard, RequestContext
+from rs3_workbench.modules.quests.catalogue import QuestSummary, QuestType, Sort
 from rs3_workbench.modules.quests.service import (
     LaunchRequest,
     PrepReport,
     QuestService,
-    QuestSummary,
 )
 
 QuestName = Annotated[str, Query(min_length=1, max_length=150)]
@@ -30,6 +32,10 @@ class QuestArgs(ToolArgs):
     quest: str = Field(min_length=1, max_length=150)
 
 
+class NextQuestsArgs(ToolArgs):
+    limit: int = Field(5, ge=1, le=15, description="How many quests to list")
+
+
 class QuestsModule:
     module_id = "quests"
     display_name = "Quests"
@@ -43,9 +49,28 @@ class QuestsModule:
 
         @router.get("/quests")
         def search(
-            ctx: AccountDep, q: Annotated[str, Query(max_length=100)] = ""
+            ctx: AccountDep,
+            q: Annotated[str, Query(max_length=100)] = "",
+            sort: Sort = "optimal",
+            order: Literal["asc", "desc"] = "asc",
+            eligible_only: bool = False,
+            hide_completed: bool = False,
+            members: Literal["all", "f2p", "members"] = "all",
+            quest_type: Literal["all"] | QuestType = "all",
+            limit: Annotated[int | None, Query(ge=1)] = None,
         ) -> list[QuestSummary]:
-            return service.search(ctx, q)
+            """The whole catalogue unless told otherwise, so that a client can filter it itself."""
+            return service.search(
+                ctx,
+                q,
+                sort=sort,
+                order=order,
+                eligible_only=eligible_only,
+                hide_completed=hide_completed,
+                members=members,
+                quest_type=quest_type,
+                limit=limit,
+            )
 
         # Wiki titles contain slashes and apostrophes, so they travel as query parameters.
         @router.get("/quests/guide")
@@ -81,20 +106,79 @@ class QuestsModule:
                 self.lookup_quest,
             )
         )
+        registry.add_tool(
+            Tool(
+                "suggest_next_quests",
+                "What to do next: quests this character has started or can start now, in the"
+                " wiki's optimal order.",
+                NextQuestsArgs,
+                self.suggest_next,
+            )
+        )
 
     def lookup_quest(self, ctx: ToolContext, args: QuestArgs) -> list[EvidenceCard]:
         """Saved guides only: a tool call must not wait on the wiki."""
         guide = self._service.cached_guide(args.quest)
         if guide is None:
-            found = self._service.search(ctx.account, args.quest, limit=1)
+            found = self._service.find(ctx.account, args.quest, limit=1)
             guide = self._service.cached_guide(found[0].page) if found else None
         return [quest_card(self._service.prep(ctx.account, guide))] if guide else []
+
+    def suggest_next(self, ctx: ToolContext, args: NextQuestsArgs) -> list[EvidenceCard]:
+        quests = self._service.search(ctx.account, hide_completed=True)
+        return [next_quests_card(ctx.account, quests, args.limit)] if quests else []
 
     async def refresh(self) -> None:
         return None
 
     def get_pulse_cards(self, ctx: RequestContext) -> list[PulseCard]:
         return []
+
+
+def next_quests_card(
+    account: AccountContext, unfinished: list[QuestSummary], limit: int
+) -> EvidenceCard:
+    """The first of these, which are in optimal order, that nothing is known to prevent."""
+    is_synced = account.account.quests is not None
+    started = [q for q in unfinished if q.progress == "STARTED"]
+    # Before a sync nobody knows what is ready. Then these are only the first in line.
+    ready = [
+        q
+        for q in unfinished
+        if q.progress != "STARTED" and (q.eligible or (not is_synced and q.eligible is None))
+    ]
+    # What can go on comes first. The rest is only worth mentioning along with what stops it.
+    started.sort(key=lambda quest: bool(quest.locked_reasons))
+    facts = [_describe_started(quest) for quest in started[:limit]]
+    label = "Can be started now" if is_synced else "First in the order"
+    facts += [f"{label}: {_describe(quest)}" for quest in ready[:limit]]
+    if not is_synced:
+        facts.append("This character isn't synced: some of these may be finished or locked")
+    elif not ready:
+        facts.append("No other quest is known to be ready to start")
+    if not any(quest.optimal_rank for quest in unfinished):
+        facts.append("The wiki's optimal order isn't saved yet, so these are in no special order")
+    elif account.policy.is_ironman:
+        facts.append("The order doesn't take into account what ironman accounts can't buy or trade")
+    return EvidenceCard(
+        kind="quest",
+        title="Next quests in the optimal order",
+        facts=facts,
+        url=wiki_url(OPTIMAL_ORDER_PAGE),
+    )
+
+
+def _describe_started(quest: QuestSummary) -> str:
+    if not quest.locked_reasons:
+        return f"Already started: {_describe(quest)}"
+    return f"Already started, but blocked ({', '.join(quest.locked_reasons)}): {_describe(quest)}"
+
+
+def _describe(quest: QuestSummary) -> str:
+    points = f"{quest.qp} quest point{'' if quest.qp == 1 else 's'}" if quest.qp else None
+    rank = f"step {quest.optimal_rank}" if quest.optimal_rank else None
+    details = ", ".join(filter(None, (rank, quest.difficulty, quest.length, points)))
+    return f"{quest.name} ({details})" if details else quest.name
 
 
 def quest_card(prep: PrepReport) -> EvidenceCard:

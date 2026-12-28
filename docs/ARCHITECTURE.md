@@ -62,7 +62,8 @@ Updated in place via transactional replacement of complete per-source row sets (
   - `disassembly` (`page_name`, `name`, `category`, `level`, `normal_materials_json`, `special_materials_json`, `required_quantity`, `payload_json`, `source_hash`)
   - `monsters` (`page_name`, `name`, `combat_level`, `life_points`, `weakness_json`, `attack_style_json`, `is_members_only`, `source_hash`)
   - `drops` (`page_name`, `item_name`, `drop_json`, `rare_drop_table`, `source_hash`)
-  - `quests` (`page_name`, `name`, `quest_id`, `official_difficulty`, `official_series`, `start_area`, `quest_type`, `subquest_of`, `is_members_only`, `source_hash`)
+  - `quests` (`page_name`, `name`, `quest_id`, `official_difficulty`, `official_series`, `start_area`, `quest_type`, `subquest_of`, `is_members_only`, `official_age`, `official_timeline`, `official_nth_in_series`, `release_date`, `removal_date`, `source_hash`)
+  - `quest_order` (the wiki's optimal order, parsed from *Quests/Progression guide*; one that came from the wiki is never replaced by the bundled snapshot, nor by a page that has lost more than a tenth of the quests)
   - `artefacts` (`page_name`, `name`, `culture`, `dig_site`, `excavation_hotspot`, `chronotes`, `source_hash`)
 - **Parsed Guides & On-Demand Wiki Cache:**
   - `quest_quick_guides` (`quest_page`, `source_page_id`, `source_revid`, `content_hash`, `parser_version`, `sections_json`, `steps_json`, `fetched_at`)
@@ -157,6 +158,7 @@ class ActivityModule(Protocol):
     def get_pulse_cards(self, ctx: RequestContext) -> list[PulseCard]: ...
 ```
 - **V1 Modules:** `modules/items`, `modules/quests`, `modules/routines` (lean UTC daily/weekly tracker + VoS/Wildy Flash/Cache World Pulse).
+- **Quest browser:** `GET /api/quests` returns the whole catalogue by default, each quest with its place in the optimal order and what is known to be in this character's way. The client fetches it once per character, then sorts and filters it itself (`features/run/quests.ts`). An unsynced character's `eligible` is `null`, never a guess. Quests that were removed from the game are left out of the catalogue, the Ask evidence and new launches; runs already started from one stay readable.
 - **V2 Drop-in Modules:** `modules/skilling` (Archaeology, Necromancy, Invention), `modules/minigames`, `modules/pvm`.
 
 ---

@@ -5,6 +5,8 @@ import { api, data, type ActionProposal, type AskResult, type EvidenceCard } fro
 import { useWorkbenchMutation } from "../../state/identity";
 import { useNotify } from "../../state/toasts";
 import { useWorkspace } from "../../state/workspace";
+import { WikiLink } from "../../ui/bits";
+import { Icon } from "../../ui/icons";
 import { useDisplayedRun } from "../run/displayedRun";
 
 export function AskBar() {
@@ -30,13 +32,22 @@ export function AskBar() {
 
   return (
     <section className="panel ask">
-      <h2>Ask</h2>
-      {status.data?.is_offline && (
-        <p className="notice notice-offline" title={status.data.health.detail}>
-          <strong>AI Offline — Deterministic Mode</strong>
-          <span>Questions are answered with facts from your saved data.</span>
-        </p>
-      )}
+      <header className="panel-head">
+        <h2>Ask</h2>
+        {status.data &&
+          (status.data.is_offline ? (
+            <span
+              className="ai-status"
+              title={`Answered with facts from your saved data. ${status.data.health.detail}`}
+            >
+              <span className="dot" /> Local Lookup
+            </span>
+          ) : (
+            <span className="ai-status ai-ready" title={status.data.profile.name}>
+              <span className="dot" /> AI Ready
+            </span>
+          ))}
+      </header>
       <div className="answer" aria-live="polite">
         {ask.isPending && <p className="empty">Looking it up…</p>}
         {ask.data && !ask.isPending && <Answer result={ask.data} />}
@@ -55,7 +66,7 @@ export function AskBar() {
           placeholder={run ? `Ask about ${run.title}…` : "How do I get a rune bar?"}
           onChange={(event) => setQuestion(event.target.value)}
         />
-        <button type="submit" disabled={ask.isPending || !isKnown || !question.trim()}>
+        <button type="submit" className="primary-action" disabled={ask.isPending || !isKnown || !question.trim()}>
           Ask
         </button>
       </form>
@@ -76,7 +87,7 @@ function Answer({ result }: { result: AskResult }) {
         <ProposalCard key={proposal.id} proposal={proposal} />
       ))}
       {leading.map((card) => (
-        <Evidence key={card.id} card={card} />
+        <Evidence key={card.id} card={card} isOpen />
       ))}
       {others.length > 0 && (
         <details>
@@ -98,22 +109,24 @@ function withCitations(text: string) {
     index % 2 === 0 ? (
       part
     ) : (
-      <sup key={index} className="citation">
-        {part.slice(1, -1)}
-      </sup>
+      part.match(/E\d+/g)?.map((id) => (
+        <span key={`${index}:${id}`} className="citation">
+          [{id}]
+        </span>
+      ))
     ),
   );
 }
 
-function Evidence({ card }: { card: EvidenceCard }) {
+function Evidence({ card, isOpen }: { card: EvidenceCard; isOpen?: boolean }) {
   const { inspect } = useWorkspace();
   const subject = card.subject;
   return (
-    <article className="evidence">
-      <header>
-        <span className="citation">{card.id}</span>
+    <details className="evidence" open={isOpen}>
+      <summary>
+        <span className="citation">[{card.id}]</span>
         <strong>{card.title}</strong>
-      </header>
+      </summary>
       <ul>
         {card.facts.map((fact, index) => (
           // Step ids are there for the AI, not the player.
@@ -131,13 +144,9 @@ function Evidence({ card }: { card: EvidenceCard }) {
             Travel to {subject}
           </button>
         )}
-        {card.url && (
-          <a href={card.url} target="_blank" rel="noreferrer" className="wiki-link">
-            Wiki
-          </a>
-        )}
+        {card.url && <WikiLink url={card.url} />}
       </footer>
-    </article>
+    </details>
   );
 }
 
@@ -177,6 +186,7 @@ function ProposalCard({ proposal }: { proposal: ActionProposal }) {
 
   return (
     <div className="proposal">
+      <Icon name="sparkles" />
       <span>{proposal.summary}</span>
       {undo.data ? (
         <small>Undone</small>

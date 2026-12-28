@@ -3,6 +3,7 @@ import { useAccountParam, type useRunChanges } from "../../api/hooks";
 import { api, data, type Run } from "../../api/client";
 import { useWorkspace } from "../../state/workspace";
 import { Field } from "../../ui/bits";
+import { Icon } from "../../ui/icons";
 
 type Change = ReturnType<typeof useRunChanges>["change"];
 
@@ -115,6 +116,7 @@ export function Pins({ run, change }: { run: Run; change: Change }) {
     <ul className="pins" aria-label="Reminders">
       {shown.map((pin) => (
         <li key={pin.id} className={pin.due ? "pin pin-due" : "pin"}>
+          <Icon name="pin" />
           <span>{pin.text}</span>
           <button
             type="button"

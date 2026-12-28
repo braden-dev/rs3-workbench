@@ -130,6 +130,11 @@ BUCKETS: dict[str, BucketSpec] = {
                 "quest_type",
                 "subquest_of",
                 "is_members_only",
+                "official_age",
+                "official_timeline",
+                "official_nth_in_series",
+                "release_date",
+                "removal_date",
             ),
         ),
         BucketSpec(

@@ -7,7 +7,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 from rs3_workbench.db.connection import Database
-from rs3_workbench.db.knowledge import normalise_name
+from rs3_workbench.db.knowledge import REMOVED_QUEST_PAGES, normalise_name
 
 EntityKind = Literal[
     "item", "material", "monster", "quest", "guide", "shop", "artefact", "teleport", "page"
@@ -22,6 +22,8 @@ _KIND_PRIORITY = {
     )
 }
 _COLUMNS = "e.kind, e.page_name, e.variant, e.name"
+# A removed quest and its guide stay saved for as long as the wiki has them.
+_IS_CURRENT = f"(e.kind NOT IN ('quest', 'guide') OR e.page_name NOT IN ({REMOVED_QUEST_PAGES}))"
 
 
 class EntityRef(BaseModel):
@@ -85,7 +87,7 @@ def _exact(
     conn: sqlite3.Connection, query: str, kinds: set[EntityKind] | None
 ) -> list[EntityMatch]:
     rows = conn.execute(
-        f"SELECT {_COLUMNS}, 0.0 AS score FROM entities e WHERE norm_name = ?",
+        f"SELECT {_COLUMNS}, 0.0 AS score FROM entities e WHERE norm_name = ? AND {_IS_CURRENT}",
         (normalise_name(query),),
     ).fetchall()
     rows.sort(key=lambda r: (_KIND_PRIORITY[r["kind"]], r["name"].casefold() != query.casefold()))
@@ -97,7 +99,8 @@ def _alias(
 ) -> list[EntityMatch]:
     rows = conn.execute(
         f"SELECT {_COLUMNS}, 0.0 AS score FROM entity_aliases a"
-        " JOIN entities e ON e.page_name = a.page_name WHERE a.norm_alias = ? ORDER BY e.id",
+        " JOIN entities e ON e.page_name = a.page_name"
+        f" WHERE a.norm_alias = ? AND {_IS_CURRENT} ORDER BY e.id",
         (normalise_name(query),),
     ).fetchall()
     rows.sort(key=lambda r: _KIND_PRIORITY[r["kind"]])
@@ -116,7 +119,7 @@ def _full_text(
     rows = conn.execute(
         f"SELECT {_COLUMNS}, -bm25(entities_fts, 10.0, 1.0) AS score"
         " FROM entities_fts JOIN entities e ON e.id = entities_fts.rowid"
-        f" WHERE entities_fts MATCH ?{kind_filter}"
+        f" WHERE entities_fts MATCH ? AND {_IS_CURRENT}{kind_filter}"
         " ORDER BY bm25(entities_fts, 10.0, 1.0), length(e.name) LIMIT ?",
         (expression, *sorted(kinds or ()), limit),
     ).fetchall()

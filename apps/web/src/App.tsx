@@ -1,23 +1,28 @@
+import { useRefreshAfterWikiSync } from "./api/hooks";
 import { ConnectionSettings } from "./desktop/ConnectionSettings";
 import { AccountForm } from "./features/settings/AccountForm";
 import { Aside } from "./features/aside/Aside";
 import { ItemsTab } from "./features/items/ItemsTab";
-import { RoutinesTab } from "./features/routines/RoutinesTab";
+import { Routines } from "./features/routines/Routines";
 import { RunTab } from "./features/run/RunTab";
+import { SettingsTab } from "./features/settings/SettingsTab";
 import { TopBar } from "./features/topbar/TopBar";
 import { useAccounts } from "./state/account";
 import { useSession } from "./state/session";
-import { useWorkspace, WorkspaceProvider, type Tab } from "./state/workspace";
+import { useIsDrawerOpen, useWorkspace, WorkspaceProvider, type Tab } from "./state/workspace";
 import { Pending } from "./ui/bits";
+import { Icon, type IconName } from "./ui/icons";
 
-const TABS: { id: Tab; label: string }[] = [
-  { id: "run", label: "Run" },
-  { id: "items", label: "Items" },
-  { id: "routines", label: "Routines & settings" },
+const TABS: { id: Tab; label: string; icon: IconName }[] = [
+  { id: "run", label: "Quests & Run", icon: "scroll" },
+  { id: "items", label: "Items", icon: "pouch" },
+  { id: "routines", label: "Routines", icon: "calendar" },
+  { id: "settings", label: "Settings", icon: "gear" },
 ];
 
 export function App() {
   const { account, accounts, isLoading, error } = useAccounts();
+  useRefreshAfterWikiSync();
   if (isLoading || error) {
     return (
       <main className="welcome">
@@ -64,15 +69,16 @@ function Workspace() {
   const { tab, setTab, isAsideOpen, setAsideOpen } = useWorkspace();
   return (
     <div className="workspace">
-      <div className="primary">
+      <div className="primary" inert={useIsDrawerOpen()}>
         <nav className="tabs" aria-label="Workspace">
-          {TABS.map(({ id, label }) => (
+          {TABS.map(({ id, label, icon }) => (
             <button
               key={id}
               type="button"
               aria-current={tab === id ? "page" : undefined}
               onClick={() => setTab(id)}
             >
+              <Icon name={icon} size={18} />
               {label}
             </button>
           ))}
@@ -82,13 +88,15 @@ function Workspace() {
             aria-expanded={isAsideOpen}
             onClick={() => setAsideOpen(!isAsideOpen)}
           >
+            <Icon name="map-pin" size={18} />
             Get &amp; Go / Ask
           </button>
         </nav>
         <main>
           {tab === "run" && <RunTab />}
           {tab === "items" && <ItemsTab />}
-          {tab === "routines" && <RoutinesTab />}
+          {tab === "routines" && <Routines />}
+          {tab === "settings" && <SettingsTab />}
         </main>
       </div>
       <Aside />

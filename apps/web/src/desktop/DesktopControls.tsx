@@ -1,30 +1,35 @@
-import { flushSync } from "react-dom";
 import { useNotify } from "../state/toasts";
 import { useWorkspace } from "../state/workspace";
+import { Icon } from "../ui/icons";
 import { desktop, useDesktop } from "./bridge";
-import { CONNECTION_ID } from "./ConnectionSettings";
-
-const SETTLING_MS = 1500;
 
 /** The desktop app's part of the top bar. */
 export function DesktopControls() {
   const state = useDesktop();
   const notify = useNotify();
-  const goToConnection = useGoToConnection();
+  const { setTab } = useWorkspace();
   if (!state) return null;
   return (
     <>
       <button
         type="button"
-        className="badge badge-button"
-        title="Change where the workbench runs"
-        onClick={goToConnection}
+        className="badge badge-button connection"
+        title={`Runs ${state.mode === "local" ? "locally" : `on ${state.target_label}`}. Change that`}
+        // Desktop & Connection is the first thing there.
+        onClick={() => setTab("settings")}
       >
-        {state.mode === "local" ? "Local" : `Server: ${state.target_label}`}
+        {state.mode === "local" ? (
+          "Local"
+        ) : (
+          <>
+            Server<span className="host">: {state.target_label}</span>
+          </>
+        )}
       </button>
       <button
         type="button"
-        className="badge badge-button"
+        className="icon-button"
+        aria-label="Pin on top"
         aria-pressed={state.always_on_top}
         disabled={!state.can_stay_on_top}
         title={
@@ -34,22 +39,8 @@ export function DesktopControls() {
         }
         onClick={() => desktop.setAlwaysOnTop(!state.always_on_top).catch(notify)}
       >
-        Pin on top
+        <Icon name="pin" />
       </button>
     </>
   );
-}
-
-function useGoToConnection(): () => void {
-  const { setTab } = useWorkspace();
-  return () => {
-    flushSync(() => setTab("routines"));
-    const card = document.getElementById(CONNECTION_ID);
-    if (!card?.parentElement) return;
-    // The routines above it take up their space only once they have loaded, so follow it down.
-    // The first call comes at once.
-    const observer = new ResizeObserver(() => card.scrollIntoView());
-    observer.observe(card.parentElement);
-    setTimeout(() => observer.disconnect(), SETTLING_MS);
-  };
 }

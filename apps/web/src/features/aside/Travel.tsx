@@ -5,6 +5,7 @@ import { api, data, type Requirement, type TravelOption } from "../../api/client
 import { useAccount } from "../../state/account";
 import { Empty, Pending, RequirementItem, StatusChip, WikiLink } from "../../ui/bits";
 import { useSettled } from "../../ui/format";
+import { Icon } from "../../ui/icons";
 
 const AVAILABILITY = {
   available: { status: "met", label: "You have this" },
@@ -46,10 +47,10 @@ export function TravelList({ options }: { options: TravelOption[] }) {
           <div className="route-head">
             <strong>{option.name}</strong>
             <StatusChip {...AVAILABILITY[option.availability]} />
+            <WikiLink url={option.url} about={option.name} />
           </div>
-          <p className="route-facts">
-            <span>{option.destination}</span>
-            <WikiLink url={option.url} />
+          <p className="destination">
+            <Icon name="map-pin" /> {option.destination}
           </p>
           {option.notes && <p className="muted">{option.notes}</p>}
           <ul className="requirements">

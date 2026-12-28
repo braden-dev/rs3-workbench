@@ -1,8 +1,8 @@
-import { useQuery } from "@tanstack/react-query";
-import { api, data } from "../../api/client";
+import { useItemSearch } from "../../api/hooks";
 import { useWorkspace, type Subject } from "../../state/workspace";
-import { Empty, Pending } from "../../ui/bits";
+import { Pending } from "../../ui/bits";
 import { Acquisition } from "../items/Acquisition";
+import { QuickLookup } from "./QuickLookup";
 import { TravelPanel } from "./Travel";
 
 export function Inspector() {
@@ -25,7 +25,7 @@ export function Inspector() {
       {subject ? (
         <SubjectView key={JSON.stringify(subject)} subject={subject} />
       ) : (
-        <Empty>Pick any item or place in a step to see how to get it, or get there.</Empty>
+        <QuickLookup />
       )}
     </section>
   );
@@ -50,10 +50,7 @@ function SubjectView({ subject }: { subject: Subject }) {
 
 /** Guides link to items, people and places alike. Known items open as items, the rest as places. */
 function LinkedSubject({ name }: { name: string }) {
-  const search = useQuery({
-    queryKey: ["item-search", name],
-    queryFn: () => data(api.GET("/api/items/search", { params: { query: { q: name } } })),
-  });
+  const search = useItemSearch(name);
   if (!search.data) return <Pending error={search.error} onRetry={() => void search.refetch()} />;
   const item = search.data.find((found) => found.match !== "search");
   return item ? <Acquisition item={item.ref.name} /> : <TravelPanel initialPlace={name} />;

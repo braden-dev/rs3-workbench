@@ -578,3 +578,10 @@ test.each<[string, () => void]>([
   expect(app.switches).toEqual([]);
   expect(app.state.target).toBe("local");
 });
+
+test("the connection in the top bar leads to its settings", async () => {
+  await show(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Local" }));
+  expect(screen.getByRole("button", { name: "Settings" }).getAttribute("aria-current")).toBe("page");
+  expect(screen.getAllByRole("heading", { level: 2 })[0]?.textContent).toBe("Desktop & Connection");
+});

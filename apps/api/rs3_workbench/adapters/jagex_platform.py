@@ -29,6 +29,7 @@ class QuestProgress(BaseModel):
 class PlayerData(BaseModel):
     name: str
     skills: dict[str, SkillLevel]
+    # By id: a quest that was removed can have the same title as the one that replaced it.
     quests: dict[str, QuestProgress]
     qp: int | None = None
     qp_max: int | None = None
@@ -49,7 +50,7 @@ def parse_player_data(payload: Any) -> PlayerData:
             for key, value in payload["skills"].items()
         }
         quests = {
-            value["title"]: QuestProgress(
+            str(int(quest_id)): QuestProgress(
                 quest_id=int(quest_id),
                 title=value["title"],
                 status=value["status"],

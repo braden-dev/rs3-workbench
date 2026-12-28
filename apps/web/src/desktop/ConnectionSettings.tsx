@@ -3,8 +3,6 @@ import { useEffect, useRef, useState } from "react";
 import { Field, StatusChip } from "../ui/bits";
 import { desktop, useDesktop, type DesktopState } from "./bridge";
 
-export const CONNECTION_ID = "desktop-connection";
-
 /** Where the workbench runs. Also shown wherever the current one can't be used. */
 export function ConnectionSettings() {
   const state = useDesktop();
@@ -43,7 +41,7 @@ function Connection({ state }: { state: DesktopState }) {
     setMode(next);
   };
   return (
-    <section className="panel" id={CONNECTION_ID}>
+    <section className="panel">
       <header className="panel-head">
         <h2>Desktop &amp; Connection</h2>
         <CurrentConnection state={state} />

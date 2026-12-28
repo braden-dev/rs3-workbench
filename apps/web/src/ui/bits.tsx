@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { Requirement, Status } from "../api/client";
+import { Icon, type IconName } from "./icons";
 
 const STATUS_LABELS: Record<Status, string> = {
   met: "Ready",
@@ -61,10 +62,49 @@ export function Field({ label, hint, children }: {
   );
 }
 
-export function WikiLink({ url }: { url: string }) {
+/** With `about`, only the icon is on screen, and says what it is about to those who can't see it. */
+export function WikiLink({ url, about }: { url: string; about?: string }) {
+  const label = about && `${about} on the wiki`;
   return (
-    <a href={url} target="_blank" rel="noreferrer" className="wiki-link">
-      Wiki
+    <a
+      href={url}
+      target="_blank"
+      rel="noreferrer"
+      className={about ? "wiki-link wiki-link-icon" : "wiki-link"}
+      aria-label={label}
+      title={label}
+    >
+      {!about && "Wiki"}
+      <Icon name="external-link" />
     </a>
   );
+}
+
+/** A choice between a few views, of which one is always on. */
+export function Segmented<T extends string>({ label, options, value, onChange }: {
+  label: string;
+  options: readonly { id: T; label: string; icon: IconName }[];
+  value: T;
+  onChange: (id: T) => void;
+}) {
+  return (
+    <div className="segmented" role="group" aria-label={label}>
+      {options.map((option) => (
+        <button
+          key={option.id}
+          type="button"
+          aria-pressed={option.id === value}
+          onClick={() => onChange(option.id)}
+        >
+          <Icon name={option.icon} />
+          {option.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** A slim bar. What it shows is always written out next to it too, so it needs only a name. */
+export function Progress({ value, max, label }: { value: number; max: number; label: string }) {
+  return <progress value={value} max={Math.max(max, 1)} aria-label={label} />;
 }

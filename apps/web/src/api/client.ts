@@ -20,6 +20,7 @@ export type PreviewApproval = Schemas["PreviewApproval"];
 export type PrepReport = Schemas["PrepReport"];
 export type ProfileDraft = Schemas["ProfileDraft"];
 export type PulseCard = Schemas["PulseCard"];
+export type Quest = Schemas["QuestSummary"];
 export type ReconcileReport = Schemas["ReconcileReport"];
 export type Requirement = Schemas["Requirement"];
 export type Route = Schemas["Route"];
@@ -29,6 +30,7 @@ export type Run = Schemas["Run"];
 export type RunStep = Schemas["RunStep"];
 export type Session = Schemas["Session"];
 export type Status = Schemas["Status"];
+export type SyncStatus = Schemas["SyncStatus"];
 export type TravelOption = Schemas["TravelOption"];
 export type WishlistItem = Schemas["WishlistItem"];
 

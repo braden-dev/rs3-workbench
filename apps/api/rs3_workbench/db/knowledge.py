@@ -26,6 +26,46 @@ def normalise_name(name: str) -> str:
     return " ".join(re.findall(r"\w+", re.sub(r"['’`]", "", text)))
 
 
+_QUEST_SUFFIX = re.compile(r"\s*\((?:mini)?quest\)\s*$", re.IGNORECASE)
+
+
+def quest_key(title: str) -> str:
+    """Comparison key for quests. The wiki has "Father and Son (miniquest)" and "Raksha, the
+    Shadow Colossus (quest)" where Jagex leaves out what is in brackets."""
+    return normalise_name(_QUEST_SUFFIX.sub("", title))
+
+
+# Pages with nothing on them but quests that were taken out of the game.
+REMOVED_QUEST_PAGES = (
+    "SELECT page_name FROM quests GROUP BY page_name COLLATE NOCASE"
+    " HAVING count(*) = count(removal_date)"
+)
+
+
+def is_removed_quest(conn: sqlite3.Connection, page: str) -> bool:
+    query = f"SELECT 1 FROM ({REMOVED_QUEST_PAGES}) WHERE page_name = ? COLLATE NOCASE"
+    return conn.execute(query, (page,)).fetchone() is not None
+
+
+@dataclass(frozen=True)
+class QuestIds:
+    """Jagex's ids, as far as the catalogue here knows them. None is in both."""
+
+    current: frozenset[int] = frozenset()
+    removed: frozenset[int] = frozenset()
+
+
+def quest_ids(conn: sqlite3.Connection) -> QuestIds:
+    rows = conn.execute(
+        "SELECT quest_id, min(removal_date IS NOT NULL) AS is_removed FROM quests"
+        " WHERE quest_id IS NOT NULL GROUP BY quest_id"
+    ).fetchall()
+    return QuestIds(
+        current=frozenset(row["quest_id"] for row in rows if not row["is_removed"]),
+        removed=frozenset(row["quest_id"] for row in rows if row["is_removed"]),
+    )
+
+
 def _flag(value: Any) -> int | None:
     """Bucket booleans: real ones (formatversion 2), ``""`` for true (v1), or text."""
     match value:
@@ -158,6 +198,11 @@ def _quest(row: Row) -> Row:
         "quest_type": row.get("quest_type"),
         "subquest_of": row.get("subquest_of"),
         "is_members_only": _flag(row.get("is_members_only")),
+        "official_age": row.get("official_age"),
+        "official_timeline": row.get("official_timeline"),
+        "official_nth_in_series": row.get("official_nth_in_series"),
+        "release_date": row.get("release_date"),
+        "removal_date": row.get("removal_date"),
     }
 
 
@@ -239,7 +284,8 @@ def _insert_rows(conn: sqlite3.Connection, bucket: str, rows: Iterable[Row]) -> 
             tuple(columns.values()),
         )
         count += 1
-        if spec.entity_kind:
+        # A removed quest would be found instead of the one that took over its name.
+        if spec.entity_kind and not columns.get("removal_date"):
             add_entity(
                 conn,
                 kind=spec.entity_kind,

@@ -3,6 +3,9 @@ import { useState } from "react";
 import { accountKey, useAccountParam, useRunChanges } from "../../api/hooks";
 import { api, data, type Run, type RunStep } from "../../api/client";
 import { useWorkspace } from "../../state/workspace";
+import { Progress } from "../../ui/bits";
+import { formatPercent } from "../../ui/format";
+import { Icon } from "../../ui/icons";
 import { TravelList } from "../aside/Travel";
 import { Checklist } from "./Checklist";
 import { DetourForm, PinForm, Pins } from "./DetourAndPins";
@@ -80,9 +83,9 @@ export function RunView({ run }: { run: Run }) {
         {!isOpen && <span className="badge">{run.status === "completed" ? "Completed" : "Abandoned"}</span>}
         {run.steps_total > 0 && (
           <div className="progress">
-            <progress value={run.steps_checked} max={run.steps_total} aria-label="Steps done" />
+            <Progress value={run.steps_checked} max={run.steps_total} label="Steps done" />
             <span>
-              {run.steps_checked} / {run.steps_total}
+              {run.steps_checked} / {run.steps_total} ({formatPercent(run.steps_checked, run.steps_total)})
             </span>
           </div>
         )}
@@ -108,12 +111,17 @@ export function RunView({ run }: { run: Run }) {
       <Pins run={run} change={change} />
 
       {isFinished ? (
-        <p className="notice notice-done">Every step is done.</p>
+        <p className="notice notice-done">
+          <span>
+            <Icon name="check" /> Every step is done.
+          </span>
+        </p>
       ) : (
         current && (
           <CurrentStep
             run={run}
             step={current}
+            number={position + 1}
             upcoming={run.steps.slice(position + 1).filter((s) => !s.checked).slice(0, STEPS_AHEAD)}
             canEdit={canEdit}
             onDone={() => check(current, true)}
@@ -189,37 +197,56 @@ function Breadcrumbs({ run }: { run: Run }) {
   );
 }
 
-function CurrentStep({ run, step, upcoming, canEdit, onDone }: {
+function CurrentStep({ run, step, number, upcoming, canEdit, onDone }: {
   run: Run;
   step: RunStep;
+  number: number;
   upcoming: RunStep[];
   canEdit: boolean;
   onDone: () => void;
 }) {
   const { account_id } = useAccountParam();
+  // Which step it was opened for, so that it's closed again at the next one.
+  const [travelStepId, setTravelStepId] = useState<string | null>(null);
   const travel = useQuery({
     queryKey: accountKey(account_id, "travel-text", step.title),
     queryFn: () =>
       data(api.GET("/api/travel/for-text", { params: { query: { account_id, text: step.title } } })),
   });
+  const routes = travel.data ?? [];
+  const isTravelOpen = travelStepId === step.id && routes.length > 0;
   return (
     <section className="current-step" aria-label="Current step">
-      <small>{step.section}</small>
+      <header className="step-eyebrow">
+        <span>{step.section || "Current step"}</span>
+        <span>
+          Step {number} of {run.steps.length}
+        </span>
+      </header>
       <StepText step={step} isProminent />
-      <button type="button" className="primary-action" disabled={!canEdit} onClick={onDone}>
-        Done, next step
-      </button>
-      {travel.data && travel.data.length > 0 && (
-        <details className="step-travel">
-          <summary>
-            Get there: {travel.data[0]?.name}
-            {travel.data.length > 1 && ` and ${travel.data.length - 1} more`}
-          </summary>
-          <TravelList options={travel.data} />
-        </details>
-      )}
+      <div className="actions">
+        <button type="button" className="primary-action" disabled={!canEdit} onClick={onDone}>
+          Done, next step
+          <Icon name="arrow-right" />
+        </button>
+        {routes.length > 0 && (
+          <button
+            type="button"
+            aria-expanded={isTravelOpen}
+            onClick={() => setTravelStepId(isTravelOpen ? null : step.id)}
+          >
+            <Icon name="map-pin" />
+            <span>
+              Get there: {routes[0]?.name}
+              {routes.length > 1 && ` and ${routes.length - 1} more`}
+            </span>
+            <Icon name="chevron" />
+          </button>
+        )}
+      </div>
+      {isTravelOpen && <TravelList options={routes} />}
       {upcoming.length > 0 && (
-        <div className="coming-up">
+        <footer className="coming-up">
           <h2>Coming up</h2>
           <ol>
             {upcoming.map((ahead) => (
@@ -227,7 +254,7 @@ function CurrentStep({ run, step, upcoming, canEdit, onDone }: {
             ))}
           </ol>
           {run.module_id === "quests" && <BringNext run={run} section={step.section} />}
-        </div>
+        </footer>
       )}
     </section>
   );

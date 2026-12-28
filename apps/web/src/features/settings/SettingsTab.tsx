@@ -1,15 +1,13 @@
 import { ConnectionSettings } from "../../desktop/ConnectionSettings";
-import { AccountSettings } from "../settings/AccountSettings";
-import { ProviderSettings } from "../settings/ProviderSettings";
-import { WikiSettings } from "../settings/WikiSettings";
 import { useSession } from "../../state/session";
-import { Routines } from "./Routines";
+import { AccountSettings } from "./AccountSettings";
+import { ProviderSettings } from "./ProviderSettings";
+import { WikiSettings } from "./WikiSettings";
 
-export function RoutinesTab() {
+export function SettingsTab() {
   const { is_admin } = useSession();
   return (
     <>
-      <Routines />
       <ConnectionSettings />
       <AccountSettings />
       {is_admin && <ProviderSettings />}

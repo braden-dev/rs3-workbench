@@ -3464,9 +3464,12 @@
    "id": 257,
    "is_members_only": false,
    "name": "Cook's Assistant",
+   "official_age": "5",
    "official_difficulty": "Novice",
    "official_series": "None",
+   "official_timeline": "Pathfinder",
    "quest_type": "quest",
+   "release_date": "4 January 2001",
    "start_area": "Lumbridge"
   },
   {
@@ -3474,9 +3477,13 @@
    "id": 124,
    "is_members_only": true,
    "name": "Making History",
+   "official_age": "5",
    "official_difficulty": "Intermediate",
+   "official_nth_in_series": "1",
    "official_series": "Enchanted Key",
+   "official_timeline": "Champion",
    "quest_type": "quest",
+   "release_date": "22 November 2005",
    "start_area": "Kandarin West"
   },
   {
@@ -3484,9 +3491,12 @@
    "id": 23,
    "is_members_only": true,
    "name": "Catapult Construction",
+   "official_age": "ambiguous",
    "official_difficulty": "Master",
    "official_series": "None",
+   "official_timeline": "Legendary",
    "quest_type": "quest",
+   "release_date": "13 February 2008",
    "start_area": "Tirannwn"
   },
   {
@@ -3494,9 +3504,13 @@
    "id": 167,
    "is_members_only": true,
    "name": "Within the Light",
+   "official_age": "ambiguous",
    "official_difficulty": "Master",
+   "official_nth_in_series": "8",
    "official_series": "Elf (Prifddinas)",
+   "official_timeline": "Legendary",
    "quest_type": "quest",
+   "release_date": "13 October 2009",
    "start_area": "Tirannwn"
   },
   {
@@ -3504,9 +3518,12 @@
    "id": 401,
    "is_members_only": false,
    "name": "Chef's Assistant",
+   "official_age": "ambiguous",
    "official_difficulty": "Novice",
    "official_series": "None",
+   "official_timeline": "Adventurer",
    "quest_type": "quest",
+   "release_date": "11 February 2019",
    "start_area": "Varrock"
   },
   {
@@ -3514,9 +3531,13 @@
    "id": 222,
    "is_members_only": true,
    "name": "Plague's End",
+   "official_age": "ambiguous",
    "official_difficulty": "Grandmaster",
+   "official_nth_in_series": "9",
    "official_series": "Elf (Prifddinas)",
+   "official_timeline": "Mythic",
    "quest_type": "quest",
+   "release_date": "11 August 2014",
    "start_area": "Tirannwn"
   }
  ],

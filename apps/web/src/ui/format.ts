@@ -26,6 +26,9 @@ export function formatAgo(iso: string, now: number): string {
   return `${Math.floor(minutes / (24 * 60))} days ago`;
 }
 
+export const formatPercent = (part: number, whole: number) =>
+  `${whole > 0 ? Math.floor((part / whole) * 100) : 0}%`;
+
 const moments = new Intl.DateTimeFormat("en-GB", {
   weekday: "short",
   day: "numeric",

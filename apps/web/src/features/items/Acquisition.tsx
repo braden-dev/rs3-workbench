@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useAcquisition, useAccountParam, useAction } from "../../api/hooks";
 import { api, data, type AcquisitionResult, type ItemNode, type Route } from "../../api/client";
 import { useAccount } from "../../state/account";
@@ -7,6 +7,7 @@ import { useWorkspace } from "../../state/workspace";
 import { useDisplayedRun } from "../run/displayedRun";
 import { Empty, Pending, RequirementItem, StatusChip, WikiLink } from "../../ui/bits";
 import { formatGp, formatNumber } from "../../ui/format";
+import { Icon } from "../../ui/icons";
 
 const METHOD_LABELS: Record<Route["method"], string> = {
   ge: "Exchange",
@@ -178,20 +179,20 @@ function CraftVersusBuy({ result }: { result: AcquisitionResult }) {
 function RouteCard({ route, path, isBest }: { route: Route; path: string[]; isBest?: boolean }) {
   const open = route.requirements.filter((r) => r.status !== "met");
   const able = route.teammates.filter((mate) => mate.status === "met");
+  const isRecommended = isBest && route.status === "met";
   return (
-    <li className={`route route-${route.status}`}>
+    <li className={`route route-${route.status}${isRecommended ? " route-best" : ""}`}>
       <div className="route-head">
         <span className="method">{METHOD_LABELS[route.method]}</span>
         <strong>{route.title}</strong>
-        {isBest && route.status === "met" ? (
+        {isRecommended ? (
           <StatusChip status="met" label="Best for you" />
         ) : (
           route.status !== "met" && <StatusChip status={route.status} />
         )}
+        <WikiLink url={route.evidence.url} about={route.title} />
       </div>
-      <p className="route-facts">
-        <RouteFacts route={route} />
-      </p>
+      <Metrics route={route} />
       {route.status === "unmet" && route.blocked_by.length > 0 && (
         <p className="route-blocked">{route.blocked_by.join(" · ")}</p>
       )}
@@ -228,31 +229,38 @@ function RouteCard({ route, path, isBest }: { route: Route; path: string[]; isBe
   );
 }
 
-function RouteFacts({ route }: { route: Route }) {
-  const facts: string[] = [];
-  if (route.price_text) facts.push(route.price_text);
-  if (route.total_cost_gp !== null) facts.push(`${formatGp(route.total_cost_gp)} in total`);
-  else if (route.method === "ge") facts.push("Price unknown");
+/** The figures that decide between one route and another, each in its own pill. */
+function Metrics({ route }: { route: Route }) {
+  const pills: ReactNode[] = [];
+  const add = (kind: string, content: ReactNode) =>
+    pills.push(
+      <li key={pills.length} className={`metric metric-${kind}`}>
+        {content}
+      </li>,
+    );
+  if (route.price_text) add("gp", route.price_text);
+  if (route.total_cost_gp !== null) add("gp", `${formatGp(route.total_cost_gp)} in total`);
+  else if (route.method === "ge") add("plain", "Price unknown");
   if (route.price?.instant_sell != null) {
-    facts.push(`sells for ${formatGp(route.price.instant_sell)}`);
-  }
-  if (route.batches !== null && route.batch_yield !== null && route.batch_yield > 1) {
-    facts.push(`${formatNumber(route.batches)} batches of ${route.batch_yield}`);
+    add("plain", `Sells for ${formatGp(route.price.instant_sell)}`);
   }
   if (route.chance) {
     const { rarity, quantity } = route.chance;
-    facts.push(quantity ? `${rarity}, ${quantity}` : rarity);
+    add("drop", quantity ? `${rarity}, ${quantity}` : rarity);
   }
-  if (route.facility) facts.push(route.facility);
-  if (route.tools.length > 0) facts.push(`Tools: ${route.tools.join(", ")}`);
-  return (
-    <>
-      {facts.map((fact) => (
-        <span key={fact}>{fact}</span>
-      ))}
-      <WikiLink url={route.evidence.url} />
-    </>
-  );
+  if (route.batches !== null && route.batch_yield !== null && route.batch_yield > 1) {
+    add("plain", `${formatNumber(route.batches)} batches of ${route.batch_yield}`);
+  }
+  if (route.facility) {
+    add(
+      "plain",
+      <>
+        <Icon name="map-pin" /> {route.facility}
+      </>,
+    );
+  }
+  for (const tool of route.tools) add("plain", `Tool: ${tool}`);
+  return pills.length > 0 && <ul className="metrics">{pills}</ul>;
 }
 
 /** An ingredient that unfolds into its own sources. */

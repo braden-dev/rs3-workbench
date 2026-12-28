@@ -12,10 +12,16 @@ from rs3_workbench.core.travel import TravelResolver
 from rs3_workbench.llm.core_tools import open_run, run_card, travel_card
 from rs3_workbench.llm.tool_registry import EvidenceCard, ToolContext
 from rs3_workbench.modules.items.tools import ItemArgs, lookup_item
-from rs3_workbench.modules.quests.module import QuestArgs, QuestsModule
+from rs3_workbench.modules.quests.module import NextQuestsArgs, QuestArgs, QuestsModule
 
 MAX_NAME_WORDS = 6
 MAX_MENTIONS = 3
+# "What quest should I do next?", as long as it isn't about a particular one.
+_WHICH_QUEST = re.compile(
+    r"(?=.*\bquests?\b)"
+    r".*\b(?:next|should i|recommend\w*|suggest\w*|optimal|ready|can i (?:do|start))\b",
+    re.IGNORECASE | re.DOTALL,
+)
 
 
 class EvidenceFinder:
@@ -35,12 +41,15 @@ class EvidenceFinder:
 
     def gather(self, ctx: ToolContext, question: str) -> list[EvidenceCard]:
         cards: list[EvidenceCard] = []
-        for ref in self._mentions(question):
+        mentions = self._mentions(question)
+        for ref in mentions:
             if ref.kind in ("item", "material"):
                 args = ItemArgs(item=ref.name)
                 cards += lookup_item(ctx, args, self._entities, self._acquisition)
             elif ref.kind in ("quest", "guide"):
                 cards += self._quests.lookup_quest(ctx, QuestArgs(quest=ref.page_name))
+        if _WHICH_QUEST.match(question) and not any(r.kind in ("quest", "guide") for r in mentions):
+            cards += self._quests.suggest_next(ctx, NextQuestsArgs())
         cards += self._places(ctx, "places you mentioned", question)
         if run := open_run(ctx, self._runs):
             step = next((s for s in run.steps if s.id == run.active_step_id), None)

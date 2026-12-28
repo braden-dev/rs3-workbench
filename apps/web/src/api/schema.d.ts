@@ -377,7 +377,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Search */
+        /**
+         * Search
+         * @description The whole catalogue unless told otherwise, so that a client can filter it itself.
+         */
         get: operations["search_api_quests_get"];
         put?: never;
         post?: never;
@@ -1659,6 +1662,12 @@ export interface components {
         QuestSummary: {
             /** Difficulty */
             difficulty?: string | null;
+            /**
+             * Eligibility Source
+             * @default unknown
+             * @enum {string}
+             */
+            eligibility_source: "jagex" | "membership" | "guide" | "unknown";
             /** Eligible */
             eligible?: boolean | null;
             /**
@@ -1668,12 +1677,40 @@ export interface components {
             has_guide: boolean;
             /** Is Members */
             is_members?: boolean | null;
+            /** Length */
+            length?: string | null;
+            /** Locked Reasons */
+            locked_reasons?: string[];
             /** Name */
             name: string;
+            /** Nth In Series */
+            nth_in_series?: string | null;
+            /** Official Age */
+            official_age?: string | null;
+            /** Official Timeline */
+            official_timeline?: string | null;
+            /** Optimal Note */
+            optimal_note?: string | null;
+            /** Optimal Rank */
+            optimal_rank?: number | null;
             /** Page */
             page: string;
             /** Progress */
             progress?: ("COMPLETED" | "STARTED" | "NOT_STARTED") | null;
+            /** Qp */
+            qp?: number | null;
+            /** Quest Id */
+            quest_id?: number | null;
+            /** Quest Type */
+            quest_type?: ("quest" | "miniquest" | "subquest") | null;
+            /** Release Date */
+            release_date?: string | null;
+            /** Series */
+            series?: string | null;
+            /** Start Area */
+            start_area?: string | null;
+            /** Subquest Of */
+            subquest_of?: string | null;
         };
         /** QuickGuide */
         QuickGuide: {
@@ -3016,6 +3053,13 @@ export interface operations {
         parameters: {
             query: {
                 q?: string;
+                sort?: "optimal" | "status" | "name" | "difficulty" | "series" | "timeline" | "qp" | "release";
+                order?: "asc" | "desc";
+                eligible_only?: boolean;
+                hide_completed?: boolean;
+                members?: "all" | "f2p" | "members";
+                quest_type?: "all" | ("quest" | "miniquest" | "subquest");
+                limit?: number | null;
                 /** @description The character this client is showing */
                 account_id: string;
             };

@@ -1,5 +1,6 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { api, data } from "../../api/client";
+import { useSyncStatus } from "../../api/hooks";
 import { useWorkbenchMutation } from "../../state/identity";
 import { useSession } from "../../state/session";
 import { useNotify } from "../../state/toasts";
@@ -27,12 +28,7 @@ export function WikiSettings() {
   const notify = useNotify();
   const { is_admin } = useSession();
   const now = useNow(60_000);
-  const status = useQuery({
-    queryKey: ["sync-status"],
-    queryFn: () => data(api.GET("/api/sync/status")),
-    refetchInterval: ({ state: { data } }) =>
-      data?.running ? 3000 : data?.auto_sync_hours ? 60_000 : false,
-  });
+  const status = useSyncStatus();
   // Nearly everything on screen comes from this data, so all of it is refetched.
   const options = {
     onError: (error: Error) => notify(error),
@@ -78,6 +74,16 @@ export function WikiSettings() {
       </header>
       {last_sync?.status === "failed" && (
         <p className="notice notice-error">The last sync failed: {last_sync.error}</p>
+      )}
+      {last_sync && last_sync.warnings.length > 0 && (
+        <details>
+          <summary>The last sync left some things as they were ({last_sync.warnings.length})</summary>
+          <ul className="muted">
+            {last_sync.warnings.map((warning) => (
+              <li key={warning}>{warning}</li>
+            ))}
+          </ul>
+        </details>
       )}
       <ul className="buckets">
         {Object.entries(buckets).map(([name, bucket]) => (

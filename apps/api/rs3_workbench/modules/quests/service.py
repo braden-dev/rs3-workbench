@@ -12,24 +12,20 @@ from rs3_workbench.core.runs import PreviewApproval, ReconcileReport, Run, RunDr
 from rs3_workbench.core.steps import ItemNeed
 from rs3_workbench.db.connection import Database
 from rs3_workbench.db.guides import load_guide
-from rs3_workbench.db.knowledge import normalise_name
+from rs3_workbench.db.knowledge import is_removed_quest, normalise_name
 from rs3_workbench.errors import UpstreamError, ValidationFailedError
+from rs3_workbench.modules.quests.catalogue import (
+    QuestSummary,
+    QuestType,
+    Sort,
+    load_catalogue,
+    sort_quests,
+)
+from rs3_workbench.modules.quests.eligibility import skill_checks
 from rs3_workbench.sync.incremental import WikiSync
 
 MODULE_ID = "quests"
 STATE_VERSION = 1
-_IRONMAN_PREFIX = "Ironman: "
-
-
-class QuestSummary(BaseModel):
-    name: str
-    page: str
-    difficulty: str | None = None
-    is_members: bool | None = None
-    has_guide: bool = False
-    # None until the character has been synced.
-    progress: Literal["COMPLETED", "STARTED", "NOT_STARTED"] | None = None
-    eligible: bool | None = None
 
 
 class QuestRunState(BaseModel):
@@ -83,54 +79,70 @@ class QuestService:
 
     # -- finding
 
-    def search(self, ctx: AccountContext, query: str, limit: int = 30) -> list[QuestSummary]:
-        """Quests from the wiki catalogue and the character's own quest list.
+    def search(
+        self,
+        ctx: AccountContext,
+        query: str = "",
+        *,
+        sort: Sort = "optimal",
+        order: Literal["asc", "desc"] = "asc",
+        eligible_only: bool = False,
+        hide_completed: bool = False,
+        members: Literal["all", "f2p", "members"] = "all",
+        quest_type: Literal["all"] | QuestType = "all",
+        limit: int | None = None,
+    ) -> list[QuestSummary]:
+        """Quests whose name, series or starting area has the query in it.
 
-        The latter lives in ``workspace.db``, so this still answers with an empty catalogue.
+        ``eligible_only`` is for what can be played now, so it leaves out finished quests, and
+        everything that an unsynced character may or may not be able to do.
         """
         wanted = normalise_name(query)
+
+        def is_wanted(quest: QuestSummary) -> bool:
+            texts = (quest.name, quest.series, quest.start_area)
+            return (
+                any(wanted in normalise_name(text) for text in texts if text)
+                and not (eligible_only and (quest.progress == "COMPLETED" or not quest.eligible))
+                and not (hide_completed and quest.progress == "COMPLETED")
+                and (members == "all" or quest.is_members is (members == "members"))
+                and quest_type in ("all", quest.quest_type)
+            )
+
+        found = [quest for quest in self._catalogue(ctx) if is_wanted(quest)]
+        return sort_quests(found, sort, is_descending=order == "desc")[:limit]
+
+    def find(self, ctx: AccountContext, name: str, *, limit: int) -> list[QuestSummary]:
+        """Quests with this in their name, the closest first."""
+        wanted = normalise_name(name)
+
+        def distance(quest: QuestSummary) -> tuple[bool, bool, bool, bool]:
+            key = normalise_name(quest.name)
+            return (
+                key != wanted,
+                not key.startswith(wanted),
+                quest.progress == "COMPLETED",
+                not quest.has_guide,
+            )
+
+        found = [q for q in self._catalogue(ctx) if wanted in normalise_name(q.name)]
+        return sorted(sort_quests(found, "name"), key=distance)[:limit]
+
+    def _catalogue(self, ctx: AccountContext) -> list[QuestSummary]:
         with self._db.read() as conn:
-            guides = {
-                row["quest_page"]
-                for row in conn.execute("SELECT quest_page FROM quest_quick_guides")
-            }
-            found = {
-                normalise_name(row["name"]): QuestSummary(
-                    name=row["name"],
-                    page=row["page_name"],
-                    difficulty=row["official_difficulty"],
-                    is_members=row["is_members_only"],
-                )
-                for row in conn.execute("SELECT * FROM quests")
-            }
-        for title in guides:
-            found.setdefault(normalise_name(title), QuestSummary(name=title, page=title))
-        for progress in (ctx.account.quests or {}).values():
-            summary = found.setdefault(
-                normalise_name(progress.title),
-                QuestSummary(name=progress.title, page=progress.title),
-            )
-            summary.progress, summary.eligible = progress.status, progress.eligible
-        matches = [quest for key, quest in found.items() if wanted in key]
-        for quest in matches:
-            quest.has_guide = quest.page in guides
-        matches.sort(
-            key=lambda q: (
-                not normalise_name(q.name).startswith(wanted),
-                q.progress == "COMPLETED",
-                not q.has_guide,
-                q.name.casefold(),
-            )
-        )
-        return matches[:limit]
+            return load_catalogue(conn, ctx)
 
     def cached_guide(self, quest: str) -> QuickGuide | None:
+        """Not for a quest that can't be played any more, though its guide may still be saved."""
         with self._db.read() as conn:
-            found = load_guide(conn, quest)
+            found = None if is_removed_quest(conn, quest) else load_guide(conn, quest)
         return found[0] if found else None
 
     async def guide(self, quest: str) -> QuickGuide:
-        """The cached guide, or a live copy the first time a quest is opened."""
+        """The cached guide, or a live copy the first time a quest is opened.
+
+        ``NotFoundError`` for quests that were removed from the game.
+        """
         if cached := self.cached_guide(quest):
             return cached
         try:
@@ -248,18 +260,8 @@ def _requirements(ctx: AccountContext, state: QuestRunState) -> list[Requirement
         checks.append(gate)
     checks += _prerequisite_quests(ctx, state.quest_page)
 
-    notes = [n for n in needs.other if ctx.policy.is_ironman or not n.startswith(_IRONMAN_PREFIX)]
-    for need in needs.skills:
-        if need.ironman_only and not ctx.policy.is_ironman:
-            continue
-        check = req.skill(need.skill, need.level, account)
-        # "38 Cooking, or …": the text after the level names other ways to qualify.
-        prefix = f"{_IRONMAN_PREFIX if need.ironman_only else ''}{need.level} {need.skill}"
-        if alternative := next((n for n in notes if n.startswith(prefix)), None):
-            notes.remove(alternative)
-            status = Status.MET if check.status is Status.MET else Status.UNKNOWN
-            check = check.model_copy(update={"label": alternative, "status": status})
-        checks.append(check)
+    skills, notes = skill_checks(ctx, needs)
+    checks += skills
     checks += [Requirement(kind="other", label=note, status=Status.UNKNOWN) for note in notes]
     return checks
 

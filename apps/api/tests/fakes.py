@@ -15,6 +15,7 @@ from rs3_workbench.adapters.wiki_http import PoliteClient
 from rs3_workbench.adapters.wiki_pages import WikiPages
 from rs3_workbench.clock import iso
 from rs3_workbench.db.connection import Database
+from rs3_workbench.db.quest_order import quest_order_state
 from rs3_workbench.sync.incremental import WikiSync
 from rs3_workbench.sync.seed import seed_golden
 
@@ -263,10 +264,25 @@ def sync_with(
     return WikiSync(knowledge, client, buckets(client), WikiPages(client), clock)
 
 
+def order_text(*first: str, total: int = 302) -> str:
+    """The progression guide's table: these quests, then made-up ones to reach a real length."""
+    names = [*first, *(f"Filler {n}" for n in range(len(first) + 1, total + 1))]
+    rows = "".join(
+        f'|- data-rowid="{name}"\n|{{{{QuestIcon|{name}}}}}\n|{{{{NA}}}}\n|Short\n'
+        f"|{{{{Optimal Quest/qp|1}}}}\n|{{{{NA}}}}\n"
+        for name in names
+    )
+    return f'{{| class="wikitable oqg-table"\n! Quest\n{rows}|}}'
+
+
 def hold_guides(knowledge: Database, wiki: FakeWiki, clock: FakeClock) -> None:
-    """Seed the bundled guides, with the wiki serving the very same revisions."""
+    """Seed the bundled guides and quest order, with the wiki serving the very same revisions."""
     seed_golden(knowledge, clock=clock)
     with knowledge.read() as conn:
+        order = quest_order_state(conn)
+        assert order
+        wiki.pages[order.page_name] = (order.revid, order_text())
+        wiki.ids[order.page_name] = order.page_id
         for row in conn.execute("SELECT * FROM quest_quick_guides"):
             wiki.pages[row["guide_title"]] = (row["source_revid"], "unchanged")
             wiki.ids[row["guide_title"]] = row["source_page_id"]

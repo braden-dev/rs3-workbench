@@ -23,6 +23,12 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from rs3_workbench.adapters.quest_order import (
+    OPTIMAL_ORDER_PAGE,
+    ORDER_PARSER_VERSION,
+    QuestOrder,
+    parse_quest_order,
+)
 from rs3_workbench.adapters.wiki_bucket import BUCKETS, BucketClient, Row
 from rs3_workbench.adapters.wiki_http import PoliteClient
 from rs3_workbench.adapters.wiki_pages import (
@@ -43,11 +49,18 @@ from rs3_workbench.db.knowledge import (
     BUCKET_TABLES,
     add_alias,
     get_state,
+    is_removed_quest,
     replace_bucket,
     replace_bucket_scope,
     set_state,
 )
+from rs3_workbench.db.quest_order import (
+    load_quest_order,
+    quest_order_state,
+    save_quest_order,
+)
 from rs3_workbench.errors import InvalidStateError, NotFoundError, UpstreamError, WorkbenchError
+from rs3_workbench.sync.seed import golden_quest_order
 
 log = logging.getLogger(__name__)
 
@@ -59,6 +72,10 @@ HOT_GUIDE_MAX_AGE = timedelta(days=7)
 
 WATERMARK = "rc_watermark"
 STATUS = "last_sync"
+QUESTS = "infobox_quest"
+# Of the quests known to be in the order, how many a new one must have. Quests get added to it
+# but hardly ever taken off, so when many are gone, the page is broken or laid out differently.
+MIN_ORDER_SHARE = 0.9
 
 
 class Watermark(BaseModel):
@@ -115,6 +132,9 @@ class _Tracked:
     stale_guides: set[str]
     bucket_pages: dict[str, set[str]]
     full_buckets: set[str]
+    # The page that the quest order is read from, and whether to read it whatever has changed.
+    order_page: str
+    is_order_due: bool
 
 
 @dataclass(frozen=True)
@@ -135,6 +155,7 @@ class _Changes:
 class _Plan:
     guides: list[QuickGuide] = field(default_factory=list)
     pages: list[WikiPage] = field(default_factory=list)
+    order: QuestOrder | None = None
     removed_guides: set[str] = field(default_factory=set)
     removed_pages: set[str] = field(default_factory=set)
     bucket_rows: dict[str, tuple[set[str], list[Row]]] = field(default_factory=dict)
@@ -339,6 +360,8 @@ class WikiSync:
                 plan.pages.append(page_from_source(source))
                 if source.title != title:
                     plan.removed_pages.add(title)
+        if tracked.is_order_due or tracked.order_page in suspects:
+            plan.order = await self._fetch_order(current(tracked.order_page), report)
         for bucket, held in tracked.bucket_pages.items():
             # A complete bucket also wants pages that are new to it.
             is_full = bucket in tracked.full_buckets
@@ -352,6 +375,26 @@ class WikiSync:
                 if rows or affected & held:
                     plan.bucket_rows[bucket] = (affected, rows)
         return plan
+
+    async def _fetch_order(self, title: str, report: SyncReport) -> QuestOrder | None:
+        """None, and a warning, if the page can't be used. The saved order is then kept."""
+        source = (await self._pages.fetch_sources([title]))[title]
+        if source is None:
+            report.warnings.append(f"Kept the saved quest order: the wiki has no page '{title}'")
+            return None
+        order = parse_quest_order(source)
+        with self._db.read() as conn:
+            held = len(load_quest_order(conn))
+        # The bundled one counts too: for a first download, and so that many small losses can't
+        # add up to a large one.
+        known = max(held, len(golden_quest_order().entries))
+        if len(order.entries) >= MIN_ORDER_SHARE * known:
+            return order
+        report.warnings.append(
+            f"Kept the saved quest order: only {len(order.entries)} quests found in '{title}',"
+            f" where there were {known}"
+        )
+        return None
 
     async def _renames(
         self, tracked: _Tracked, changes: _Changes, suspects: set[str]
@@ -410,6 +453,8 @@ class WikiSync:
                 save_guide(conn, guide, origin="wiki", fetched_at=now)
             for page in plan.pages:
                 save_page(conn, page, fetched_at=now)
+            if plan.order:
+                save_quest_order(conn, plan.order, origin="wiki", fetched_at=now)
             for bucket, (scope, rows) in plan.bucket_rows.items():
                 report.bucket_rows[bucket] = replace_bucket_scope(
                     conn, bucket, "page_name", scope, rows
@@ -427,7 +472,8 @@ class WikiSync:
             if report.needs_full_bucket_sync:
                 _mark_buckets_stale(conn)
         report.guides_refreshed = [guide.quest_page for guide in plan.guides]
-        report.pages_refreshed = [page.page_name for page in plan.pages]
+        refreshed = [*plan.pages, *([plan.order] if plan.order else [])]
+        report.pages_refreshed = list(dict.fromkeys(page.page_name for page in refreshed))
         report.removed = sorted(plan.removed_guides | plan.removed_pages)
 
     # ----------------------------------------------------------------- bucket catalogue
@@ -448,6 +494,8 @@ class WikiSync:
                     report.bucket_rows[name] = await asyncio.to_thread(
                         self._publish_bucket, slot, name, rows, started
                     )
+                    if name == QUESTS:
+                        await self._sync_order(slot, report)
             except WorkbenchError as exc:
                 log.warning("Bucket sync stopped: %s", exc.message)
                 report.status, report.error = "failed", exc.message
@@ -456,6 +504,25 @@ class WikiSync:
             return report
         finally:
             self.release(slot)
+
+    async def _sync_order(self, slot: int, report: SyncReport) -> None:
+        """The catalogue is useful without it, so a failure here is only worth a warning."""
+        with self._db.read() as conn:
+            held = quest_order_state(conn)
+        try:
+            order = await self._fetch_order(held.page_name if held else OPTIMAL_ORDER_PAGE, report)
+        except WorkbenchError as exc:
+            report.warnings.append(f"Kept the saved quest order: {exc.message}")
+            return
+        if order is None:
+            return
+
+        def publish() -> None:
+            with self._publishing(slot) as conn:
+                save_quest_order(conn, order, origin="wiki", fetched_at=self._clock())
+
+        await asyncio.to_thread(publish)
+        report.pages_refreshed.append(order.page_name)
 
     def _publish_bucket(self, slot: int, name: str, rows: list[Row], started: datetime) -> int:
         with self._publishing(slot) as conn:
@@ -521,8 +588,11 @@ class WikiSync:
     async def fetch_guide(self, quest: str) -> QuickGuide:
         """A live copy, saved only once it is known to have steps to follow.
 
-        A guide that can't be read leaves the saved copy, if any, as the one in use.
+        A guide that can't be read leaves the saved copy, if any, as the one in use. Quests that
+        were removed from the game are refused, whether asked for directly or by a redirect.
         """
+        with self._db.read() as conn:
+            _refuse_removed(conn, quest)
         guide = await self._pages.fetch_guide(quest)
         if not guide.is_usable:
             raise NotFoundError(
@@ -531,6 +601,7 @@ class WikiSync:
 
         def publish() -> None:
             with self._db.write() as conn:
+                _refuse_removed(conn, guide.quest_page)
                 save_guide(conn, guide, origin="wiki", fetched_at=self._clock())
                 if guide.quest_page != quest:
                     add_alias(conn, quest, guide.quest_page, "redirect")
@@ -589,6 +660,11 @@ class WikiSync:
     def _refuse_if_running(self) -> None:
         if self._is_reserved:
             raise InvalidStateError("A wiki sync is already running")
+
+
+def _refuse_removed(conn: sqlite3.Connection, quest: str) -> None:
+    if is_removed_quest(conn, quest.removesuffix(QUICK_GUIDE_SUFFIX)):
+        raise NotFoundError(f"{quest} was removed from the game")
 
 
 def _change_list(payload: dict[str, Any]) -> list[dict[str, Any]]:
@@ -650,6 +726,20 @@ def _load_tracked(conn: sqlite3.Connection, *, stale_before: datetime) -> _Track
         pages.add(row["page_name"])
         revids.setdefault(row["page_name"], row["revid"])
     states = {name: get_state(conn, f"bucket:{name}") or {} for name in BUCKET_TABLES}
+    full_buckets = {name for name, state in states.items() if state.get("coverage") == "full"}
+    order = quest_order_state(conn)
+    is_order_due = False
+    if order:
+        page_ids[order.page_name] = order.page_id
+        # It may be saved as a page too. The older revision is the one that shows a change.
+        revids[order.page_name] = min(order.revid, revids.get(order.page_name) or order.revid)
+        is_order_due = (
+            order.parser_version != ORDER_PARSER_VERSION
+            or parse_iso(order.fetched_at) < stale_before
+        )
+    # A complete catalogue goes with the wiki's own order, not with none or the bundled one.
+    if QUESTS in full_buckets and (order is None or order.origin != "wiki"):
+        is_order_due = True
     return _Tracked(
         guides=guides,
         pages=pages,
@@ -661,5 +751,7 @@ def _load_tracked(conn: sqlite3.Connection, *, stale_before: datetime) -> _Track
             for name, spec in BUCKET_TABLES.items()
             if states[name]
         },
-        full_buckets={name for name, state in states.items() if state.get("coverage") == "full"},
+        full_buckets=full_buckets,
+        order_page=order.page_name if order else OPTIMAL_ORDER_PAGE,
+        is_order_due=is_order_due,
     )

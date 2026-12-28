@@ -62,7 +62,7 @@ export function ProviderSettings() {
   return (
     <section className="panel">
       <header className="panel-head">
-        <h2>AI provider</h2>
+        <h2>AI Provider</h2>
         {status.data && status.data.profile.adapter_type !== "null" && (
           <StatusChip
             status={status.data.health.ok ? "met" : "unmet"}

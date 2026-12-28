@@ -55,7 +55,7 @@ function Linked({ text, links }: { text: string; links: Link[] }) {
       <button
         key={parts.length}
         type="button"
-        className="link"
+        className="link entity"
         onClick={() => inspect({ kind: "link", name: page })}
       >
         {label}

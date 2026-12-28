@@ -56,7 +56,10 @@ export function AccountSettings() {
 
   return (
     <section className="panel">
-      <h2>{account.rsn}</h2>
+      <header className="panel-head">
+        <h2>Character &amp; Group</h2>
+        <span className="badge">{account.rsn}</span>
+      </header>
       <div className="inline-form">
         <Field label="Account type">
           <select

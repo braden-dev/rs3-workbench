@@ -21,11 +21,18 @@ function usePrep(runId: string) {
 export function Prep({ run }: { run: Run }) {
   const prep = usePrep(run.id);
   if (!prep) return null;
+  const met = prep.requirements.filter((check) => check.status === "met").length;
+  const summary = [
+    prep.requirements.length > 0 && `${met} of ${prep.requirements.length} requirements met`,
+    prep.items.length > 0 && count(prep.items.length, "item"),
+    prep.kills.length > 0 && count(prep.kills.length, "fight"),
+  ].filter(Boolean);
   return (
     <details className="panel prep" open={run.steps_checked === 0}>
       <summary>
         <h2>Before you go</h2>
         <StatusChip status={prep.status} />
+        <small>{summary.join(" · ")}</small>
       </summary>
       <p className="muted">
         {[prep.start, prep.difficulty, prep.length].filter(Boolean).join(" · ")}{" "}
@@ -75,6 +82,8 @@ export function Prep({ run }: { run: Run }) {
   );
 }
 
+const count = (number: number, what: string) => `${number} ${what}${number === 1 ? "" : "s"}`;
+
 /** What the next unfinished part of the guide needs, so it can be fetched on the way. */
 export function BringNext({ run, section }: { run: Run; section: string }) {
   const sections = usePrep(run.id)?.sections ?? [];
@@ -83,9 +92,15 @@ export function BringNext({ run, section }: { run: Run; section: string }) {
   const next = sections.slice(here + 1).find((part) => part.items.length > 0 && !part.is_done);
   if (!next) return null;
   return (
-    <p>
-      Bring for {next.title}: {next.items.map((item) => item.text).join(", ")}
-    </p>
+    <div className="bring-next">
+      <h2>Bring next</h2>
+      <p>For {next.title}:</p>
+      <ul className="needs">
+        {next.items.map((item) => (
+          <NeededItem key={item.text} item={item} />
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -96,7 +111,7 @@ function NeededItem({ item }: { item: ItemNeed }) {
     <li>
       <button
         type="button"
-        className="link"
+        className="link entity"
         onClick={() => inspect({ kind: "item", name: item.name, quantity: item.quantity })}
       >
         {item.text}

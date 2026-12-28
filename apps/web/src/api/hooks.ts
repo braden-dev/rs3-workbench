@@ -1,8 +1,9 @@
 import { useIsMutating, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
 import { useAccount } from "../state/account";
 import { useWorkbenchMutation } from "../state/identity";
 import { useNotify } from "../state/toasts";
-import { ApiError, api, data, type Run } from "./client";
+import { ApiError, api, data, type Run, type SyncStatus } from "./client";
 
 /** Everything cached for one character lives under this prefix. */
 export const accountKey = (accountId: string, ...rest: unknown[]) => ["account", accountId, ...rest];
@@ -30,6 +31,25 @@ export function useRun(runId: string | null) {
   });
 }
 
+/** The whole catalogue, fetched once: whatever changes it also drops it from the cache. */
+export function useQuests() {
+  const query = useAccountParam();
+  return useQuery({
+    queryKey: accountKey(query.account_id, "quests"),
+    queryFn: () => data(api.GET("/api/quests", { params: { query } })),
+    staleTime: 10 * 60_000,
+  });
+}
+
+/** Items by name or alias. Knows nothing until there is something to look for. */
+export function useItemSearch(q: string) {
+  return useQuery({
+    queryKey: ["item-search", q],
+    queryFn: () => data(api.GET("/api/items/search", { params: { query: { q } } })),
+    enabled: q !== "",
+  });
+}
+
 export function useAcquisition(item: string, quantity: number, ancestors: string[]) {
   const { account_id } = useAccountParam();
   return useQuery({
@@ -42,6 +62,45 @@ export function useAcquisition(item: string, quantity: number, ancestors: string
       ),
     enabled: item !== "",
   });
+}
+
+const SYNC_STATUS_KEY = ["sync-status"];
+
+/** What is saved of the wiki, asked for more often while a sync is running. */
+export function useSyncStatus() {
+  return useQuery({
+    queryKey: SYNC_STATUS_KEY,
+    queryFn: () => data(api.GET("/api/sync/status")),
+    refetchInterval: ({ state: { data } }) => (data?.running ? 3000 : 60_000),
+  });
+}
+
+/** Differs whenever anything new has been saved, also by a sync that failed halfway. */
+const savedVersion = ({ last_sync, buckets }: SyncStatus) =>
+  JSON.stringify([
+    last_sync?.finished_at,
+    Object.entries(buckets).map(([name, { rows, synced_at }]) => [name, rows, synced_at]),
+  ]);
+
+/**
+ * Refetches what comes from wiki data after each sync. A download goes on in the background and
+ * others start by themselves, so this belongs to the whole app and not to the settings.
+ */
+export function useRefreshAfterWikiSync() {
+  const client = useQueryClient();
+  const status = useSyncStatus().data;
+  const previous = useRef<SyncStatus>(undefined);
+  useEffect(() => {
+    const before = previous.current;
+    previous.current = status;
+    if (!before || !status) return;
+    const hasStopped = before.running && !status.running;
+    if (!hasStopped && savedVersion(before) === savedVersion(status)) return;
+    // Runs keep their own copy of a guide, and reloading one could undo a step just ticked.
+    const isAffected = ([scope, , kind]: readonly unknown[]) =>
+      scope === "item-search" || (scope === "account" && kind !== "run" && kind !== "runs");
+    void client.invalidateQueries({ predicate: ({ queryKey }) => isAffected(queryKey) });
+  }, [client, status]);
 }
 
 /** A mutation that reports failure in a toast and refreshes this character's data after. */
@@ -58,6 +117,16 @@ export function useAction<Input, Output>(
     onError: (error) => notify(error),
     onSettled: () => client.invalidateQueries({ queryKey: accountKey(id) }),
   });
+}
+
+/** Reads the character's skills and quests from Jagex. */
+export function useSyncStats() {
+  const client = useQueryClient();
+  const { id: account_id } = useAccount();
+  return useAction(
+    () => data(api.POST("/api/accounts/{account_id}/sync", { params: { path: { account_id } } })),
+    { onSuccess: () => void client.invalidateQueries({ queryKey: ["accounts"] }) },
+  );
 }
 
 function storeRun(client: QueryClient, accountId: string, run: Run) {

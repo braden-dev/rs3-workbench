@@ -27,7 +27,7 @@ chmod +x RS3*.AppImage && ./"RS3 Workbench_0.1.0_amd64.AppImage"               #
 On Windows, run `RS3 Workbench_0.1.0_x64-setup.exe`. The packages aren't signed, so SmartScreen warns
 you the first time.
 
-It has two modes. Switch under **Routines & settings › Desktop & Connection**, or with the connection
+It has two modes. Switch under **Settings › Desktop & Connection**, or with the connection
 button in the top bar:
 
 - **Run locally (standalone)** is what it starts with. The app runs its own workbench, which only this
@@ -67,7 +67,7 @@ cd ../api && uv run rs3-workbench
 Open <http://127.0.0.1:8000>. Only this computer can reach it. Your data is in `apps/api/data/`
 (`./data` wherever you start it, or set `RS3WB_DATA_DIR`).
 
-Add a character, then load some game data under **Routines & settings › Wiki data**:
+Add a character, then load some game data under **Settings › Wiki data**:
 
 - **Load sample data** is instant and works offline. It has a few quests and items to try things with.
 - **Download everything** fetches the structured data from the wiki, at one request a second.

@@ -27,6 +27,7 @@ export function PulseBar() {
     <ul className="pulse" aria-label="World Pulse">
       {cards.map((card) => (
         <li key={card.id} className={`pill pill-${card.state}`} title={card.detail || undefined}>
+          <span className="dot" />
           {card.url ? (
             <a href={card.url} target="_blank" rel="noreferrer">
               {card.title}

@@ -1,4 +1,6 @@
+import type { CSSProperties } from "react";
 import type { Run, RunStep } from "../../api/client";
+import { Icon } from "../../ui/icons";
 import { stepDetail, StepText } from "./StepText";
 
 interface Props {
@@ -22,7 +24,7 @@ export function Checklist({ run, canEdit, onCheck, onActivate }: Props) {
             <summary>
               <span>{title || "Steps"}</span>
               <small>
-                {done} / {steps.length}
+                {done === steps.length && <Icon name="check" />} {done} / {steps.length}
               </small>
             </summary>
             <ol>
@@ -30,7 +32,7 @@ export function Checklist({ run, canEdit, onCheck, onActivate }: Props) {
                 <li
                   key={step.id}
                   className={step.checked ? "step step-done" : "step"}
-                  style={{ paddingInlineStart: `${(stepDetail(step).indent ?? 0) * 1.25}rem` }}
+                  style={{ "--indent": stepDetail(step).indent ?? 0 } as CSSProperties}
                   aria-current={step.id === run.active_step_id ? "step" : undefined}
                 >
                   <input

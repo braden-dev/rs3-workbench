@@ -1984,6 +1984,17 @@
             ],
             "title": "Difficulty"
           },
+          "eligibility_source": {
+            "default": "unknown",
+            "enum": [
+              "jagex",
+              "membership",
+              "guide",
+              "unknown"
+            ],
+            "title": "Eligibility Source",
+            "type": "string"
+          },
           "eligible": {
             "anyOf": [
               {
@@ -2011,9 +2022,82 @@
             ],
             "title": "Is Members"
           },
+          "length": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Length"
+          },
+          "locked_reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Locked Reasons",
+            "type": "array"
+          },
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "nth_in_series": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nth In Series"
+          },
+          "official_age": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Official Age"
+          },
+          "official_timeline": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Official Timeline"
+          },
+          "optimal_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Optimal Note"
+          },
+          "optimal_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Optimal Rank"
           },
           "page": {
             "title": "Page",
@@ -2034,6 +2118,88 @@
               }
             ],
             "title": "Progress"
+          },
+          "qp": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Qp"
+          },
+          "quest_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quest Id"
+          },
+          "quest_type": {
+            "anyOf": [
+              {
+                "enum": [
+                  "quest",
+                  "miniquest",
+                  "subquest"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quest Type"
+          },
+          "release_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Release Date"
+          },
+          "series": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series"
+          },
+          "start_area": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Area"
+          },
+          "subquest_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subquest Of"
           }
         },
         "required": [
@@ -4802,6 +4968,7 @@
     },
     "/api/quests": {
       "get": {
+        "description": "The whole catalogue unless told otherwise, so that a client can filter it itself.",
         "operationId": "search_api_quests_get",
         "parameters": [
           {
@@ -4813,6 +4980,115 @@
               "maxLength": 100,
               "title": "Q",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "default": "optimal",
+              "enum": [
+                "optimal",
+                "status",
+                "name",
+                "difficulty",
+                "series",
+                "timeline",
+                "qp",
+                "release"
+              ],
+              "title": "Sort",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "default": "asc",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "title": "Order",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "eligible_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Eligible Only",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "hide_completed",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Hide Completed",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "members",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "enum": [
+                "all",
+                "f2p",
+                "members"
+              ],
+              "title": "Members",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "quest_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "all",
+                  "type": "string"
+                },
+                {
+                  "enum": [
+                    "quest",
+                    "miniquest",
+                    "subquest"
+                  ],
+                  "type": "string"
+                }
+              ],
+              "default": "all",
+              "title": "Quest Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
             }
           },
           {
