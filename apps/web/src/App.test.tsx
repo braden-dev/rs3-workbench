@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { App } from "./App";
 import { AccountProvider } from "./state/account";
@@ -143,7 +143,10 @@ const isInert = (selector: string) => document.querySelector(selector)?.hasAttri
 
 test("on a narrow screen the drawer takes the focus, and gives it back", async () => {
   setWidth(true);
+  const changes_at = new Date(Date.now() + 3_600_000).toISOString();
+  server.answers["GET /api/pulse"] = [card("Daily reset", "countdown", { changes_at })];
   await show();
+  await screen.findByText("Daily reset");
   expect(isInert(".primary")).toBe(false);
   toggle().focus();
   fireEvent.click(toggle());
@@ -151,6 +154,7 @@ test("on a narrow screen the drawer takes the focus, and gives it back", async (
   expect(document.activeElement).toBe(drawer);
   expect(isInert(".primary")).toBe(true);
   expect(isInert(".topbar")).toBe(true);
+  expect(isInert(".pulse")).toBe(true);
   expect(drawer.closest("[inert]")).toBeNull();
 
   fireEvent.keyDown(document.activeElement!, { key: "Escape" });
@@ -177,3 +181,105 @@ test("beside the work, the side panel leaves the focus and the rest alone", asyn
   expect(isInert(".primary")).toBe(false);
   expect(document.activeElement).toBe(toggle());
 });
+
+// ----------------------------------------------------------------------------- the top bar
+
+test.each([
+  ["narrow", true, ".primary"],
+  ["wide", false, ".topbar"],
+])("on a %s screen there is one set of tabs, in its place", async (_, isNarrow, place) => {
+  setWidth(isNarrow);
+  await show();
+  const tabs = screen.getByRole("navigation", { name: "Workspace" });
+  expect(tabs.closest(place)).not.toBeNull();
+  openTab("Items");
+  expect(within(tabs).getByRole("button", { name: "Items" }).getAttribute("aria-current")).toBe("page");
+});
+
+/** A window that can be resized while the app is in it. */
+function resizable(isNarrow: boolean) {
+  const listeners = new Set<() => void>();
+  const query = {
+    matches: isNarrow,
+    addEventListener: (_: string, listener: () => void) => listeners.add(listener),
+    removeEventListener: (_: string, listener: () => void) => listeners.delete(listener),
+  };
+  vi.stubGlobal("matchMedia", () => query);
+  return (isNowNarrow: boolean) => {
+    query.matches = isNowNarrow;
+    // Browsers tell one listener at a time, and React can commit in between.
+    for (const listener of [...listeners]) act(listener);
+  };
+}
+
+test.each([
+  ["narrower", false, ".topbar", ".primary"],
+  ["wider", true, ".primary", ".topbar"],
+])("a tab keeps the focus when the window gets %s", async (_, wasNarrow, from, to) => {
+  const resize = resizable(wasNarrow);
+  await show();
+  const routines = () => screen.getByRole("button", { name: "Routines" });
+  routines().focus();
+  expect(routines().closest(from)).not.toBeNull();
+  resize(!wasNarrow);
+  expect(routines().closest(to)).not.toBeNull();
+  expect(document.activeElement).toBe(routines());
+  resize(wasNarrow);
+  expect(routines().closest(from)).not.toBeNull();
+  expect(document.activeElement).toBe(routines());
+});
+
+test("resizing the window leaves the focus alone when it isn't on a tab", async () => {
+  const resize = resizable(false);
+  await show();
+  const search = screen.getByRole("searchbox", { name: /^Search quests/ });
+  search.focus();
+  resize(true);
+  expect(document.activeElement).toBe(search);
+  search.blur();
+  resize(false);
+  expect(document.activeElement).toBe(document.body);
+});
+
+const card = (id: string, state: string, rest: object = {}) => ({
+  id,
+  title: id,
+  state,
+  value: "",
+  detail: "",
+  changes_at: null,
+  url: null,
+  ...rest,
+});
+
+test("the World Pulse lists only what can be acted on", async () => {
+  const changes_at = new Date(Date.now() + 90 * 60_000).toISOString();
+  server.answers["GET /api/pulse"] = [
+    card("Voice of Seren", "live", { value: "Trahaearn & Iorwerth", changes_at }),
+    card("Daily reset", "countdown", { changes_at }),
+    card("Wilderness Flash Event", "retired", { value: "Removed" }),
+    card("Guthixian Cache", "on_demand", { value: "On demand" }),
+  ];
+  await show();
+  const pulse = await screen.findByRole("list", { name: "World Pulse" });
+  const shown = within(pulse).getAllByRole("listitem").map((item) => item.textContent);
+  expect(shown).toEqual([
+    "Voice of SerenTrahaearn & Iorwerth",
+    expect.stringMatching(/^Daily reset1h (29|30)m$/),
+  ]);
+});
+
+test("a World Pulse with nothing to act on takes no room, until there is something", async () => {
+  const voice = (state: string, value: string, minutes: number) =>
+    card("Voice of Seren", state, {
+      value,
+      changes_at: new Date(Date.now() + minutes * 60_000).toISOString(),
+    });
+  server.answers["GET /api/pulse"] = [voice("unavailable", "Not reported yet", 0.02)];
+  await show();
+  await waitFor(() => expect(asked("GET /api/pulse")).toBe(1));
+  expect(screen.queryByRole("list", { name: "World Pulse" })).toBeNull();
+  // It isn't on screen, but still says when to look again.
+  server.answers["GET /api/pulse"] = [voice("live", "Hefin", 60)];
+  await screen.findByText("Hefin", undefined, SOON);
+}, 15_000);

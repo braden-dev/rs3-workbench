@@ -6,19 +6,12 @@ import { ItemsTab } from "./features/items/ItemsTab";
 import { Routines } from "./features/routines/Routines";
 import { RunTab } from "./features/run/RunTab";
 import { SettingsTab } from "./features/settings/SettingsTab";
+import { Tabs } from "./features/topbar/Tabs";
 import { TopBar } from "./features/topbar/TopBar";
 import { useAccounts } from "./state/account";
 import { useSession } from "./state/session";
-import { useIsDrawerOpen, useWorkspace, WorkspaceProvider, type Tab } from "./state/workspace";
+import { useIsDrawerOpen, useWorkspace, WorkspaceProvider } from "./state/workspace";
 import { Pending } from "./ui/bits";
-import { Icon, type IconName } from "./ui/icons";
-
-const TABS: { id: Tab; label: string; icon: IconName }[] = [
-  { id: "run", label: "Quests & Run", icon: "scroll" },
-  { id: "items", label: "Items", icon: "pouch" },
-  { id: "routines", label: "Routines", icon: "calendar" },
-  { id: "settings", label: "Settings", icon: "gear" },
-];
 
 export function App() {
   const { account, accounts, isLoading, error } = useAccounts();
@@ -66,32 +59,11 @@ function Welcome() {
 }
 
 function Workspace() {
-  const { tab, setTab, isAsideOpen, setAsideOpen } = useWorkspace();
+  const { tab, isNarrow } = useWorkspace();
   return (
     <div className="workspace">
       <div className="primary" inert={useIsDrawerOpen()}>
-        <nav className="tabs" aria-label="Workspace">
-          {TABS.map(({ id, label, icon }) => (
-            <button
-              key={id}
-              type="button"
-              aria-current={tab === id ? "page" : undefined}
-              onClick={() => setTab(id)}
-            >
-              <Icon name={icon} size={18} />
-              {label}
-            </button>
-          ))}
-          <button
-            type="button"
-            className="aside-toggle"
-            aria-expanded={isAsideOpen}
-            onClick={() => setAsideOpen(!isAsideOpen)}
-          >
-            <Icon name="map-pin" size={18} />
-            Get &amp; Go / Ask
-          </button>
-        </nav>
+        {isNarrow && <Tabs />}
         <main>
           {tab === "run" && <RunTab />}
           {tab === "items" && <ItemsTab />}

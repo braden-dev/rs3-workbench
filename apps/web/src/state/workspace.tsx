@@ -3,9 +3,11 @@ import {
   useCallback,
   useContext,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
+  type RefObject,
 } from "react";
 import { INITIAL_VIEW, type QuestView } from "../features/run/quests";
 
@@ -36,6 +38,10 @@ interface WorkspaceState {
   inspect: (subject: Subject) => void;
   goBack: () => void;
   closeInspector: () => void;
+  /** Asked once for everyone, so that whatever moves does so in the same commit. */
+  isNarrow: boolean;
+  /** Which of the tabs had the focus as they went, for the ones that take their place. */
+  tabFocus: RefObject<string | null>;
   /** On narrow screens the side panel is a drawer. */
   isAsideOpen: boolean;
   setAsideOpen: (isOpen: boolean) => void;
@@ -55,6 +61,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [asidePanel, setAsidePanel] = useState<AsidePanel>("go");
   const [isBrowsing, setBrowsing] = useState(false);
   const [questView, setQuestView] = useState(INITIAL_VIEW);
+  const isNarrow = useSyncExternalStore(watchWidth, readIsNarrow);
+  const tabFocus = useRef<string | null>(null);
 
   const setTab = useCallback((next: Tab) => {
     showTab(next);
@@ -93,6 +101,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       inspect,
       goBack,
       closeInspector,
+      isNarrow,
+      tabFocus,
       isAsideOpen,
       setAsideOpen,
       asidePanel,
@@ -110,6 +120,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       inspect,
       goBack,
       closeInspector,
+      isNarrow,
       isAsideOpen,
       asidePanel,
     ],
@@ -123,9 +134,12 @@ export function useWorkspace(): WorkspaceState {
   return state;
 }
 
-/** Where the side panel no longer fits beside the work. `styles.css` has the same width. */
-const NARROW = "(max-width: 63.99rem)";
-const isNarrow = () => window.matchMedia?.(NARROW).matches ?? false;
+/**
+ * Where the side panel no longer fits beside the work, nor the tabs in the top bar. `styles.css`
+ * has this very condition and its opposite, so there is no width that is both or neither.
+ */
+const NARROW = "(width < 54rem)";
+const readIsNarrow = () => window.matchMedia?.(NARROW).matches ?? false;
 const watchWidth = (listener: () => void) => {
   const query = window.matchMedia?.(NARROW);
   query?.addEventListener("change", listener);
@@ -134,6 +148,6 @@ const watchWidth = (listener: () => void) => {
 
 /** Whether the side panel is open on top of everything else, which then can't be used. */
 export function useIsDrawerOpen(): boolean {
-  const { isAsideOpen } = useWorkspace();
-  return useSyncExternalStore(watchWidth, isNarrow) && isAsideOpen;
+  const { isNarrow, isAsideOpen } = useWorkspace();
+  return isNarrow && isAsideOpen;
 }

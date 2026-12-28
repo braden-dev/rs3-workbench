@@ -24,6 +24,8 @@
   --radius-small: 7px;
   --shadow: 0 1px 2px rgb(0 0 0 / 0.35), 0 6px 18px rgb(0 0 0 / 0.18);
   --gap: 0.75rem;
+  /* The top bar on wide screens, which the side panel starts below. */
+  --bar: 46px;
   font: 15px/1.5 system-ui, "Segoe UI", sans-serif;
   color: var(--text);
   background: var(--bg-canvas);
@@ -132,6 +134,7 @@ input:not([type="checkbox"], [type="radio"]),
 textarea {
   width: 100%;
   background-color: var(--bg-input);
+  text-overflow: ellipsis;
 }
 
 /* The page draws its own, which also clears what is remembered elsewhere. */
@@ -324,21 +327,38 @@ summary > * {
   gap: 1rem;
 }
 
+/* Narrow first: a row for who is playing, then the World Pulse, then the tabs. */
 .topbar {
-  padding: 0.55rem var(--gap) 0;
-  background: var(--bg-surface);
-  border-bottom: 1px solid var(--line);
-}
-
-.topbar-row {
   display: flex;
   align-items: center;
   gap: 0.5rem;
+  padding: 0.4rem var(--gap) 0;
+  background: var(--bg-surface);
+}
+
+.topbar button,
+.topbar select {
+  min-height: 2rem;
+}
+
+.topbar-start,
+.topbar-end {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.topbar-start {
+  flex: 1 1 auto;
+}
+
+.topbar-end {
+  flex: 0 1 auto;
 }
 
 .account-select {
-  flex: 0 1 auto;
-  min-width: 5.5rem;
+  flex: none;
   max-width: 13rem;
   border-radius: 99px;
   font-weight: 600;
@@ -347,15 +367,6 @@ summary > * {
 /* What there's no room for is cut short, never moved to a second row. */
 .badges {
   display: flex;
-  flex: 1;
-  gap: 0.35rem;
-  min-width: 0;
-}
-
-.topbar-end {
-  display: flex;
-  flex: 0 1 auto;
-  align-items: center;
   gap: 0.35rem;
   min-width: 0;
 }
@@ -377,9 +388,13 @@ summary > * {
   white-space: nowrap;
 }
 
-.badge-button {
+.badge .short {
+  display: none;
+}
+
+.topbar .badge-button {
   display: block;
-  min-height: 1.75rem;
+  min-height: 1.6rem;
   background-color: transparent;
 }
 
@@ -417,34 +432,27 @@ summary > * {
   background: currentcolor;
 }
 
+/* What doesn't fit on one line goes on the next, so that no countdown is ever cut off. */
 .pulse {
   display: flex;
-  gap: 0.4rem;
-  overflow-x: auto;
-  margin-inline: calc(-1 * var(--gap));
-  padding: 0.5rem var(--gap);
-  /* As wide as the padding, so that nothing is faded until it has been scrolled there. */
-  mask-image: linear-gradient(
-    90deg,
-    transparent,
-    #000 var(--gap),
-    #000 calc(100% - var(--gap)),
-    transparent
-  );
-  scrollbar-width: none;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.35rem;
+  padding: 0.35rem var(--gap);
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-surface);
 }
 
 .pill {
   display: flex;
-  flex: none;
   align-items: center;
-  gap: 0.4rem;
-  padding: 0.05rem 0.6rem;
+  gap: 0.35rem;
+  max-width: 100%;
+  padding: 0.1rem 0.5rem;
   border: 1px solid var(--line);
   border-radius: 99px;
   background: var(--bg-elevated);
-  font-size: 0.8rem;
-  white-space: nowrap;
+  font-size: 0.76rem;
+  line-height: 1.4;
 }
 
 .pill > a,
@@ -455,6 +463,11 @@ summary > * {
 
 .pill a:hover {
   text-decoration: underline;
+}
+
+.pill > a,
+.pill > span:not(.dot) {
+  white-space: nowrap;
 }
 
 .pill strong {
@@ -483,36 +496,17 @@ summary > * {
   color: var(--gold);
 }
 
-.pill-retired,
-.pill-on_demand,
-.pill-unavailable {
-  background: none;
-  color: var(--muted);
-}
-
-.pill-retired .dot,
-.pill-on_demand .dot,
-.pill-unavailable .dot {
-  opacity: 0.5;
-}
-
-.pill-retired strong,
-.pill-on_demand strong,
-.pill-unavailable strong {
-  font-weight: 400;
-}
-
+/* What is in it goes by the room there really is, with or without the side panel next to it. */
 .primary {
   min-width: 0;
+  container: primary / inline-size;
 }
 
 .primary main {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--gap);
-  max-width: 56rem;
-  margin-inline: auto;
-  padding: var(--gap);
+  padding: 0.65rem 0.75rem;
 }
 
 .tabs {
@@ -529,7 +523,7 @@ summary > * {
 
 .tabs button {
   flex: none;
-  min-height: 2.75rem;
+  min-height: 2.6rem;
   border: 0;
   border-bottom: 2px solid transparent;
   border-radius: 0;
@@ -555,6 +549,26 @@ summary > * {
   margin-inline-start: auto;
 }
 
+@media (width < 54rem) {
+  /* Without the outlines, two lines take as much height as one does with them. */
+  .pulse {
+    gap: 0.05rem 0.8rem;
+    padding-block: 0.3rem 0.25rem;
+  }
+
+  .pill {
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+}
+
+@media (width < 50rem) {
+  .connection .host {
+    display: none;
+  }
+}
+
 /* As in an app: a row of icons, each with its name below it. Side by side they need 39rem. */
 @media (max-width: 42rem) {
   .tabs {
@@ -566,29 +580,37 @@ summary > * {
     flex: 1 1 auto;
     flex-direction: column;
     gap: 0.1rem;
-    min-height: 3.1rem;
-    padding: 0.3rem 0.2rem;
+    min-height: 2.85rem;
+    padding: 0.2rem 0.2rem;
     font-size: 0.74rem;
     line-height: 1.2;
     white-space: nowrap;
   }
+
+  .badge .long {
+    display: none;
+  }
+
+  .badge .short {
+    display: inline;
+  }
 }
 
 @media (max-width: 36rem) {
-  .topbar-row {
+  .topbar {
     gap: 0.35rem;
   }
 
   .account-select {
-    max-width: 8rem;
+    padding-inline: 0.65rem 1.6rem;
   }
 
   .connection {
     padding-inline: 0.45rem;
   }
 
-  .connection .host,
-  .badge-group {
+  .badge-group,
+  .sync small {
     display: none;
   }
 }
@@ -657,34 +679,86 @@ summary > * {
   flex: 1;
 }
 
-@media (max-width: 63.99rem) {
+/* `state/workspace.tsx` has this very condition too. */
+@media (width < 54rem) {
   .aside[data-panel="go"] .ask,
   .aside[data-panel="ask"] .inspector {
     display: none;
   }
 }
 
-@media (min-width: 64rem) {
+@media (width >= 54rem) {
+  html {
+    scroll-padding-top: var(--bar);
+  }
+
+  /* One bar with everything in it. Only this stays in view. */
+  .topbar {
+    position: sticky;
+    z-index: 3;
+    top: 0;
+    gap: 0.75rem;
+    height: var(--bar);
+    padding: 0 1rem;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .topbar-end {
+    flex: 1 1 auto;
+    justify-content: flex-end;
+  }
+
+  .topbar .tabs {
+    position: static;
+    flex: none;
+    align-self: stretch;
+    gap: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    backdrop-filter: none;
+  }
+
+  /* Down to the bar's own edge, which the line below the current one covers. */
+  .topbar .tabs button {
+    min-height: var(--bar);
+    margin-bottom: -1px;
+    padding-inline: 0.7rem;
+  }
+
+  .pulse {
+    padding-inline: 1rem;
+  }
+
   .workspace {
+    --aside-bg: color-mix(in srgb, var(--bg-surface) 55%, var(--bg-canvas));
     display: grid;
     flex: 1;
-    grid-template-columns: minmax(0, 1fr) minmax(22rem, 27rem);
+    grid-template-columns: minmax(0, 1fr) clamp(19rem, 34vw, 23.5rem);
     align-items: start;
+    /* All the way down, also where the side panel has ended. */
+    background: var(--aside-bg);
   }
 
   .primary {
     align-self: stretch;
     border-inline-end: 1px solid var(--line);
+    background: var(--bg-canvas);
+  }
+
+  .primary main {
+    padding: 0.85rem 1rem;
   }
 
   .aside {
     position: sticky;
-    top: 0;
+    top: var(--bar);
     display: flex;
     flex-direction: column;
     gap: var(--gap);
-    max-height: 100dvh;
-    padding: var(--gap);
+    max-height: calc(100dvh - var(--bar));
+    padding: 0.85rem;
+    background: var(--aside-bg);
     border-top: 0;
     border-radius: 0;
     box-shadow: none;
@@ -696,9 +770,38 @@ summary > * {
   }
 
   .scrim,
-  .aside-toggle,
+  .topbar .aside-toggle,
   .aside-bar {
     display: none;
+  }
+}
+
+/* Names alone fit next to everything else in the bar, icons and a group's name don't yet. */
+@media (54rem <= width < 80rem) {
+  .topbar .tabs .icon,
+  .topbar .badge-group,
+  .topbar .connection .host {
+    display: none;
+  }
+}
+
+/* With room to spare, the tabs are in the very middle. */
+@media (width >= 96rem) {
+  .topbar-start,
+  .topbar-end {
+    flex-basis: 0;
+  }
+
+  .topbar .tabs button {
+    padding-inline: 0.9rem;
+  }
+}
+
+/* Beyond this, lines get too long to read back. */
+@media (width > 1600px) {
+  .primary main {
+    max-width: 100rem;
+    margin-inline: auto;
   }
 }
 
@@ -706,8 +809,8 @@ summary > * {
 
 .panel {
   display: grid;
-  gap: 0.65rem;
-  padding: 0.9rem;
+  gap: 0.6rem;
+  padding: 0.75rem 0.85rem;
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--bg-surface);
@@ -765,6 +868,7 @@ summary > * {
 
 .segmented button {
   flex: 1;
+  min-height: 2rem;
   border-color: transparent;
   background-color: transparent;
   color: var(--muted);
@@ -1018,7 +1122,9 @@ p.notice:has(.link) {
 }
 
 .stat {
-  padding: 0.6rem 0.8rem;
+  position: relative;
+  overflow: hidden;
+  padding: 0.4rem 0.75rem 0.45rem;
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--bg-surface);
@@ -1027,14 +1133,16 @@ p.notice:has(.link) {
 
 .stat dt {
   color: var(--muted);
-  font-size: 0.78rem;
+  font-size: 0.76rem;
+  line-height: 1.35;
 }
 
 .stat dd {
-  font-size: 1.25rem;
+  font-size: 1.15rem;
   font-variant-numeric: tabular-nums;
   font-weight: 600;
-  line-height: 1.4;
+  line-height: 1.35;
+  white-space: nowrap;
 }
 
 .stat dd small {
@@ -1049,15 +1157,21 @@ p.notice:has(.link) {
   color: var(--gold);
 }
 
+/* Along the bottom edge, so that it takes no height of its own. */
 .stat-qp progress {
-  height: 0.2rem;
+  position: absolute;
+  inset: auto 0 0;
+  height: 3px;
+  border-radius: 0;
 }
 
 .stat-qp progress::-webkit-progress-value {
+  border-radius: 0;
   background: var(--gold);
 }
 
 .stat-qp progress::-moz-progress-bar {
+  border-radius: 0;
   background: var(--gold);
 }
 
@@ -1067,6 +1181,11 @@ p.notice:has(.link) {
 
 .stat-started dd {
   color: var(--indigo);
+}
+
+.quest-controls {
+  gap: 0.5rem;
+  padding: 0.65rem 0.75rem;
 }
 
 .quest-search {
@@ -1084,19 +1203,25 @@ p.notice:has(.link) {
   min-width: 0;
 }
 
+/* A note beside the choice it is about, not below it. */
+.quest-controls .check small {
+  display: inline;
+  margin-inline-start: 0.5rem;
+}
+
 .filters {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.35rem;
+  gap: 0.3rem;
 }
 
 .filter {
-  min-height: 1.85rem;
-  padding: 0.1rem 0.7rem;
+  min-height: 1.75rem;
+  padding: 0.05rem 0.55rem;
   border-radius: 99px;
   background-color: transparent;
   color: var(--muted);
-  font-size: 0.85rem;
+  font-size: 0.8rem;
 }
 
 .filter[aria-pressed="true"] {
@@ -1177,15 +1302,10 @@ p.notice:has(.link) {
   font-weight: 500;
 }
 
-.quest-facts,
-.quest-note,
-.quest-reason {
+.quest-note {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.quest-note {
   color: color-mix(in srgb, var(--gold) 70%, var(--muted));
 }
 
@@ -1272,9 +1392,23 @@ p.notice:has(.link) {
   --tint: #b79af2;
 }
 
-@media (max-width: 36rem) {
+@container primary (width < 36rem) {
   .stats {
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.4rem;
+  }
+
+  .stat {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    column-gap: 0.5rem;
+    padding: 0.25rem 0.65rem 0.3rem;
+  }
+
+  .stat dd {
+    font-size: 1.05rem;
   }
 
   .quest {
@@ -1303,8 +1437,9 @@ p.notice:has(.link) {
   gap: 0.5rem 0.9rem;
 }
 
+/* Beside the title if there's room for both. */
 .run-head .progress {
-  flex: 1 0 100%;
+  flex: 1 1 16rem;
 }
 
 .breadcrumbs ol {
@@ -1328,8 +1463,8 @@ p.notice:has(.link) {
 .current-step {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 0.8rem;
-  padding: 1rem 1.1rem 1.1rem;
+  gap: 0.7rem;
+  padding: 0.8rem 1rem 0.95rem;
   border: 1px solid var(--line-strong);
   border-top: 3px solid var(--gold);
   border-radius: var(--radius);
@@ -1855,9 +1990,16 @@ kbd {
 
 .boards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(19rem, 100%), 1fr));
+  grid-template-columns: minmax(0, 1fr);
   align-items: start;
   gap: var(--gap);
+}
+
+/* From a window of about 910px, so also half of a 1080p screen, less a scrollbar. */
+@container primary (width >= 40rem) {
+  .boards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .boards .panel-head small {

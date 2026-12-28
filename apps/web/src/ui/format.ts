@@ -14,6 +14,15 @@ export const MODE_LABELS: Record<AccountMode, string> = {
   competitive_gim: "Competitive GIM",
 };
 
+/** For where there's no room for more, as players write them. */
+export const MODE_ABBREVIATIONS: Record<AccountMode, string> = {
+  main: "Main",
+  ironman: "IM",
+  hardcore_ironman: "HCIM",
+  group_ironman: "GIM",
+  competitive_gim: "CGIM",
+};
+
 export function capitalise(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }

@@ -4,7 +4,10 @@ import { accountKey, useAccountParam } from "../../api/hooks";
 import { api, data, type PulseCard } from "../../api/client";
 import { formatCountdown, useNow } from "../../ui/format";
 
-export function PulseBar() {
+/** What can be acted on. The server also lists what is gone, or not known at the moment. */
+const isShown = ({ state }: PulseCard) => state === "live" || state === "countdown";
+
+export function PulseBar({ isInert }: { isInert: boolean }) {
   const query = useAccountParam();
   const client = useQueryClient();
   const now = useNow(1000);
@@ -14,7 +17,8 @@ export function PulseBar() {
     refetchInterval: 60_000,
   });
 
-  // Fetch as soon as something on show runs out, instead of sitting at zero.
+  // Fetch as soon as something runs out, instead of sitting at zero. Also when it isn't shown:
+  // it may be from then on.
   const next = Math.min(...cards.flatMap((c) => (c.changes_at ? [Date.parse(c.changes_at)] : [])));
   const hasExpired = now >= next;
   useEffect(() => {
@@ -23,9 +27,11 @@ export function PulseBar() {
     void client.invalidateQueries({ queryKey: accountKey(query.account_id, "routines") });
   }, [hasExpired, client, query.account_id]);
 
+  const shown = cards.filter(isShown);
+  if (shown.length === 0) return null;
   return (
-    <ul className="pulse" aria-label="World Pulse">
-      {cards.map((card) => (
+    <ul className="pulse" aria-label="World Pulse" inert={isInert}>
+      {shown.map((card) => (
         <li key={card.id} className={`pill pill-${card.state}`} title={card.detail || undefined}>
           <span className="dot" />
           {card.url ? (

@@ -124,7 +124,7 @@ function AddRoutine({ cadence }: { cadence: RoutineBoard["cadence"] }) {
     >
       <input
         aria-label={`New ${cadence} routine`}
-        placeholder={`Add your own ${cadence} routine`}
+        placeholder={`Add a ${cadence} routine`}
         maxLength={120}
         value={title}
         onChange={(event) => setTitle(event.target.value)}
