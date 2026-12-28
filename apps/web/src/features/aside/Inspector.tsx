@@ -2,6 +2,7 @@ import { useItemSearch } from "../../api/hooks";
 import { useWorkspace, type Subject } from "../../state/workspace";
 import { Pending } from "../../ui/bits";
 import { Acquisition } from "../items/Acquisition";
+import { PlaceCard } from "../map/PlaceCard";
 import { wikiUrl } from "../wiki/links";
 import { WikiLink } from "../wiki/WikiLink";
 import { QuickLookup } from "./QuickLookup";
@@ -45,22 +46,25 @@ function SubjectView({ subject }: { subject: Subject }) {
       );
     case "travel":
       return <TravelPanel initialPlace={subject.place} />;
+    case "place":
+      return <PlaceCard name={subject.name} />;
     case "link":
       return <LinkedSubject name={subject.name} />;
   }
 }
 
-/** Guides link to items, people and places alike. Known items open as items, the rest as places. */
+/** Guides link to items, people and places alike. Known items open as items, the rest on a map. */
 function LinkedSubject({ name }: { name: string }) {
   const search = useItemSearch(name);
   if (!search.data) return <Pending error={search.error} onRetry={() => void search.refetch()} />;
   const item = search.data.find((found) => found.match !== "search");
+  if (!item) return <PlaceCard name={name} />;
   return (
     <>
       <p>
         <WikiLink url={wikiUrl(name)}>Read about {name}</WikiLink>
       </p>
-      {item ? <Acquisition item={item.ref.name} /> : <TravelPanel initialPlace={name} />}
+      <Acquisition item={item.ref.name} />
     </>
   );
 }

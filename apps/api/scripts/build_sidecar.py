@@ -30,7 +30,7 @@ def host_triple() -> str:
 
 def build(triple: str, output_dir: Path) -> Path:
     name = f"{NAME}-{triple}"
-    docs = sorted((REPO_ROOT / "docs").glob("*.yaml"))
+    docs = [*sorted((REPO_ROOT / "docs").glob("*.yaml")), REPO_ROOT / "docs" / "maps.json"]
     with tempfile.TemporaryDirectory(prefix="rs3wb-sidecar-") as scratch:
         PyInstaller.__main__.run(
             [

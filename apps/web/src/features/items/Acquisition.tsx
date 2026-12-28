@@ -8,6 +8,7 @@ import { useDisplayedRun } from "../run/displayedRun";
 import { Empty, Pending, RequirementItem, StatusChip } from "../../ui/bits";
 import { formatGp, formatNumber, useSettled } from "../../ui/format";
 import { Icon } from "../../ui/icons";
+import { wikiPlace } from "../wiki/links";
 import { WikiLink } from "../wiki/WikiLink";
 
 const METHOD_LABELS: Record<Route["method"], string> = {
@@ -281,6 +282,7 @@ function RouteCard({ route, path, isBest }: { route: Route; path: string[]; isBe
   const isRecommended = isBest && route.status === "met";
   // A server from before 0.2 doesn't say where, and the desktop app can be connected to one.
   const places = Array.isArray(route.locations) ? route.locations : [];
+  const shop = route.method === "shop" ? wikiPlace(route.evidence.url)?.page : undefined;
   const method = route.drop_kind ? DROP_LABELS[route.drop_kind] : METHOD_LABELS[route.method];
   return (
     <li className={`route route-${route.status}${isRecommended ? " route-best" : ""}`}>
@@ -296,6 +298,7 @@ function RouteCard({ route, path, isBest }: { route: Route; path: string[]; isBe
       </div>
       <Metrics route={route} />
       {places.length > 0 && <Locations places={places} />}
+      {shop && <Locations places={[shop]} />}
       {route.status === "unmet" && route.blocked_by.length > 0 && (
         <p className="route-blocked">{route.blocked_by.join(" · ")}</p>
       )}
@@ -332,7 +335,7 @@ function RouteCard({ route, path, isBest }: { route: Route; path: string[]; isBe
   );
 }
 
-/** Where to gather it. Each leads to the ways to get there. */
+/** Where to gather or buy it. Each leads to its place on the map, and the ways there. */
 function Locations({ places }: { places: string[] }) {
   const { inspect } = useWorkspace();
   return (
@@ -342,8 +345,8 @@ function Locations({ places }: { places: string[] }) {
           <button
             type="button"
             className="filter"
-            title={`How to get to ${place}`}
-            onClick={() => inspect({ kind: "travel", place })}
+            title={`${place} on the map`}
+            onClick={() => inspect({ kind: "place", name: place })}
           >
             <Icon name="map-pin" />
             {place}

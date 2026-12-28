@@ -59,6 +59,7 @@ const SHAPES = {
   "arrow-left": <path d="M20 12H4M10 6l-6 6 6 6" />,
   "arrow-right": <path d="M4 12h16M14 6l6 6-6 6" />,
   "external-link": <path d="M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4" />,
+  expand: <path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7" />,
   x: <path d="M6 6l12 12M18 6 6 18" />,
 } satisfies Record<string, ReactNode>;
 

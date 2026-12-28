@@ -8,6 +8,7 @@ A cross-platform (Linux Wayland, Windows, mobile PWA) companion workbench for **
 - **Account-mode-aware (with first-class GIM niceties):** Switch effortlessly between Main, Ironman, HCIM, and Group Ironman characters. Mains see GE instant buy/sell & craft-vs-buy insights first; Ironmen get ranked shop/craft/disassembly/drop trees; Group Ironman accounts layer on teammate capability checks (*"Teammate has 82 Smithing"*) and a shared Group Wishlist.
 - **Dual-mode transportability:** Runs as a single Docker container on a home server (syncing across Linux, Windows, and teammates) **or** standalone locally with zero external databases or brokers. The desktop app does both: it runs its own workbench, or connects to the one on your server.
 - **The wiki, inside the app:** Links to the RuneScape Wiki open the article next to what you are doing, with Back, Forward and a table of contents. Drag the line between them to resize. A middle click, or `Ctrl`+click, opens a tab of its own, up to eight. **Get & Go / Ask** or `Esc` puts the wiki aside, **Wiki (2)** brings its tabs back, and **Live wiki** opens the real page.
+- **Where it is, and the way there:** People, buildings, shops, quest starts and rocks open in **Get & Go** with their picture and a map of the game to drag and zoom: **Building** shows the very spot, **Route** the way from the best teleport this character has. `⤢` makes it large, with every teleport nearby to compare.
 - **Pluggable activity modules:** Shared core primitives (`Entity`, `Run`, `AcquisitionResolver`, `TravelResolver`) extended by self-contained modules (`quests`, `items`, `routines`, and later `skilling`, `minigames`, `pvm`).
 - **Hexagonal LLM architecture:** Clean `LLMPort` boundary supporting local OpenAI-compatible servers (`llama-swap` / Qwen 4 35B-A3B, `llama.cpp`, Ollama, LM Studio), cloud APIs (Anthropic, OpenAI, OpenRouter), an optional, fail-closed local `claude` CLI adapter, and a `NullLLMAdapter` fallback so every deterministic feature works with AI off.
 - **Incremental wiki freshness:** Structured Bucket API sync + on-demand page caching updated via MediaWiki `recentchanges` watermarks and batched revision-ID checks—never blindly re-downloading the entire wiki.
@@ -21,11 +22,11 @@ terminal. Get a package from the **Desktop app** workflow under GitHub Actions, 
 [build it](#building-the-desktop-app).
 
 ```sh
-sudo dnf install ./"RS3 Workbench-0.2.0-1.x86_64.rpm"                          # Fedora
-chmod +x RS3*.AppImage && ./"RS3 Workbench_0.2.0_amd64.AppImage"               # any other Linux
+sudo dnf install ./"RS3 Workbench-0.3.0-1.x86_64.rpm"                          # Fedora
+chmod +x RS3*.AppImage && ./"RS3 Workbench_0.3.0_amd64.AppImage"               # any other Linux
 ```
 
-On Windows, run `RS3 Workbench_0.2.0_x64-setup.exe`. The packages aren't signed, so SmartScreen warns
+On Windows, run `RS3 Workbench_0.3.0_x64-setup.exe`. The packages aren't signed, so SmartScreen warns
 you the first time.
 
 It has two modes. Switch under **Settings › Desktop & Connection**, or with the connection
@@ -287,7 +288,7 @@ On the server, next to `docker-compose.yml`:
 4. `docker compose up -d --build`
 
 `/releases/` needs no sign-in, because the updater can't sign in: **whoever can reach the server can
-download the app.** Only `latest.json` and the packages in folders such as `v0.2.0` are handed out,
+download the app.** Only `latest.json` and the packages in folders such as `v0.3.0` are handed out,
 whatever else is in there. If a proxy in front of the server signs people in, it has to let `/releases/`
 through, and `RS3WB_ALLOWED_HOSTS` has to list the name the app uses, `rs3.bradenk.dev`.
 
@@ -306,9 +307,9 @@ packages, and drafts a release with them and `latest.json`. Look at the draft, t
 the server:
 
 ```sh
-git tag v0.2.0 && git push origin v0.2.0
-gh release download v0.2.0 --dir release        # once the workflow is done
-uv run --project apps/api python apps/desktop/scripts/publish_homelab.py v0.2.0 release
+git tag v0.3.0 && git push origin v0.3.0
+gh release download v0.3.0 --dir release        # once the workflow is done
+uv run --project apps/api python apps/desktop/scripts/publish_homelab.py v0.3.0 release
 ```
 
 The workflow needs the secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. It
@@ -328,8 +329,8 @@ TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$(cat ~/.tauri/rs3-workbench.key.pass)" \
   pnpm tauri bundle --bundles rpm,appimage --config "$signed"
 cd ../..
 uv run --project apps/api python apps/desktop/scripts/collect_release.py --allow-partial \
-  v0.2.0 apps/desktop/src-tauri/target/release/bundle release
-uv run --project apps/api python apps/desktop/scripts/publish_homelab.py v0.2.0 release
+  v0.3.0 apps/desktop/src-tauri/target/release/bundle release
+uv run --project apps/api python apps/desktop/scripts/publish_homelab.py v0.3.0 release
 ```
 
 Such a release has nothing for Windows: copies there say so until there is one that does. And an AppImage
@@ -361,11 +362,15 @@ The tests need no network. `tests/blockers/` has one module for each blocking fi
 review. The web client's types come from the API: after changing an endpoint or
 schema, run `pnpm gen:api` in `apps/web` (a test fails if you forget).
 
-`docs/teleports.yaml` and `docs/gathering.yaml` are hand-curated. Edit them and restart.
+`docs/teleports.yaml` and `docs/gathering.yaml` are hand-curated. Edit them and restart. A teleport's
+`coords` are those of its landing spot on the wiki's maps. Leave them out if it doesn't always lead to
+the same place. `docs/maps.json` has the names and bounds of those maps, from the wiki's own
+`https://maps.runescape.wiki/rs/versions/<version>/basemaps.json`.
 
 ## Credits
 
 Game data comes from the [RuneScape Wiki](https://runescape.wiki), under
 [CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/). That includes the sample data
-in `apps/api/rs3_workbench/fixtures/`. RuneScape is a trademark of Jagex Ltd. This project is not
+in `apps/api/rs3_workbench/fixtures/`. Maps and pictures are loaded from the wiki as they are looked
+at. RuneScape is a trademark of Jagex Ltd. This project is not
 affiliated with or endorsed by Jagex or the RuneScape Wiki.

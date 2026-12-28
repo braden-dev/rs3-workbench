@@ -316,6 +316,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/places/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Resolve
+         * @description Where the subject of a wiki page is on the map, and this character's best ways there.
+         *
+         *     Of what can't be found, or could be several pages, ``kind`` says so.
+         */
+        get: operations["resolve_api_places_resolve_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/proposals/apply": {
         parameters: {
             query?: never;
@@ -853,6 +875,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/travel/near": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Travel Near
+         * @description Teleports that lead near a square on one of the wiki's maps. What ``text`` mentions is
+         *     for where none can be measured, such as underground.
+         */
+        get: operations["travel_near_api_travel_near_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/wiki/page": {
         parameters: {
             query?: never;
@@ -1133,6 +1176,23 @@ export interface components {
             checked: boolean;
             /** Expected Version */
             expected_version: number;
+        };
+        /** Coords */
+        Coords: {
+            /**
+             * Map Id
+             * @default 28
+             */
+            map_id: number;
+            /**
+             * Plane
+             * @default 0
+             */
+            plane: number;
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
         };
         /**
          * Coverage
@@ -1440,6 +1500,42 @@ export interface components {
             name: string;
             options?: components["schemas"]["ProfileOptions"];
         };
+        /** MapSpot */
+        MapSpot: {
+            /** Label */
+            label: string;
+            /**
+             * Map Id
+             * @default 28
+             */
+            map_id: number;
+            /** Map Name */
+            map_name: string;
+            /**
+             * Plane
+             * @default 0
+             */
+            plane: number;
+            /** Points */
+            points: [
+                number,
+                number
+            ][];
+            /** Polygons */
+            polygons: [
+                number,
+                number
+            ][][];
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+            /**
+             * Zoom
+             * @default 2
+             */
+            zoom: number;
+        };
         /** ModelInfo */
         ModelInfo: {
             /**
@@ -1474,6 +1570,71 @@ export interface components {
             expected_version: number;
             /** Resolved */
             resolved: boolean;
+        };
+        /** PlaceCard */
+        PlaceCard: {
+            /** Choices */
+            choices: components["schemas"]["PlaceChoice"][];
+            /** Fetched At */
+            fetched_at: string;
+            /**
+             * From Cache
+             * @default false
+             */
+            from_cache: boolean;
+            /**
+             * Image Alt
+             * @default
+             */
+            image_alt: string;
+            /** Image Large Url */
+            image_large_url: string | null;
+            /** Image Url */
+            image_url: string | null;
+            /**
+             * Kind
+             * @default place
+             * @enum {string}
+             */
+            kind: "place" | "disambiguation" | "not_found";
+            /**
+             * Location Text
+             * @default
+             */
+            location_text: string;
+            /** Map Version */
+            map_version: string;
+            /** Page */
+            page: string;
+            /** Page Id */
+            page_id: number | null;
+            /** Revid */
+            revid: number | null;
+            /** Spots */
+            spots: components["schemas"]["MapSpot"][];
+            /**
+             * Summary
+             * @default
+             */
+            summary: string;
+            /** Title */
+            title: string;
+            /** Travel */
+            travel: components["schemas"]["TravelOption"][];
+            /** Url */
+            url: string;
+        };
+        /** PlaceChoice */
+        PlaceChoice: {
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /** Page */
+            page: string;
+            /** Title */
+            title: string;
         };
         /** PrepReport */
         PrepReport: {
@@ -2227,8 +2388,13 @@ export interface components {
              * @enum {string}
              */
             availability: "available" | "unknown" | "locked";
+            coords?: components["schemas"]["Coords"] | null;
             /** Destination */
             destination: string;
+            /** Direction */
+            direction?: ("here" | "N" | "NE" | "E" | "SE" | "S" | "SW" | "W" | "NW") | null;
+            /** Distance Tiles */
+            distance_tiles?: number | null;
             /** Id */
             id: string;
             /** Kind */
@@ -2245,6 +2411,8 @@ export interface components {
             tags: string[];
             /** Url */
             url: string;
+            /** Walk Seconds */
+            walk_seconds?: number | null;
         };
         /** UndoRequest */
         UndoRequest: {
@@ -3027,6 +3195,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ModuleInfo"][];
+                };
+            };
+        };
+    };
+    resolve_api_places_resolve_get: {
+        parameters: {
+            query: {
+                title: string;
+                /** @description The character this client is showing */
+                account_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlaceCard"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -4124,6 +4325,43 @@ export interface operations {
         parameters: {
             query: {
                 text: string;
+                /** @description The character this client is showing */
+                account_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TravelOption"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    travel_near_api_travel_near_get: {
+        parameters: {
+            query: {
+                x: number;
+                y: number;
+                plane?: number;
+                map_id?: number;
+                text?: string;
                 /** @description The character this client is showing */
                 account_id: string;
             };

@@ -18,10 +18,11 @@ from rs3_workbench.config import Settings
 from rs3_workbench.core.accounts import AccountStore
 from rs3_workbench.core.acquisition import AcquisitionResolver
 from rs3_workbench.core.entities import EntityResolver
+from rs3_workbench.core.places import PlaceResolver
 from rs3_workbench.core.prices import PriceService
 from rs3_workbench.core.runs import RunEngine
 from rs3_workbench.core.travel import TravelResolver
-from rs3_workbench.curated import load_curated
+from rs3_workbench.curated import load_curated, load_maps
 from rs3_workbench.db.connection import Database, open_knowledge, open_workspace
 from rs3_workbench.db.knowledge import QuestIds, quest_ids
 from rs3_workbench.llm.core_tools import register_core_tools
@@ -55,6 +56,7 @@ class Services:
     runs: RunEngine
     entities: EntityResolver
     travel: TravelResolver
+    places: PlaceResolver
     jagex: JagexPlatformClient
     sync: WikiSync
     auto_sync: AutoSync
@@ -98,6 +100,7 @@ def build_services(
     workspace = open_workspace(settings.workspace_db_path)
     knowledge = open_knowledge(settings.knowledge_db_path)
     load_curated(knowledge, settings.docs_dir)
+    maps = load_maps(settings.docs_dir)
 
     upstream = PoliteClient(
         user_agent=settings.user_agent,
@@ -111,7 +114,7 @@ def build_services(
 
     runs = RunEngine(workspace, clock)
     entities = EntityResolver(knowledge)
-    travel = TravelResolver(knowledge)
+    travel = TravelResolver(knowledge, maps)
     acquisition = AcquisitionResolver(knowledge, clock)
     tracker = RoutineTracker(workspace, clock)
     tracker.publish_built_ins()
@@ -148,6 +151,7 @@ def build_services(
         runs=runs,
         entities=entities,
         travel=travel,
+        places=PlaceResolver(knowledge, sync, travel, maps, clock),
         jagex=JagexPlatformClient(upstream),
         sync=sync,
         auto_sync=AutoSync(sync, settings.auto_sync_hours, clock),

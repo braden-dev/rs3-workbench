@@ -3,6 +3,8 @@ import { accountKey, useAccountParam } from "../../api/hooks";
 import { api, data, type ItemNeed, type Run } from "../../api/client";
 import { useWorkspace } from "../../state/workspace";
 import { RequirementItem, StatusChip } from "../../ui/bits";
+import { Icon } from "../../ui/icons";
+import { wikiPlace } from "../wiki/links";
 import { WikiLink } from "../wiki/WikiLink";
 
 /** What a quest run needs, checked against the current character. */
@@ -20,6 +22,7 @@ function usePrep(runId: string) {
 }
 
 export function Prep({ run }: { run: Run }) {
+  const { inspect } = useWorkspace();
   const prep = usePrep(run.id);
   if (!prep) return null;
   const met = prep.requirements.filter((check) => check.status === "met").length;
@@ -39,6 +42,16 @@ export function Prep({ run }: { run: Run }) {
         {[prep.start, prep.difficulty, prep.length].filter(Boolean).join(" · ")}{" "}
         <WikiLink url={prep.url} />
       </p>
+      {prep.start && (
+        <button
+          type="button"
+          className="filter locate"
+          onClick={() => inspect({ kind: "place", name: wikiPlace(prep.url)?.page ?? run.title })}
+        >
+          <Icon name="map-pin" />
+          Locate start
+        </button>
+      )}
       {prep.warn_combat && (
         <p className="risk risk-warn">
           Hardcore: this quest has fights. Check each one below before you start it.

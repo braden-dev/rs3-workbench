@@ -19,7 +19,10 @@ const MAX_RECENT_ITEMS = 8;
 /** What the Get & Go inspector is showing. */
 export type Subject =
   | { kind: "item"; name: string; quantity?: number; ancestors?: string[] }
+  /** Teleports that have to do with some words. */
   | { kind: "travel"; place: string }
+  /** What a wiki page is about, on the map. */
+  | { kind: "place"; name: string }
   /** A wiki link: an item or a place, to be found out. */
   | { kind: "link"; name: string };
 

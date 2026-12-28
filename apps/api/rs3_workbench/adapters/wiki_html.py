@@ -122,6 +122,22 @@ def _clean_title(text: str) -> str | None:
     return title[0].upper() + title[1:]
 
 
+def linked_page(href: str | None) -> str | None:
+    """The article that a link leads to, if that is where it leads."""
+    url = _split_url(href)
+    return _page_of(url) if url and not url.query else None
+
+
+def image_url(src: str | None) -> str | None:
+    """Only the wiki's own pictures: any other server would learn who is reading what."""
+    url = _split_url(src)
+    if url is None or url.scheme != "https":
+        return None
+    if url.netloc != WIKI_HOST and not url.netloc.endswith(f".{WIKI_HOST}"):
+        return None
+    return urlunsplit(url)
+
+
 def _split_url(raw: str | None) -> SplitResult | None:
     """An address on the web that every browser reads the same way as this does, or None."""
     text = (raw or "").strip(" \t\r\n")
@@ -152,7 +168,7 @@ def _page_of(url: SplitResult) -> str | None:
 
 def sanitise(source: str, page: str) -> str:
     """Safe HTML with the readable part of ``source``, the rendered text of ``page``."""
-    root = _parse(source)
+    root = parse_html(source)
     if root is None:
         return ""
     output: list[str] = []
@@ -175,11 +191,11 @@ def sanitise(source: str, page: str) -> str:
 
 def plain_text(source: str) -> str:
     """For titles and headings, which can have markup in them."""
-    root = _parse(source)
+    root = parse_html(source)
     return "" if root is None else " ".join("".join(root.itertext()).split())
 
 
-def _parse(source: str) -> etree._Element | None:
+def parse_html(source: str) -> etree._Element | None:
     if not source.strip():
         return None
     parser = lxml.html.HTMLParser(encoding="utf-8", remove_comments=True, remove_pis=True)
@@ -255,14 +271,11 @@ def _article_link(title: str, fragment: str) -> dict[str, str] | None:
 
 
 def _image(node: etree._Element) -> dict[str, str] | None:
-    """Only the wiki's own pictures: any other server would learn who is reading what."""
-    url = _split_url(node.get("src"))
-    if url is None or url.scheme != "https":
-        return None
-    if url.netloc != WIKI_HOST and not url.netloc.endswith(f".{WIKI_HOST}"):
+    src = image_url(node.get("src"))
+    if src is None:
         return None
     return {
-        "src": urlunsplit(url),
+        "src": src,
         "alt": node.get("alt") or "",
         "loading": "lazy",
         "referrerpolicy": "no-referrer",

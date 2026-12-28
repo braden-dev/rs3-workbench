@@ -450,9 +450,65 @@ test("a place to gather leads to the ways there, also from behind the wiki", asy
   ]);
   fireEvent.click(within(places).getByRole("button", { name: "Al Kharid mine" }));
   expect(aside().hidden).toBe(false);
-  const goTo = within(aside()).getByRole<HTMLInputElement>("searchbox", { name: "Go to" });
+  // This server is one from before 0.3, which has no maps.
+  const goTo = await within(aside()).findByRole<HTMLInputElement>("searchbox", { name: "Go to" });
   expect(goTo.value).toBe("Al Kharid mine");
   expect(within(aside()).getByRole("button", { name: "Wiki (1)" })).toBeTruthy();
+});
+
+const landing = { x: 3213, y: 3376, plane: 0, map_id: 28 };
+const place = {
+  ...{ title: "Reldo", page: "Reldo", kind: "place", summary: "", location_text: "Library" },
+  ...{ image_url: null, image_large_url: null, image_alt: "", choices: [], from_cache: false },
+  ...{ map_version: "2026-12-14", url: "https://runescape.wiki/w/Reldo" },
+  fetched_at: "2026-12-28T00:00:00Z",
+  spots: [
+    { ...landing, y: 3495, label: "Reldo", map_name: "Surface", zoom: 2, points: [], polygons: [] },
+  ],
+  travel: [
+    {
+      ...{ id: "varrock", name: "Varrock lodestone", kind: "lodestone", destination: "Varrock" },
+      ...{ areas: [], tags: [], notes: "", url: "https://runescape.wiki/w/Varrock_lodestone" },
+      ...{ availability: "available", requirements: [], matched_on: "", coords: landing },
+      ...{ distance_tiles: 119, direction: "N", walk_seconds: 36 },
+    },
+  ],
+};
+
+const middleClick = () =>
+  new MouseEvent("auxclick", { button: 1, bubbles: true, cancelable: true });
+
+test.each([
+  ["a click", false, (link: Element) => fireEvent.click(link)],
+  ["a click", true, (link: Element) => fireEvent.click(link)],
+  ["Ctrl and a click", false, (link: Element) => fireEvent.click(link, { ctrlKey: true })],
+  ["Ctrl and a click", true, (link: Element) => fireEvent.click(link, { ctrlKey: true })],
+  ["the middle button", false, (link: Element) => fireEvent(link, middleClick())],
+  ["the middle button", true, (link: Element) => fireEvent(link, middleClick())],
+])("%s on a link in the large map (narrow: %s) leaves it for the wiki", async (_, narrow, press) => {
+  setWidth(narrow);
+  server.answers["GET /api/items/search"] = [];
+  server.answers["GET /api/places/resolve"] = place;
+  server.answers["GET /api/wiki/page"] = article;
+  await show();
+  if (narrow) fireEvent.click(toggle());
+  const field = screen.getByRole("searchbox", { name: "Find an item, person or place" });
+  fireEvent.change(field, { target: { value: "Reldo" } });
+  fireEvent.submit(field.closest("form")!);
+  const expand = await screen.findByRole("button", { name: "Expand the map" });
+  fireEvent.click(expand);
+  const dialog = document.querySelector("dialog")!;
+  press(within(dialog).getByRole("link", { name: "Varrock lodestone on the wiki" }));
+  const reader = document.querySelector<HTMLElement>(".wiki-reader")!;
+  expect(document.querySelector("dialog")).toBeNull();
+  expect(reader.contains(document.activeElement)).toBe(true);
+
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+  expect(document.querySelector(".wiki-reader")).toBeNull();
+  // It was still there to go back to: the link was gone with the dialog, before the wiki opened.
+  expect(document.activeElement).toBe(expand);
+  expect(aside().hidden).toBe(false);
+  if (narrow) expect(aside().className).toContain("aside-open");
 });
 
 // ----------------------------------------------------------------------------- the top bar

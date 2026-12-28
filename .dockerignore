@@ -6,6 +6,7 @@
 !apps/api/rs3_workbench
 !apps/web
 !docs/*.yaml
+!docs/maps.json
 apps/web/node_modules
 apps/web/dist
 **/__pycache__

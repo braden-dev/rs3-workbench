@@ -394,3 +394,87 @@ async def test_a_page_may_be_asked_for_by_its_own_name(
     wiki.buckets["storeline"] = [{"page_name": "Shop", "sold_item": name} for name in potions]
     stored = await sync.fetch_item("super restore")
     assert stored == {"infobox_item": 2, "storeline": 2}
+
+
+# ----------------------------------------------------- a sync and what is read during it
+
+
+class PausedSync:
+    """A sync that waits before it asks what has changed, and again once it has published."""
+
+    def __init__(self, sync: WikiSync, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.sync = sync
+        self.has_begun, self.go_on = asyncio.Event(), asyncio.Event()
+        self.has_published, self.end = asyncio.Event(), threading.Event()
+        loop, changes, record = (
+            asyncio.get_running_loop(),
+            sync._recent_changes,
+            sync._record_status,
+        )
+
+        async def paused_changes(*args: Any) -> Any:
+            self.has_begun.set()
+            await self.go_on.wait()
+            return await changes(*args)
+
+        def paused_record(*args: Any) -> None:
+            loop.call_soon_threadsafe(self.has_published.set)
+            assert self.end.wait(10)
+            record(*args)
+
+        monkeypatch.setattr(sync, "_recent_changes", paused_changes)
+        monkeypatch.setattr(sync, "_record_status", paused_record)
+
+
+@pytest.mark.parametrize("asked_for", ["Bank", "Alias"])
+@pytest.mark.parametrize("name", ["articles", "places"])
+async def test_what_was_asked_for_before_a_sync_let_go_of_it_is_not_kept(
+    sync: WikiSync,
+    wiki: FakeWiki,
+    clock: FakeClock,
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+    asked_for: str,
+) -> None:
+    """Even though that sync had begun already: a server that is behind can have answered, and by
+    then the later revision is gone that it would be compared with."""
+    cache = getattr(sync, name)
+    await sync.run_incremental()
+    clock.advance(hours=1)
+    if asked_for == "Alias":  # or it would be read from what is saved
+        wiki.render("Bank", "<p>New.</p>", 2)
+        await cache.read("Bank")
+    wiki.change(1, "Bank")
+
+    fetch, has_answer, hand_over = cache._fetch, asyncio.Event(), asyncio.Event()
+
+    async def slowly(title: str) -> Any:
+        page = await fetch(title)
+        has_answer.set()
+        await hand_over.wait()
+        return page
+
+    pausing = PausedSync(sync, monkeypatch)
+    running = asyncio.create_task(sync.run_incremental())
+    await asyncio.wait_for(pausing.has_begun.wait(), 5)
+    wiki.render("Bank", "<p>Old.</p>", 1)
+    wiki.rendered["Alias"] = wiki.rendered["Bank"]
+    monkeypatch.setattr(cache, "_fetch", slowly)
+    reading = asyncio.create_task(cache.read(asked_for))
+    await asyncio.wait_for(has_answer.wait(), 5)
+    pausing.go_on.set()
+    await asyncio.wait_for(pausing.has_published.wait(), 5)
+    try:
+        hand_over.set()
+        old, from_cache = await reading
+        assert (old.page.revid, from_cache) == (1, False)  # it can be read all the same
+        assert cache.load("Bank") is None
+        assert cache.load("Alias") is None
+        # Whoever asks from now on is told what is true by now, and that is kept.
+        wiki.render("Bank", "<p>New.</p>", 2)
+        assert (await cache.read("Bank"))[0].page.revid == 2
+    finally:
+        pausing.end.set()
+    assert (await running).changes_seen == 1
+    new, from_cache = await cache.read("Bank")
+    assert (new.page.revid, from_cache) == (2, True)

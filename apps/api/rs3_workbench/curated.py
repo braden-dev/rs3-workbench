@@ -1,4 +1,4 @@
-"""Hand-maintained YAML in ``docs/``: teleports and gathering sources."""
+"""What ``docs/`` holds: teleports and gathering sources, kept by hand, and the wiki's maps."""
 
 import json
 import logging
@@ -9,6 +9,7 @@ from typing import Any, Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from rs3_workbench.core.maps import Coords, GameMaps
 from rs3_workbench.core.skills import canonical_skill
 from rs3_workbench.db.connection import Database
 from rs3_workbench.db.knowledge import add_alias, add_entity
@@ -62,6 +63,14 @@ class Teleport(BaseModel):
     aliases: list[str] = Field(default_factory=list)
     unlock_requirements: list[UnlockRequirement]
     notes: str = ""
+    # None where that differs from time to time, or isn't on record.
+    coords: Coords | None = None
+    is_unlimited: bool = False
+
+    @property
+    def is_free(self) -> bool:
+        """Whether it can be used again and again, without charges, runes or a daily limit."""
+        return self.is_unlimited or self.kind == "lodestone"
 
 
 class GatherSkill(BaseModel):
@@ -131,6 +140,14 @@ def publish_curated(
             "INSERT INTO gather_sources (item_name, payload_json) VALUES (?, ?)",
             (source.item, json.dumps(source.model_dump(), ensure_ascii=False)),
         )
+
+
+def load_maps(docs_dir: Path) -> GameMaps:
+    path = docs_dir / "maps.json"
+    if not path.exists():
+        log.warning("%s not found; maps will go by their numbers", path)
+        return GameMaps()
+    return GameMaps.read(path)
 
 
 def load_curated(knowledge: Database, docs_dir: Path) -> None:

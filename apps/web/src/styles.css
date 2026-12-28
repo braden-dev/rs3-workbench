@@ -2108,6 +2108,14 @@ kbd {
   color: var(--muted);
 }
 
+/* After a name in a line of text. */
+h3 > .wiki-link-icon,
+.destination > .wiki-link-icon {
+  display: inline-grid;
+  padding-block: 0;
+  vertical-align: -0.15em;
+}
+
 .wiki-link-icon:hover {
   color: var(--gold);
 }
@@ -2180,6 +2188,37 @@ kbd {
 .picks .filter {
   border-color: color-mix(in srgb, var(--gold) 35%, transparent);
   color: var(--gold);
+}
+
+/* Over everything --------------------------------------------------------------------- */
+
+.modal {
+  max-width: none;
+  max-height: none;
+  margin: auto;
+  padding: 0.75rem;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--bg-surface);
+  color: var(--text);
+}
+
+.modal::backdrop {
+  background: rgb(4 6 9 / 0.75);
+}
+
+.modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-bottom: 0.5rem;
+}
+
+.modal-head h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 /* Routines and settings ------------------------------------------------------------- */

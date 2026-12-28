@@ -48,7 +48,7 @@ RUN ldconfig && python -c "import sqlite3; \
 from rs3_workbench.db.connection import has_wal_reset_fix, verify_fts5; \
 assert has_wal_reset_fix(), sqlite3.sqlite_version; \
 verify_fts5(sqlite3.connect(':memory:')); print('SQLite', sqlite3.sqlite_version)"
-COPY docs/*.yaml /app/docs/
+COPY docs/*.yaml docs/maps.json /app/docs/
 COPY --from=web /src/dist /app/apps/web/dist
 RUN install -d -o 1000 -g 1000 /data
 USER 1000:1000

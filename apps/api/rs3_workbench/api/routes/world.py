@@ -10,6 +10,7 @@ from rs3_workbench.api.deps import AccountDep
 from rs3_workbench.api.routes import ServicesDep
 from rs3_workbench.config import DeploymentMode
 from rs3_workbench.core.entities import EntityMatch
+from rs3_workbench.core.maps import MAX_MAP_ID, SURFACE, WORLD
 from rs3_workbench.core.travel import TravelOption
 from rs3_workbench.modules.base import PulseCard, RequestContext
 from rs3_workbench.web_build import web_build
@@ -91,3 +92,21 @@ def travel_for_text(
 ) -> list[TravelOption]:
     """Teleports for the places a sentence, such as a quest step, mentions."""
     return services.travel.for_text(text, ctx.account)
+
+
+Square = Annotated[float, Query(ge=0, le=20_000, allow_inf_nan=False)]
+
+
+@router.get("/travel/near")
+def travel_near(
+    services: ServicesDep,
+    ctx: AccountDep,
+    x: Square,
+    y: Square,
+    plane: Annotated[int, Query(ge=0, le=3)] = 0,
+    map_id: Annotated[int, Query(ge=WORLD, le=MAX_MAP_ID)] = SURFACE,
+    text: Annotated[str, Query(max_length=1000)] = "",
+) -> list[TravelOption]:
+    """Teleports that lead near a square on one of the wiki's maps. What ``text`` mentions is
+    for where none can be measured, such as underground."""
+    return services.travel.for_spot(ctx.account, x, y, plane, map_id, text)

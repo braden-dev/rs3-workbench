@@ -24,7 +24,7 @@ MAX_EXTRACT_CHARS = 8000
 # Well past the longest lists on the wiki, and about as much as a phone can still scroll through.
 MAX_ARTICLE_CHARS = 6_000_000
 # How the wiki says that there is nothing to read under a title.
-_NO_SUCH_PAGE = frozenset({"missingtitle", "invalidtitle", "pagecannotexist"})
+NO_SUCH_PAGE = frozenset({"missingtitle", "invalidtitle", "pagecannotexist"})
 
 _LEADING_QUANTITY = re.compile(r"^\s*(\d[\d,]*)\s*(?:x\s+)?(?=\D)")
 _LIST_ITEM = re.compile(r"^([*#:]+)\s*(.*)$", re.DOTALL)
@@ -481,7 +481,7 @@ class WikiPages:
                 }
             )
         except UpstreamError as exc:
-            if exc.details.get("wiki_code") in _NO_SUCH_PAGE:
+            if exc.details.get("wiki_code") in NO_SUCH_PAGE:
                 raise NotFoundError(f"The wiki has no page called '{title}'") from exc
             raise
         return await asyncio.to_thread(parse_rendered, payload)

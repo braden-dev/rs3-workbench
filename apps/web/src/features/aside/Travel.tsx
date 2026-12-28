@@ -3,18 +3,20 @@ import { useState } from "react";
 import { accountKey, useAccountParam, useAction } from "../../api/hooks";
 import { api, data, type Requirement, type TravelOption } from "../../api/client";
 import { useAccount } from "../../state/account";
+import { useWorkspace } from "../../state/workspace";
 import { Empty, Pending, RequirementItem, StatusChip } from "../../ui/bits";
 import { useSettled } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { WikiLink } from "../wiki/WikiLink";
 
-const AVAILABILITY = {
+export const AVAILABILITY = {
   available: { status: "met", label: "You have this" },
   unknown: { status: "unknown", label: "Unconfirmed" },
   locked: { status: "unmet", label: "Locked" },
 } as const;
 
 export function TravelPanel({ initialPlace }: { initialPlace: string }) {
+  const { inspect } = useWorkspace();
   const [place, setPlace] = useState(initialPlace);
   const q = useSettled(place.trim());
   const { account_id } = useAccountParam();
@@ -29,6 +31,16 @@ export function TravelPanel({ initialPlace }: { initialPlace: string }) {
         <span>Go to</span>
         <input type="search" value={place} onChange={(event) => setPlace(event.target.value)} />
       </label>
+      {/* Not for the first one: this is what is left when there is no map of it. */}
+      {q !== "" && q !== initialPlace.trim() && (
+        <button
+          type="button"
+          className="link"
+          onClick={() => inspect({ kind: "place", name: q })}
+        >
+          See &ldquo;{q}&rdquo; on the map
+        </button>
+      )}
       {q !== "" && !travel.data && (
         <Pending error={travel.error} onRetry={() => void travel.refetch()} />
       )}
@@ -48,22 +60,33 @@ export function TravelList({ options }: { options: TravelOption[] }) {
           <div className="route-head">
             <strong>{option.name}</strong>
             <StatusChip {...AVAILABILITY[option.availability]} />
-            <WikiLink url={option.url} about={option.name} />
           </div>
-          <p className="destination">
-            <Icon name="map-pin" /> {option.destination}
-          </p>
-          {option.notes && <p className="muted">{option.notes}</p>}
-          <ul className="requirements">
-            {option.requirements.map((check) => (
-              <RequirementItem key={check.label} check={check}>
-                {check.unlock_key && <UnlockAnswer unlockKey={check.unlock_key} check={check} />}
-              </RequirementItem>
-            ))}
-          </ul>
+          <TravelDetails option={option} />
         </li>
       ))}
     </ul>
+  );
+}
+
+/** Where it leads exactly, and what it takes. */
+export function TravelDetails({ option }: { option: TravelOption }) {
+  return (
+    <>
+      <p className="destination">
+        <Icon name="map-pin" /> {option.destination}{" "}
+        <WikiLink url={option.url} about={option.name} />
+      </p>
+      {option.notes && <p className="muted">{option.notes}</p>}
+      {option.requirements.length > 0 && (
+        <ul className="requirements">
+          {option.requirements.map((check) => (
+            <RequirementItem key={check.label} check={check}>
+              {check.unlock_key && <UnlockAnswer unlockKey={check.unlock_key} check={check} />}
+            </RequirementItem>
+          ))}
+        </ul>
+      )}
+    </>
   );
 }
 

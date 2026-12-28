@@ -109,6 +109,8 @@ def test_one_principal_cannot_read_as_another(people: People) -> None:
         assert "Bob" not in response.text
     people.alice.get(f"/runs/{run['id']}", 404)
     intruder.get("/items/acquisition", 404, item="Rune bar")
+    intruder.get("/places/resolve", 404, title="Bob")
+    intruder.get("/travel/near", 404, x=3209, y=3495)
     intruder.post("/ask", 404, question="What is Bob up to?", run_id=run["id"])
 
 

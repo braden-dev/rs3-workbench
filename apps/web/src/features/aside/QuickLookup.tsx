@@ -30,8 +30,8 @@ export function QuickLookup() {
         <Icon name="search" />
         <input
           type="search"
-          aria-label="Find an item or place"
-          placeholder="An item, or a place to go"
+          aria-label="Find an item, person or place"
+          placeholder="An item, a person or a place"
           autoComplete="off"
           value={text}
           onChange={(event) => setText(event.target.value)}
@@ -48,9 +48,15 @@ export function QuickLookup() {
             </li>
           ))}
           <li>
-            <button type="button" onClick={() => inspect({ kind: "travel", place: q })}>
+            <button type="button" onClick={() => inspect({ kind: "place", name: q })}>
               <Icon name="map-pin" />
-              Travel to &ldquo;{q}&rdquo;
+              Find &ldquo;{q}&rdquo; on the map
+            </button>
+          </li>
+          <li>
+            <button type="button" onClick={() => inspect({ kind: "travel", place: q })}>
+              <Icon name="sparkles" />
+              Teleports for &ldquo;{q}&rdquo;
             </button>
           </li>
         </ul>

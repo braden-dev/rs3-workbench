@@ -14,12 +14,12 @@ it: the sync may have brought something newer, and used up the change that said 
 
 import asyncio
 import contextlib
-import itertools
 import logging
 import sqlite3
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from functools import partial
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
@@ -44,16 +44,10 @@ from rs3_workbench.adapters.wiki_pages import (
     page_from_source,
     parse_quick_guide,
 )
+from rs3_workbench.adapters.wiki_places import WikiPlace, fetch_place
 from rs3_workbench.clock import Clock, iso, parse_iso, utcnow
 from rs3_workbench.core.view import View
-from rs3_workbench.db.articles import (
-    SavedArticle,
-    delete_all_articles,
-    delete_articles,
-    load_article,
-    load_later_revision,
-    save_article,
-)
+from rs3_workbench.db import articles, places
 from rs3_workbench.db.connection import Database
 from rs3_workbench.db.guides import (
     delete_guide,
@@ -78,7 +72,9 @@ from rs3_workbench.db.quest_order import (
     quest_order_state,
     save_quest_order,
 )
+from rs3_workbench.db.saved import Saved
 from rs3_workbench.errors import InvalidStateError, NotFoundError, UpstreamError, WorkbenchError
+from rs3_workbench.sync.page_cache import Moment, PageCache
 from rs3_workbench.sync.seed import golden_quest_order
 
 log = logging.getLogger(__name__)
@@ -90,6 +86,8 @@ RETENTION = timedelta(days=30)
 HOT_GUIDE_MAX_AGE = timedelta(days=7)
 # Articles have prices in them, and not everybody has the wiki checked for changes.
 ARTICLE_MAX_AGE = timedelta(hours=24)
+# Places stay where they are.
+PLACE_MAX_AGE = timedelta(days=7)
 
 WATERMARK = "rc_watermark"
 STATUS = "last_sync"
@@ -151,48 +149,6 @@ class WikiArticle(View):
     html: str
     fetched_at: str
     from_cache: bool
-
-
-@dataclass(eq=False)
-class _Read:
-    """An article on its way from the wiki, and what other reads have saved in the meantime.
-
-    Requests to the wiki go out one after another, but what comes of them can be ready in any
-    order. All that is kept here is written and read under the write lock.
-    """
-
-    asked_for: str
-    number: int
-    # The numbers of the others, with the titles they saved something for.
-    saved_meanwhile: list[tuple[int, set[str], SavedArticle]] = field(default_factory=list)
-    is_over: bool = False
-
-    def is_outdated(self, page: RenderedPage) -> bool:
-        """Whether something newer has been saved for a title that this is about to be saved for.
-        Either can be the name of the page or one that leads to it, now or until a moment ago."""
-        titles = {page.page, self.asked_for}
-        return any(
-            not titles.isdisjoint(others) and self._is_newer(number, other.page, page)
-            for number, others, other in self.saved_meanwhile
-        )
-
-    def newer_copy(self, page: RenderedPage) -> SavedArticle | None:
-        """The last one saved meanwhile that is of the same page."""
-        for number, _, other in reversed(self.saved_meanwhile):
-            if _is_same_page(other.page, page) and self._is_newer(number, other.page, page):
-                return other
-        return None
-
-    def _is_newer(self, number: int, other: RenderedPage, page: RenderedPage) -> bool:
-        if _is_same_page(other, page) and other.revid and page.revid and other.revid != page.revid:
-            return other.revid > page.revid
-        # Revisions of different pages say nothing about where a title leads. And one revision
-        # can look different after a change to a template.
-        return number > self.number
-
-
-def _is_same_page(one: RenderedPage, other: RenderedPage) -> bool:
-    return one.page == other.page and one.page_id == other.page_id
 
 
 @dataclass
@@ -260,9 +216,22 @@ class WikiSync:
         # Goes up when a sync begins and when it ends. Whoever remembers the number can tell
         # whether either has happened since.
         self._generation = 0
+        # Goes up, under the write lock, whenever a sync lets go of saved articles and places.
+        self._invalidations = 0
         self._is_reserved = False
-        self._reads: list[_Read] = []  # those under way
-        self._read_numbers = itertools.count()
+        cache = partial(
+            PageCache,
+            db=knowledge,
+            moment=lambda: (self._generation, self._invalidations),
+            keeping=self._keeping,
+            clock=clock,
+        )
+        self.articles: PageCache[RenderedPage] = cache(
+            articles, pages.fetch_rendered, max_age=ARTICLE_MAX_AGE
+        )
+        self.places: PageCache[WikiPlace] = cache(
+            places.PlaceShelf(clock), partial(fetch_place, client), max_age=PLACE_MAX_AGE
+        )
 
     @property
     def is_running(self) -> bool:
@@ -291,6 +260,19 @@ class WikiSync:
         """
         with self._db.write() as conn:
             if generation != self._generation:
+                raise InvalidStateError("The wiki data was being updated meanwhile. Try again")
+            yield conn
+
+    @contextlib.contextmanager
+    def _keeping(self, moment: Moment) -> Iterator[sqlite3.Connection]:
+        """The same, for an article or a place that was asked for at ``moment``.
+
+        That can have been in the middle of a sync. Once it has published, the later revision that
+        an old one would be compared with is gone, and the change that said so is used up.
+        """
+        generation, invalidations = moment
+        with self._publishing(generation) as conn:
+            if invalidations != self._invalidations:
                 raise InvalidStateError("The wiki data was being updated meanwhile. Try again")
             yield conn
 
@@ -544,10 +526,14 @@ class WikiSync:
                     conn, bucket, "page_name", scope, rows
                 )
             self._publish_guides(conn, plan, report)
+            self._invalidations += 1
             if report.mode == "incremental":
-                delete_articles(conn, changes.all_titles)
+                articles.delete(conn, changes.all_titles)
+                places.delete(conn, changes.all_titles)
             else:
-                delete_all_articles(conn)  # nobody knows which of them have changed
+                # Nobody knows which of them have changed.
+                articles.delete_all(conn)
+                places.delete_all(conn)
             for old, move in changes.moved.items():
                 add_alias(conn, old, plan.renamed.get(old, move.target), "move")
             conn.executemany(
@@ -729,60 +715,13 @@ class WikiSync:
         return page
 
     async def read_article(self, title: str) -> WikiArticle:
-        """A page as the wiki shows it, from the cache if that was filled lately enough.
+        """A page as the wiki shows it."""
+        saved, from_cache = await self.articles.read(title)
+        return _article(saved, from_cache=from_cache)
 
-        Old is better than nothing: if the wiki can't be reached, any saved copy will do.
-        """
-        saved = await asyncio.to_thread(self._load_article, title)
-        if saved and self._clock() - saved.fetched_at < ARTICLE_MAX_AGE:
-            return _article(saved, from_cache=True)
-        generation = self._generation
-        read = _Read(title, next(self._read_numbers))
-        self._reads.append(read)
-        try:
-            page = await self._pages.fetch_rendered(title)
-            fetched = SavedArticle(page, self._clock())
-            try:
-                newest = await asyncio.to_thread(self._keep_article, read, fetched, generation)
-            except InvalidStateError:
-                # A sync that began or ended meanwhile may have used up the news of a change to
-                # it. It can still be read, but not kept.
-                newest = await asyncio.to_thread(self._later_revision, page) or fetched
-        except UpstreamError:
-            if saved:
-                return _article(saved, from_cache=True)
-            raise
-        finally:
-            read.is_over = True
-            self._reads.remove(read)
-        return _article(newest, from_cache=newest is not fetched)
-
-    def _keep_article(self, read: _Read, fetched: SavedArticle, generation: int) -> SavedArticle:
-        """Saves it unless something newer has been saved, and returns the newest there is."""
-        page = fetched.page
-        with self._publishing(generation) as conn:
-            # The wiki's servers aren't all equally up to date. One that is behind can answer long
-            # after a later revision was saved, so also before this read began. Where it says that
-            # the title leads isn't kept either: that can be just as old.
-            if later := load_later_revision(conn, page):
-                return later
-            # If its task was cancelled, nobody has told it of what was saved since then.
-            if read.is_over or read.is_outdated(page):
-                return read.newer_copy(page) or fetched
-            save_article(conn, page, asked_for=read.asked_for, fetched_at=fetched.fetched_at)
-            for other in list(self._reads):
-                if other is not read:
-                    titles = {page.page, read.asked_for}
-                    other.saved_meanwhile.append((read.number, titles, fetched))
-            return fetched
-
-    def _later_revision(self, page: RenderedPage) -> SavedArticle | None:
-        with self._db.read() as conn:
-            return load_later_revision(conn, page)
-
-    def _load_article(self, title: str) -> SavedArticle | None:
-        with self._db.read() as conn:
-            return load_article(conn, title)
+    async def read_place(self, title: str) -> tuple[Saved[WikiPlace], bool]:
+        """Where a page says that its subject is, and whether that was known here already."""
+        return await self.places.read(title)
 
     # ----------------------------------------------------------------- status
 
@@ -825,7 +764,7 @@ class WikiSync:
             raise InvalidStateError("A wiki sync is already running")
 
 
-def _article(saved: SavedArticle, *, from_cache: bool) -> WikiArticle:
+def _article(saved: Saved[RenderedPage], *, from_cache: bool) -> WikiArticle:
     page = saved.page
     return WikiArticle(
         title=page.title,

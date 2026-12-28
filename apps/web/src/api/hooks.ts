@@ -3,7 +3,16 @@ import { useEffect, useRef } from "react";
 import { useAccount } from "../state/account";
 import { useWorkbenchMutation } from "../state/identity";
 import { useNotify } from "../state/toasts";
-import { ApiError, api, data, type Run, type SyncStatus, type WikiArticle } from "./client";
+import {
+  ApiError,
+  api,
+  data,
+  type MapSpot,
+  type PlaceCard,
+  type Run,
+  type SyncStatus,
+  type WikiArticle,
+} from "./client";
 
 /** Everything cached for one character lives under this prefix. */
 export const accountKey = (accountId: string, ...rest: unknown[]) => ["account", accountId, ...rest];
@@ -97,6 +106,36 @@ export function useAcquisition(item: string, quantity: number, ancestors: string
         }),
       ),
     enabled: item !== "",
+  });
+}
+
+/** Where something is, by the name of its wiki page. */
+export function usePlace(title: string) {
+  const { account_id } = useAccountParam();
+  return useQuery({
+    queryKey: accountKey(account_id, "place", title),
+    queryFn: async () => {
+      const query = { account_id, title };
+      const card = await data(api.GET("/api/places/resolve", { params: { query } }));
+      return card as PlaceCard; // `openapi-fetch` forgets that a point is two numbers
+    },
+    staleTime: 10 * 60_000,
+  });
+}
+
+/** Ways to another spot than a place's first, which comes with its own. */
+export function useTravelNear(spot: MapSpot | null, text: string) {
+  const { account_id } = useAccountParam();
+  const { x = 0, y = 0, plane = 0, map_id = 0 } = spot ?? {};
+  return useQuery({
+    queryKey: accountKey(account_id, "travel-near", x, y, plane, map_id, text),
+    queryFn: () =>
+      data(
+        api.GET("/api/travel/near", {
+          params: { query: { account_id, x, y, plane, map_id, text } },
+        }),
+      ),
+    enabled: spot !== null,
   });
 }
 

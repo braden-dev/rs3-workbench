@@ -11,6 +11,10 @@
 #     { manual: "<unlock key>", label: "..." }   only the player knows; stays "unknown"
 #                                                until answered in the app
 #   aliases               extra search terms
+#   coords                the square it leads to, as the map on the wiki's page about it has it.
+#                         `plane` is the floor, 0 unless given; `map_id` is one of docs/maps.json,
+#                         28 (the surface) unless given. Left out where it differs or isn't certain
+#   is_unlimited          true for an item that never runs out. Lodestones never do
 
 lodestones:
   - id: lodestone-lumbridge
@@ -18,6 +22,7 @@ lodestones:
     kind: "lodestone"
     page: "Lumbridge lodestone"
     destination: "East of Lumbridge Castle"
+    coords: { x: 3232, y: 3221 }
     is_members: false
     areas: ["Lumbridge", "Lumbridge Castle"]
     tags: ["bank", "cooking range"]
@@ -27,6 +32,7 @@ lodestones:
     kind: "lodestone"
     page: "Al Kharid lodestone"
     destination: "North of Al Kharid Palace"
+    coords: { x: 3296, y: 3184 }
     is_members: false
     areas: ["Al Kharid", "Shantay Pass", "Kharidian Desert"]
     tags: ["bank"]
@@ -37,6 +43,7 @@ lodestones:
     kind: "lodestone"
     page: "Anachronia lodestone"
     destination: "Anachronia base camp"
+    coords: { x: 5430, y: 2338, map_id: -1 }
     is_members: true
     areas: ["Anachronia"]
     tags: ["herblore", "agility", "big game hunter"]
@@ -47,6 +54,7 @@ lodestones:
     kind: "lodestone"
     page: "Ardougne lodestone"
     destination: "North entrance of East Ardougne"
+    coords: { x: 2633, y: 3348 }
     is_members: true
     areas: ["Ardougne", "East Ardougne", "West Ardougne", "Kandarin"]
     tags: ["market", "farming patch"]
@@ -57,6 +65,7 @@ lodestones:
     kind: "lodestone"
     page: "Ashdale lodestone"
     destination: "South-east of the Ashdale Caves"
+    coords: { x: 2473, y: 2708 }
     is_members: false
     areas: ["Ashdale"]
     tags: ["agoroth"]
@@ -67,6 +76,7 @@ lodestones:
     kind: "lodestone"
     page: "Bandit Camp lodestone"
     destination: "South-east of the Desert Bandit Camp"
+    coords: { x: 3213, y: 2954 }
     is_members: true
     areas: ["Bandit Camp", "Kharidian Desert"]
     tags: ["desert"]
@@ -78,6 +88,7 @@ lodestones:
     kind: "lodestone"
     page: "Burthorpe lodestone"
     destination: "Centre of Burthorpe, east of the Warriors' Guild"
+    coords: { x: 2898, y: 3544 }
     is_members: false
     areas: ["Burthorpe", "Warriors' Guild"]
     tags: ["bank", "games room"]
@@ -88,6 +99,7 @@ lodestones:
     kind: "lodestone"
     page: "Canifis lodestone"
     destination: "Next to Mazchna in Canifis"
+    coords: { x: 3516, y: 3515 }
     is_members: true
     areas: ["Canifis", "Morytania", "Slayer Tower", "Mort Myre"]
     tags: ["bank", "slayer"]
@@ -98,6 +110,7 @@ lodestones:
     kind: "lodestone"
     page: "Catherby lodestone"
     destination: "North of the Catherby fishing shop"
+    coords: { x: 2810, y: 3449 }
     is_members: true
     areas: ["Catherby", "White Wolf Mountain"]
     tags: ["bank", "fishing", "farming patch"]
@@ -108,6 +121,7 @@ lodestones:
     kind: "lodestone"
     page: "City of Um lodestone"
     destination: "East of the Um ritual site"
+    coords: { x: 1083, y: 1768, plane: 1, map_id: -1 }
     is_members: false
     areas: ["City of Um", "Underworld"]
     tags: ["necromancy", "ritual site", "bank"]
@@ -119,6 +133,7 @@ lodestones:
     kind: "lodestone"
     page: "Draynor Village lodestone"
     destination: "Crossroads north of Draynor Village"
+    coords: { x: 3104, y: 3298 }
     is_members: false
     areas: ["Draynor Village", "Wizards' Tower", "Draynor Manor"]
     tags: ["bank", "fishing", "willow trees"]
@@ -130,6 +145,7 @@ lodestones:
     kind: "lodestone"
     page: "Eagles' Peak lodestone"
     destination: "West of the Tree Gnome Stronghold"
+    coords: { x: 2365, y: 3479 }
     is_members: true
     areas: ["Eagles' Peak", "Tree Gnome Stronghold", "Grand Tree", "Piscatoris"]
     tags: ["hunter"]
@@ -140,6 +156,7 @@ lodestones:
     kind: "lodestone"
     page: "Edgeville lodestone"
     destination: "West of the Edgeville General Store"
+    coords: { x: 3066, y: 3505 }
     is_members: false
     areas: ["Edgeville", "Wilderness Wall", "Barbarian Village", "Monastery"]
     tags: ["bank", "wilderness"]
@@ -150,6 +167,7 @@ lodestones:
     kind: "lodestone"
     page: "Falador lodestone"
     destination: "Outside the north gate of Falador"
+    coords: { x: 2966, y: 3403 }
     is_members: false
     areas: ["Falador", "Asgarnia"]
     tags: ["bank", "mining", "party room"]
@@ -160,6 +178,7 @@ lodestones:
     kind: "lodestone"
     page: "Fort Forinthry lodestone"
     destination: "South of Fort Forinthry"
+    coords: { x: 3298, y: 3528 }
     is_members: true
     areas: ["Fort Forinthry", "Jolly Boar Inn"]
     tags: ["construction", "bank"]
@@ -171,6 +190,7 @@ lodestones:
     kind: "lodestone"
     page: "Fremennik Province lodestone"
     destination: "East of Rellekka"
+    coords: { x: 2711, y: 3677 }
     is_members: true
     areas: ["Fremennik Province", "Rellekka", "Keldagrim"]
     tags: ["fishing"]
@@ -182,6 +202,7 @@ lodestones:
     kind: "lodestone"
     page: "Karamja lodestone"
     destination: "South-west of Brimhaven, near Brimhaven Dungeon"
+    coords: { x: 2760, y: 3147 }
     is_members: true
     areas: ["Karamja", "Brimhaven", "Brimhaven Dungeon", "Tai Bwo Wannai"]
     tags: ["fishing", "slayer"]
@@ -192,6 +213,7 @@ lodestones:
     kind: "lodestone"
     page: "Lunar Isle lodestone"
     destination: "South-west of the Lunar Isle bank"
+    coords: { x: 2084, y: 3914 }
     is_members: true
     areas: ["Lunar Isle", "Astral altar"]
     tags: ["bank", "runecrafting"]
@@ -203,6 +225,7 @@ lodestones:
     kind: "lodestone"
     page: "Menaphos lodestone"
     destination: "Centre of Menaphos"
+    coords: { x: 3215, y: 2716 }
     is_members: true
     areas: ["Menaphos", "Sophanem", "Shifting Tombs"]
     tags: ["bank", "slayer"]
@@ -214,6 +237,7 @@ lodestones:
     kind: "lodestone"
     page: "Oo'glog lodestone"
     destination: "North wall of Oo'glog, near the Monastery of Ascension"
+    coords: { x: 2531, y: 2871 }
     is_members: true
     areas: ["Oo'glog", "Feldip Hills", "Monastery of Ascension"]
     tags: ["bank", "spa"]
@@ -224,6 +248,7 @@ lodestones:
     kind: "lodestone"
     page: "Port Sarim lodestone"
     destination: "South of Gerrant's Fishy Business"
+    coords: { x: 3010, y: 3215 }
     is_members: false
     areas: ["Port Sarim", "Rimmington", "Mudskipper Point"]
     tags: ["fishing", "charter ship"]
@@ -234,6 +259,7 @@ lodestones:
     kind: "lodestone"
     page: "Prifddinas lodestone"
     destination: "Tower of Voices, Prifddinas"
+    coords: { x: 2207, y: 3360 }
     is_members: true
     areas: ["Prifddinas", "Tower of Voices", "Tirannwn"]
     tags: ["bank", "voice of seren", "skilling hub"]
@@ -246,6 +272,7 @@ lodestones:
     kind: "lodestone"
     page: "Seers' Village lodestone"
     destination: "South of the Forester's Arms"
+    coords: { x: 2688, y: 3482 }
     is_members: true
     areas: ["Seers' Village", "Camelot", "Kandarin", "Hemenster"]
     tags: ["bank", "flax", "woodcutting"]
@@ -256,6 +283,7 @@ lodestones:
     kind: "lodestone"
     page: "Taverley lodestone"
     destination: "South of the player-owned house portal"
+    coords: { x: 2877, y: 3442 }
     is_members: false
     areas: ["Taverley", "Taverley Dungeon", "White Wolf Mountain"]
     tags: ["herblore", "summoning obelisk"]
@@ -266,6 +294,7 @@ lodestones:
     kind: "lodestone"
     page: "Tirannwn lodestone"
     destination: "Clearing with the Elf Tracker"
+    coords: { x: 2253, y: 3149 }
     is_members: true
     areas: ["Tirannwn", "Isafdar", "Tyras Camp", "Lletya"]
     tags: ["elves"]
@@ -277,6 +306,7 @@ lodestones:
     kind: "lodestone"
     page: "Varrock lodestone"
     destination: "South gate of Varrock"
+    coords: { x: 3213, y: 3376 }
     is_members: false
     areas: ["Varrock", "Misthalin", "Blue Moon Inn", "Champions' Guild"]
     tags: ["bank", "rune shop", "smithing"]
@@ -287,6 +317,7 @@ lodestones:
     kind: "lodestone"
     page: "Wendlewick lodestone"
     destination: "North of the Wendlewick lighthouse"
+    coords: { x: 4165, y: 3312 }
     is_members: false
     areas: ["Wendlewick", "Havenhythe"]
     tags: ["havenhythe"]
@@ -298,6 +329,7 @@ lodestones:
     kind: "lodestone"
     page: "Wilderness Crater lodestone"
     destination: "South of the crater, level 15 Wilderness"
+    coords: { x: 3142, y: 3635 }
     is_members: false
     areas: ["Wilderness", "Wilderness Crater"]
     tags: ["wilderness", "dangerous"]
@@ -309,6 +341,7 @@ lodestones:
     kind: "lodestone"
     page: "Yanille lodestone"
     destination: "Outside the west gate of Yanille"
+    coords: { x: 2528, y: 3094 }
     is_members: true
     areas: ["Yanille", "Wizards' Guild", "Castle Wars"]
     tags: ["bank", "magic shop"]
@@ -321,6 +354,8 @@ teleports:
     kind: "achievement_reward"
     page: "Ardougne cloak 1"
     destination: "Kandarin Monastery, south of Ardougne"
+    coords: { x: 2606, y: 3219 }
+    is_unlimited: true
     is_members: true
     areas: ["Kandarin Monastery", "Ardougne", "Ardougne Monastery"]
     tags: ["prayer altar", "fairy ring nearby"]
@@ -333,6 +368,7 @@ teleports:
     kind: "achievement_reward"
     page: "Ardougne cloak 2"
     destination: "Manor Farm, north of East Ardougne"
+    coords: { x: 2671, y: 3376 }
     is_members: true
     areas: ["Manor Farm", "Ardougne"]
     tags: ["farming patch", "player-owned farm", "spirit tree nearby"]
@@ -344,6 +380,7 @@ teleports:
     kind: "enchanted_jewellery"
     page: "Ring of duelling"
     destination: "Het's Oasis"
+    coords: { x: 3315, y: 3235 }
     is_members: true
     areas: ["Het's Oasis", "Al Kharid", "Kharidian Desert"]
     tags: ["agility"]
@@ -354,6 +391,7 @@ teleports:
     kind: "enchanted_jewellery"
     page: "Ring of duelling"
     destination: "Castle Wars lobby"
+    coords: { x: 2442, y: 3089 }
     is_members: true
     areas: ["Castle Wars", "Yanille", "Feldip Hills"]
     tags: ["bank"]
@@ -364,6 +402,7 @@ teleports:
     kind: "enchanted_jewellery"
     page: "Ring of duelling"
     destination: "Warforge Dig Site, southern Feldip Hills"
+    coords: { x: 2413, y: 2847 }
     is_members: true
     areas: ["Warforge Dig Site", "Feldip Hills"]
     tags: ["archaeology", "spirit tree nearby"]
@@ -374,6 +413,7 @@ teleports:
     kind: "enchanted_jewellery"
     page: "Ring of slaying"
     destination: "Sumona in Pollnivneach"
+    coords: { x: 3360, y: 2993 }
     is_members: true
     areas: ["Pollnivneach", "Kharidian Desert"]
     tags: ["slayer master", "slayer"]
@@ -384,6 +424,7 @@ teleports:
     kind: "enchanted_jewellery"
     page: "Ring of slaying"
     destination: "Morytania Slayer Tower"
+    coords: { x: 3420, y: 3525 }
     is_members: true
     areas: ["Slayer Tower", "Morytania", "Canifis"]
     tags: ["slayer"]
@@ -394,6 +435,7 @@ teleports:
     kind: "enchanted_jewellery"
     page: "Ring of slaying"
     destination: "Fremennik Slayer Dungeon"
+    coords: { x: 2792, y: 3615 }
     is_members: true
     areas: ["Fremennik Slayer Dungeon", "Fremennik Province"]
     tags: ["slayer"]
@@ -404,6 +446,7 @@ teleports:
     kind: "enchanted_jewellery"
     page: "Ring of slaying"
     destination: "Tarn's Lair, Morytania"
+    coords: { x: 49, y: 62, map_id: 30 }
     is_members: true
     areas: ["Tarn's Lair", "Lair of Tarn Razorlor", "Morytania"]
     tags: ["slayer"]
@@ -415,6 +458,8 @@ teleports:
     kind: "quest_or_reward_item"
     page: "Ring of kinship"
     destination: "Daemonheim"
+    coords: { x: 3442, y: 3694 }
+    is_unlimited: true
     is_members: false
     areas: ["Daemonheim"]
     tags: ["dungeoneering", "bank"]
@@ -426,6 +471,7 @@ teleports:
     kind: "enchanted_jewellery"
     page: "Games necklace"
     destination: "Barbarian Outpost"
+    coords: { x: 2520, y: 3571 }
     is_members: true
     areas: ["Barbarian Outpost"]
     tags: ["agility", "barbarian assault"]
@@ -436,6 +482,7 @@ teleports:
     kind: "enchanted_jewellery"
     page: "Games necklace"
     destination: "Troll Invasion, Burthorpe"
+    coords: { x: 2877, y: 3560 }
     is_members: true
     areas: ["Burthorpe", "Troll Invasion"]
     tags: ["minigame"]
@@ -446,6 +493,7 @@ teleports:
     kind: "enchanted_jewellery"
     page: "Games necklace"
     destination: "Corporeal Beast cave"
+    coords: { x: 2885, y: 4372, map_id: -1 }
     is_members: true
     areas: ["Corporeal Beast"]
     tags: ["boss", "dangerous"]
@@ -457,6 +505,7 @@ teleports:
     kind: "enchanted_jewellery"
     page: "Games necklace"
     destination: "Tears of Guthix cave"
+    coords: { x: 3250, y: 9517, map_id: 634 }
     is_members: true
     areas: ["Tears of Guthix", "Lumbridge Swamp Caves"]
     tags: ["weekly", "minigame"]
@@ -468,6 +517,7 @@ teleports:
     kind: "enchanted_jewellery"
     page: "Games necklace"
     destination: "Agoroth, Ashdale Caves"
+    coords: { x: 3860, y: 6827, map_id: 665 }
     is_members: true
     areas: ["Agoroth", "Ashdale"]
     tags: ["weekly", "boss", "bank"]
@@ -479,6 +529,7 @@ teleports:
     kind: "enchanted_jewellery"
     page: "Skills necklace"
     destination: "Fishing Guild"
+    coords: { x: 2615, y: 3385 }
     is_members: true
     areas: ["Fishing Guild", "Hemenster"]
     tags: ["fishing", "bank"]
@@ -489,6 +540,7 @@ teleports:
     kind: "enchanted_jewellery"
     page: "Skills necklace"
     destination: "Above the Mining Guild, south-east Falador"
+    coords: { x: 3016, y: 3338 }
     is_members: true
     areas: ["Mining Guild", "Artisans' Workshop", "Falador"]
     tags: ["mining", "smithing", "runite"]
@@ -500,6 +552,7 @@ teleports:
     kind: "enchanted_jewellery"
     page: "Skills necklace"
     destination: "Crafting Guild"
+    coords: { x: 2933, y: 3290 }
     is_members: true
     areas: ["Crafting Guild", "Rimmington"]
     tags: ["crafting"]
@@ -510,6 +563,7 @@ teleports:
     kind: "enchanted_jewellery"
     page: "Skills necklace"
     destination: "Cooks' Guild, west Varrock"
+    coords: { x: 3143, y: 3442 }
     is_members: true
     areas: ["Cooks' Guild", "Cooking Guild", "Grand Exchange", "Varrock"]
     tags: ["cooking"]
@@ -520,6 +574,7 @@ teleports:
     kind: "enchanted_jewellery"
     page: "Skills necklace"
     destination: "Invention Guild"
+    coords: { x: 2997, y: 3437 }
     is_members: true
     areas: ["Invention Guild"]
     tags: ["invention"]
@@ -530,6 +585,7 @@ teleports:
     kind: "enchanted_jewellery"
     page: "Skills necklace"
     destination: "Farming Guild"
+    coords: { x: 2646, y: 3355 }
     is_members: true
     areas: ["Farming Guild"]
     tags: ["farming"]
@@ -540,6 +596,7 @@ teleports:
     kind: "enchanted_jewellery"
     page: "Skills necklace"
     destination: "Runecrafting Guild, Wizards' Tower"
+    coords: { x: 3102, y: 3152, plane: 3 }
     is_members: true
     areas: ["Runecrafting Guild", "Wizards' Tower"]
     tags: ["runecrafting"]
@@ -550,6 +607,7 @@ teleports:
     kind: "enchanted_jewellery"
     page: "Amulet of glory"
     destination: "Edgeville"
+    coords: { x: 3087, y: 3496 }
     is_members: true
     areas: ["Edgeville"]
     tags: ["bank", "wilderness"]
@@ -561,6 +619,7 @@ teleports:
     kind: "enchanted_jewellery"
     page: "Amulet of glory"
     destination: "Musa Point, Karamja"
+    coords: { x: 2918, y: 3176 }
     is_members: true
     areas: ["Karamja", "Musa Point"]
     tags: ["fishing"]
@@ -572,6 +631,7 @@ teleports:
     kind: "enchanted_jewellery"
     page: "Amulet of glory"
     destination: "Draynor Village"
+    coords: { x: 3080, y: 3250 }
     is_members: true
     areas: ["Draynor Village"]
     tags: ["bank"]
@@ -583,6 +643,7 @@ teleports:
     kind: "enchanted_jewellery"
     page: "Amulet of glory"
     destination: "Shantay Pass, Al Kharid"
+    coords: { x: 3305, y: 3123 }
     is_members: true
     areas: ["Al Kharid", "Shantay Pass", "Kharidian Desert"]
     tags: ["bank", "magic carpet"]
@@ -594,6 +655,7 @@ teleports:
     kind: "enchanted_jewellery"
     page: "Combat bracelet"
     destination: "Warriors' Guild"
+    coords: { x: 2880, y: 3542 }
     is_members: true
     areas: ["Warriors' Guild", "Burthorpe"]
     tags: ["combat"]
@@ -604,6 +666,7 @@ teleports:
     kind: "enchanted_jewellery"
     page: "Combat bracelet"
     destination: "Ranging Guild"
+    coords: { x: 2655, y: 3441 }
     is_members: true
     areas: ["Ranging Guild", "Hemenster", "Seers' Village"]
     tags: ["ranged"]
@@ -614,6 +677,7 @@ teleports:
     kind: "enchanted_jewellery"
     page: "Ring of wealth"
     destination: "Grand Exchange, Varrock"
+    coords: { x: 3162, y: 3464 }
     is_members: true
     areas: ["Grand Exchange", "Varrock", "Cooks' Guild"]
     tags: ["bank", "grand exchange"]
@@ -626,6 +690,7 @@ teleports:
     kind: "enchanted_jewellery"
     page: "Ring of wealth"
     destination: "Miscellania"
+    coords: { x: 2508, y: 3861 }
     is_members: true
     areas: ["Miscellania", "Etceteria"]
     tags: ["kingdom"]
@@ -637,6 +702,7 @@ teleports:
     kind: "enchanted_jewellery"
     page: "Traveller's necklace"
     destination: "The Outpost, north-west of Ardougne"
+    coords: { x: 2444, y: 3348 }
     is_members: true
     areas: ["The Outpost", "Ardougne", "Arandar"]
     tags: ["world gate nearby"]
@@ -647,6 +713,7 @@ teleports:
     kind: "enchanted_jewellery"
     page: "Traveller's necklace"
     destination: "Wizards' Tower"
+    coords: { x: 3101, y: 3180 }
     is_members: true
     areas: ["Wizards' Tower"]
     tags: ["runecrafting"]
@@ -657,6 +724,7 @@ teleports:
     kind: "enchanted_jewellery"
     page: "Dig Site pendant"
     destination: "Varrock Dig Site"
+    coords: { x: 3358, y: 3396 }
     is_members: true
     areas: ["Varrock Dig Site", "Exam Centre", "Senntisten"]
     tags: ["archaeology"]
@@ -668,6 +736,7 @@ teleports:
     kind: "enchanted_jewellery"
     page: "Luck of the Dwarves"
     destination: "Keldagrim"
+    coords: { x: 41, y: 151, map_id: 21 }
     is_members: true
     areas: ["Keldagrim"]
     tags: ["bank", "blast furnace"]
@@ -692,6 +761,8 @@ teleports:
     kind: "quest_or_reward_item"
     page: "Archaeology journal"
     destination: "Archaeology Guild, east of Varrock"
+    coords: { x: 3336, y: 3378 }
+    is_unlimited: true
     is_members: false
     areas: ["Archaeology Campus", "Archaeology Guild", "Varrock Dig Site", "Exam Centre"]
     tags: ["archaeology", "bank"]
@@ -703,6 +774,7 @@ teleports:
     kind: "spell"
     page: "War's Retreat Teleport"
     destination: "War's Retreat"
+    coords: { x: 3294, y: 10127, map_id: 10003 }
     is_members: false
     areas: ["War's Retreat"]
     tags: ["bank", "boss portals", "prayer altar"]
@@ -714,6 +786,7 @@ teleports:
     kind: "spell"
     page: "Max guild Teleport"
     destination: "Max Guild, Prifddinas"
+    coords: { x: 2276, y: 3313 }
     is_members: true
     areas: ["Max Guild", "Prifddinas"]
     tags: ["bank", "boss portal", "skill portals"]
@@ -726,6 +799,7 @@ teleports:
     kind: "quest_or_reward_item"
     page: "Drakan's medallion"
     destination: "Darkmeyer"
+    coords: { x: 3625, y: 3365 }
     is_members: true
     areas: ["Darkmeyer", "Morytania"]
     tags: ["prayer altar", "thieving"]
@@ -736,6 +810,7 @@ teleports:
     kind: "quest_or_reward_item"
     page: "Drakan's medallion"
     destination: "Burgh de Rott"
+    coords: { x: 3496, y: 3202 }
     is_members: true
     areas: ["Burgh de Rott", "Morytania"]
     tags: ["bank"]
@@ -746,6 +821,7 @@ teleports:
     kind: "quest_or_reward_item"
     page: "Drakan's medallion"
     destination: "Barrows"
+    coords: { x: 3561, y: 3311 }
     is_members: true
     areas: ["Barrows", "Mort'ton", "Morytania"]
     tags: ["boss"]
@@ -756,6 +832,8 @@ teleports:
     kind: "quest_or_reward_item"
     page: "Ectophial"
     destination: "Ectofuntus, Port Phasmatys"
+    coords: { x: 3657, y: 3524 }
+    is_unlimited: true
     is_members: true
     areas: ["Port Phasmatys", "Ectofuntus", "Morytania"]
     tags: ["bank", "farming patch", "charter ship", "fairy ring nearby"]
@@ -767,6 +845,7 @@ teleports:
     kind: "quest_or_reward_item"
     page: "Enchanted lyre"
     destination: "Rellekka docks"
+    coords: { x: 2654, y: 3693 }
     is_members: true
     areas: ["Rellekka", "Fremennik Province"]
     tags: ["fishing"]
@@ -778,6 +857,8 @@ teleports:
     kind: "achievement_reward"
     page: "Explorer's ring 3"
     destination: "Cabbage patch south of Falador"
+    coords: { x: 3053, y: 3291 }
+    is_unlimited: true
     is_members: true
     areas: ["Falador", "Falador farm", "Port Sarim", "Artisans' Workshop"]
     tags: ["farming patch", "dairy churn"]
@@ -789,6 +870,7 @@ teleports:
     kind: "achievement_reward"
     page: "Karamja gloves 3"
     destination: "Gem mine under Shilo Village"
+    coords: { x: 2840, y: 9386, map_id: 514 }
     is_members: true
     areas: ["Shilo Village", "Karamja"]
     tags: ["mining", "gems"]
@@ -799,6 +881,8 @@ teleports:
     kind: "achievement_reward"
     page: "Desert amulet 2"
     destination: "Nardah"
+    coords: { x: 3433, y: 2917 }
+    is_unlimited: true
     is_members: true
     areas: ["Nardah", "Kharidian Desert"]
     tags: ["herblore", "prayer altar"]
@@ -809,6 +893,7 @@ teleports:
     kind: "achievement_reward"
     page: "Morytania legs 2"
     destination: "Slime pit beneath the Ectofuntus"
+    coords: { x: 3683, y: 9888, map_id: 533 }
     is_members: true
     areas: ["Ectofuntus", "Port Phasmatys", "Morytania"]
     tags: ["prayer"]
@@ -819,6 +904,8 @@ teleports:
     kind: "achievement_reward"
     page: "Tirannwn quiver 1"
     destination: "Lletya"
+    coords: { x: 2345, y: 3172 }
+    is_unlimited: true
     is_members: true
     areas: ["Lletya", "Tirannwn", "Isafdar"]
     tags: ["bank", "elves"]
@@ -829,6 +916,7 @@ teleports:
     kind: "quest_or_reward_item"
     page: "Crystal teleport seed"
     destination: "Lletya"
+    coords: { x: 2332, y: 3170 }
     is_members: true
     areas: ["Lletya", "Tirannwn", "Isafdar"]
     tags: ["bank", "elves"]
@@ -840,6 +928,7 @@ teleports:
     kind: "quest_or_reward_item"
     page: "Wicked hood"
     destination: "Runecrafting Guild, Wizards' Tower"
+    coords: { x: 3109, y: 3156, plane: 3 }
     is_members: true
     areas: ["Runecrafting Guild", "Wizards' Tower"]
     tags: ["runecrafting", "rune altars"]
@@ -850,6 +939,7 @@ teleports:
     kind: "quest_or_reward_item"
     page: "TokKul-Zo"
     destination: "TzHaar City"
+    coords: { x: 4672, y: 5154, map_id: 12 }
     is_members: true
     areas: ["TzHaar City", "Fight Cave", "Karamja"]
     tags: ["bank", "fairy ring nearby"]
@@ -861,6 +951,7 @@ teleports:
     kind: "quest_or_reward_item"
     page: "Skull of Remembrance"
     destination: "Black Knights' Fortress"
+    coords: { x: 3035, y: 3577, plane: 3 }
     is_members: true
     areas: ["Black Knights' Fortress", "Ice Mountain"]
     tags: ["bank"]
@@ -871,6 +962,7 @@ teleports:
     kind: "quest_or_reward_item"
     page: "Invitation box"
     destination: "Empyrean Citadel"
+    coords: { x: 3787, y: 4360, map_id: 656 }
     is_members: true
     areas: ["Empyrean Citadel", "Silvarea"]
     tags: ["quest", "city"]
@@ -881,6 +973,8 @@ teleports:
     kind: "quest_or_reward_item"
     page: "Cape of legends"
     destination: "Legends' Guild"
+    coords: { x: 2728, y: 3348 }
+    is_unlimited: true
     is_members: true
     areas: ["Legends' Guild", "Ardougne"]
     tags: ["jewellery recharge"]
@@ -891,6 +985,7 @@ teleports:
     kind: "spell"
     page: "Varrock Teleport"
     destination: "Varrock square"
+    coords: { x: 3211, y: 3434 }
     is_members: false
     areas: ["Varrock", "Blue Moon Inn"]
     tags: ["bank"]
@@ -901,6 +996,7 @@ teleports:
     kind: "spell"
     page: "Camelot Teleport"
     destination: "Outside Camelot"
+    coords: { x: 2759, y: 3478 }
     is_members: true
     areas: ["Camelot", "Seers' Village"]
     tags: ["bank"]
@@ -911,6 +1007,7 @@ teleports:
     kind: "spell"
     page: "Ardougne Teleport"
     destination: "East Ardougne market"
+    coords: { x: 2660, y: 3303 }
     is_members: true
     areas: ["Ardougne", "East Ardougne"]
     tags: ["market"]
@@ -922,6 +1019,7 @@ teleports:
     kind: "spell"
     page: "South Feldip Hills Teleport"
     destination: "Southern Feldip Hills"
+    coords: { x: 2413, y: 2847 }
     is_members: true
     areas: ["Feldip Hills", "Warforge Dig Site"]
     tags: ["spirit tree nearby"]
@@ -932,6 +1030,7 @@ teleports:
     kind: "network"
     page: "Fairy ring"
     destination: "Mort Myre, south of Canifis"
+    coords: { x: 3469, y: 3431 }
     is_members: true
     areas: ["Mort Myre", "Canifis", "Morytania"]
     tags: ["fairy ring", "farming"]
@@ -944,6 +1043,7 @@ teleports:
     kind: "network"
     page: "Fairy ring"
     destination: "Slayer cave south-east of Rellekka"
+    coords: { x: 2780, y: 3613 }
     is_members: true
     areas: ["Fremennik Slayer Dungeon", "Fremennik Province"]
     tags: ["fairy ring", "slayer"]
@@ -956,6 +1056,7 @@ teleports:
     kind: "network"
     page: "Fairy ring"
     destination: "Near the Kalphite Hive"
+    coords: { x: 3251, y: 3095 }
     is_members: true
     areas: ["Kalphite Hive", "Shantay Pass", "Kharidian Desert"]
     tags: ["fairy ring", "boss", "slayer"]
@@ -968,6 +1069,7 @@ teleports:
     kind: "network"
     page: "Fairy ring"
     destination: "Legends' Guild"
+    coords: { x: 2740, y: 3351 }
     is_members: true
     areas: ["Legends' Guild", "Ardougne"]
     tags: ["fairy ring"]
@@ -980,6 +1082,7 @@ teleports:
     kind: "network"
     page: "Fairy ring"
     destination: "North-west of Yanille"
+    coords: { x: 2528, y: 3127 }
     is_members: true
     areas: ["Yanille", "Tree Gnome Village", "Castle Wars"]
     tags: ["fairy ring", "farming patch"]
@@ -992,6 +1095,7 @@ teleports:
     kind: "network"
     page: "Fairy ring"
     destination: "Miscellania"
+    coords: { x: 2513, y: 3884 }
     is_members: true
     areas: ["Miscellania"]
     tags: ["fairy ring", "kingdom"]
@@ -1005,6 +1109,7 @@ teleports:
     kind: "network"
     page: "Fairy ring"
     destination: "Edgeville"
+    coords: { x: 3129, y: 3496 }
     is_members: true
     areas: ["Edgeville", "Grand Exchange"]
     tags: ["fairy ring", "bank"]
@@ -1017,6 +1122,7 @@ teleports:
     kind: "network"
     page: "Fairy ring"
     destination: "Poison Waste, south of Isafdar"
+    coords: { x: 2213, y: 3099 }
     is_members: true
     areas: ["Poison Waste", "Isafdar", "Tirannwn"]
     tags: ["fairy ring"]
@@ -1029,6 +1135,7 @@ teleports:
     kind: "network"
     page: "Fairy ring"
     destination: "Prifddinas, Clan Amlodd"
+    coords: { x: 2130, y: 3369 }
     is_members: true
     areas: ["Prifddinas"]
     tags: ["fairy ring", "summoning obelisk"]
@@ -1042,6 +1149,7 @@ teleports:
     kind: "network"
     page: "Fairy ring"
     destination: "Haunted Woods, east of Canifis"
+    coords: { x: 3597, y: 3495 }
     is_members: true
     areas: ["Haunted Woods", "Port Phasmatys", "Morytania"]
     tags: ["fairy ring"]
@@ -1054,6 +1162,7 @@ teleports:
     kind: "network"
     page: "Fairy ring"
     destination: "TzHaar area"
+    coords: { x: 4622, y: 5147, map_id: 12 }
     is_members: true
     areas: ["TzHaar City", "Fight Cave"]
     tags: ["fairy ring", "boss"]
@@ -1066,6 +1175,7 @@ teleports:
     kind: "network"
     page: "Spirit tree"
     destination: "Tree Gnome Village"
+    coords: { x: 2542, y: 3169 }
     is_members: true
     areas: ["Tree Gnome Village"]
     tags: ["spirit tree"]
@@ -1076,6 +1186,7 @@ teleports:
     kind: "network"
     page: "Spirit tree"
     destination: "Tree Gnome Stronghold"
+    coords: { x: 2462, y: 3444 }
     is_members: true
     areas: ["Tree Gnome Stronghold"]
     tags: ["spirit tree"]
@@ -1087,6 +1198,7 @@ teleports:
     kind: "network"
     page: "Spirit tree"
     destination: "Battlefield of Khazard"
+    coords: { x: 2557, y: 3259 }
     is_members: true
     areas: ["Battlefield of Khazard", "West Ardougne", "Ourania altar"]
     tags: ["spirit tree"]
@@ -1097,6 +1209,7 @@ teleports:
     kind: "network"
     page: "Spirit tree"
     destination: "Grand Exchange"
+    coords: { x: 3185, y: 3511 }
     is_members: true
     areas: ["Grand Exchange", "Varrock"]
     tags: ["spirit tree"]
@@ -1107,6 +1220,7 @@ teleports:
     kind: "network"
     page: "Spirit tree"
     destination: "South Feldip Hills"
+    coords: { x: 2416, y: 2851 }
     is_members: true
     areas: ["Feldip Hills", "Warforge Dig Site"]
     tags: ["spirit tree"]

@@ -12,10 +12,11 @@ import pytest
 from rs3_workbench.adapters import wiki_pages
 from rs3_workbench.adapters.wiki_pages import RenderedPage
 from rs3_workbench.db import articles
-from rs3_workbench.db.articles import SavedArticle
 from rs3_workbench.db.connection import Database
+from rs3_workbench.db.saved import Saved
 from rs3_workbench.errors import InvalidStateError, NotFoundError, UpstreamError
-from rs3_workbench.sync.incremental import WikiSync, _Read
+from rs3_workbench.sync.incremental import WikiSync
+from rs3_workbench.sync.page_cache import Read
 from tests.fakes import Client, FakeClock, FakeUpstream, FakeWiki, HeldWiki, sync_with
 
 WIKI = "runescape.wiki"
@@ -296,11 +297,11 @@ async def test_an_older_revision_never_replaces_a_newer_one_even_if_asked_for_la
     sync: WikiSync, clock: FakeClock
 ) -> None:
     """Such as from a server of the wiki that is behind the others."""
-    first, second = _Read("Bank", 0), _Read("Bank", 1)
-    sync._reads += [first, second]
+    first, second = Read("Bank", 0), Read("Bank", 1)
+    sync.articles.reads += [first, second]
     for read_, revid, html in [(first, 2, "new"), (second, 1, "old")]:
         page = RenderedPage("Bank", "Bank", 1000, revid, [], html)
-        sync._keep_article(read_, SavedArticle(page, clock()), sync._generation)
+        sync.articles.keep(read_, Saved(page, clock()), sync.articles._moment())
     assert await read(sync) == ("new", True)
 
 
@@ -319,7 +320,7 @@ async def test_a_template_edit_leaves_the_revision_and_the_later_read_counts(
 
 
 def revision(sync: WikiSync, title: str) -> int | None:
-    saved_ = sync._load_article(title)
+    saved_ = sync.articles.load(title)
     return saved_.page.revid if saved_ else None
 
 
@@ -327,20 +328,20 @@ async def test_a_read_that_starts_late_finds_what_was_saved_after_it_looked(
     sync: WikiSync, wiki: FakeWiki, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Between finding nothing saved and asking the wiki, it isn't among the reads under way."""
-    load, has_looked, go_on = sync._load_article, asyncio.Event(), threading.Event()
+    load, has_looked, go_on = sync.articles.load, asyncio.Event(), threading.Event()
     loop = asyncio.get_running_loop()
 
-    def slowly(title: str) -> SavedArticle | None:
+    def slowly(title: str) -> Saved[RenderedPage] | None:
         found = load(title)
         if title == "Whip":
             loop.call_soon_threadsafe(has_looked.set)
             assert go_on.wait(10)
         return found
 
-    monkeypatch.setattr(sync, "_load_article", slowly)
+    monkeypatch.setattr(sync.articles, "load", slowly)
     late = asyncio.create_task(sync.read_article("Whip"))
     await has_looked.wait()
-    assert sync._reads == []
+    assert sync.articles.reads == []
     wiki.render("Whips", "new", revid=2)
     assert await read(sync, "Whips") == ("new", False)
 
@@ -452,7 +453,7 @@ async def test_a_cancelled_read_saves_nothing_afterwards(
 ) -> None:
     """Its thread goes on waiting for the write lock, and no longer hears of newer copies."""
     wiki.render("Bank", "old")
-    keep, is_waiting = sync._keep_article, asyncio.Event()
+    keep, is_waiting = sync.articles.keep, asyncio.Event()
     loop, go_on, is_done = asyncio.get_running_loop(), threading.Event(), asyncio.Event()
 
     def late(*args: Any) -> None:
@@ -461,19 +462,19 @@ async def test_a_cancelled_read_saves_nothing_afterwards(
         keep(*args)
         loop.call_soon_threadsafe(is_done.set)
 
-    sync._keep_article = late  # type: ignore[method-assign]
+    sync.articles.keep = late  # type: ignore[method-assign]
     cancelled = asyncio.create_task(read(sync))
     await is_waiting.wait()
     cancelled.cancel()
     with contextlib.suppress(asyncio.CancelledError):
         await cancelled
-    sync._keep_article = keep  # type: ignore[method-assign]
+    sync.articles.keep = keep  # type: ignore[method-assign]
     wiki.render("Bank", "new", revid=2)
     await read(sync)
     go_on.set()
     await is_done.wait()
     assert await read(sync) == ("new", True)
-    assert sync._reads == []
+    assert sync.articles.reads == []
 
 
 async def test_only_so_many_are_kept(
