@@ -1,8 +1,8 @@
 //! Replacing this program with a newer release of itself.
 //!
 //! The page can only ask whether there is one, and for that one to be installed. Where to look
-//! and whose signature to accept are part of the build (`plugins.updater` in `tauri.conf.json`);
-//! a build made without the public key, like any made at home, never looks.
+//! and whose signature to accept are part of the build (`plugins.updater` in `tauri.conf.json`),
+//! also of one made at home. Only releases need the private key, to sign them.
 
 use std::ffi::OsStr;
 use std::fmt::{Display, Formatter};
@@ -65,6 +65,10 @@ pub async fn check(app: &AppHandle) -> Result<UpdateInfo> {
         Ok(None) => {}
         Err(FindError::Updater(Error::ReleaseNotFound)) => {
             info.reason.get_or_insert("No release has been published yet".into());
+        }
+        // A release can be of fewer systems than there are copies on.
+        Err(FindError::Updater(Error::TargetNotFound(_) | Error::TargetsNotFound(_))) => {
+            info.reason.get_or_insert("The newest release isn't for this system".into());
         }
         Err(error) => return Err(failed("check for updates", error)),
     }
@@ -203,6 +207,8 @@ mod tests {
     use std::sync::{Arc, LazyLock};
     use std::thread;
 
+    use base64::prelude::{Engine, BASE64_STANDARD};
+    use minisign_verify::PublicKey;
     use reqwest::Certificate;
     use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
     use rustls::{ServerConfig, ServerConnection, StreamOwned};
@@ -406,19 +412,33 @@ mod tests {
         assert!(obstacle().unwrap().contains("AppImage"));
     }
 
-    /// The key comes from CI. Without one there must be nothing that needs the private one.
+    #[test]
+    fn a_release_for_other_systems_only_is_told_apart_from_a_failure() {
+        let server = Server::start(true, |origin| {
+            let release = release(&format!("{origin}/package")).replace("\"test\"", "\"other\"");
+            HashMap::from([("/latest.json", Ok(release))])
+        });
+        let error = find_at(&format!("{}/latest.json", server.origin)).err().unwrap();
+        assert!(matches!(error, FindError::Updater(Error::TargetNotFound(_))), "{error}");
+    }
+
+    /// They know the public key, to look for releases. Nothing about them needs the private one.
     #[test]
     fn builds_made_at_home_need_no_key() {
         let config: Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
         let updater = &config["plugins"]["updater"];
-        assert_eq!(updater["pubkey"], "");
+        let key = BASE64_STANDARD.decode(updater["pubkey"].as_str().unwrap()).unwrap();
+        PublicKey::decode(std::str::from_utf8(&key).unwrap()).unwrap();
+        assert_ne!(updater["pubkey"], PUBLIC_KEY, "the one that was thrown away");
         assert_eq!(config["bundle"]["createUpdaterArtifacts"], false);
         // Or else an old release could be passed off as a new one: only packages are signed.
         assert_eq!(updater["requireSignedVersion"], true);
         let is_loosened = |name: &String| name.to_lowercase().contains("dangerous");
         assert!(!updater.as_object().unwrap().keys().any(is_loosened));
-        for endpoint in updater["endpoints"].as_array().unwrap() {
-            let ours = "https://github.com/braden-dev/rs3-workbench/releases/";
+        let endpoints = updater["endpoints"].as_array().unwrap();
+        assert!(!endpoints.is_empty());
+        for endpoint in endpoints {
+            let ours = "https://rs3.bradenk.dev/releases/";
             assert!(endpoint.as_str().unwrap().starts_with(ours));
         }
         serde_json::from_value::<tauri_plugin_updater::Config>(updater.clone()).unwrap();

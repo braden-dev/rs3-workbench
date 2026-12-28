@@ -67,8 +67,9 @@ jobs:
             build-essential file libfuse2 libgtk-3-dev librsvg2-dev libssl-dev \
             libwebkit2gtk-4.1-dev patchelf rpm xdg-utils
 
-      # With both secrets the app can update itself to a later release. Without them it is the
-      # same build as at home, which can't. See "Releases that update themselves" in README.md.
+      # With the private key, the packages get the signatures that installed copies ask for. Without
+      # it this is the same build as at home. The public key is in tauri.conf.json; the secret is a
+      # second opinion on it. See "Releases that update themselves" in README.md.
       - name: Set up signed updates
         id: signing
         env:
@@ -76,17 +77,26 @@ jobs:
           PUBKEY: ${{ secrets.TAURI_UPDATER_PUBKEY }}
         run: |
           config="$RUNNER_TEMP/updates.conf.json"
-          if [[ "$HAS_KEY" == true && -n "$PUBKEY" ]]; then
-            jq -n '{
-              bundle: { createUpdaterArtifacts: true },
-              plugins: { updater: { pubkey: env.PUBKEY | gsub("\\s"; "") } }
-            }' > "$config"
-            echo is_signed=true >> "$GITHUB_OUTPUT"
-          elif [[ "$HAS_KEY" == true || -n "$PUBKEY" ]]; then
-            echo "::error::Set both TAURI_SIGNING_PRIVATE_KEY and TAURI_UPDATER_PUBKEY, or neither"
+          known="$(jq -r '.plugins.updater.pubkey // ""' apps/desktop/src-tauri/tauri.conf.json |
+            tr -d '[:space:]')"
+          pubkey="$(tr -d '[:space:]' <<< "$PUBKEY")"
+          if [[ -n "$pubkey" && -n "$known" && "$pubkey" != "$known" ]]; then
+            echo "::error::TAURI_UPDATER_PUBKEY isn't the public key in tauri.conf.json"
+            exit 1
+          elif [[ "$HAS_KEY" != true && -n "$pubkey" ]]; then
+            echo "::error::TAURI_UPDATER_PUBKEY is set, but not TAURI_SIGNING_PRIVATE_KEY"
+            exit 1
+          elif [[ "$HAS_KEY" != true ]]; then
+            echo '{}' > "$config"
+          elif [[ -z "$pubkey$known" ]]; then
+            echo "::error::There is a TAURI_SIGNING_PRIVATE_KEY, but no public key to go with it"
             exit 1
           else
-            echo '{}' > "$config"
+            jq -n --arg pubkey "${pubkey:-$known}" '{
+              bundle: { createUpdaterArtifacts: true },
+              plugins: { updater: { pubkey: $pubkey } }
+            }' > "$config"
+            echo is_signed=true >> "$GITHUB_OUTPUT"
           fi
 
       # Builds the web client and this platform's sidecar first; see beforeBuildCommand.
@@ -121,7 +131,9 @@ jobs:
           path: ${{ matrix.packages }}
           if-no-files-found: error
 
-  # Installed copies see a release only once someone has looked at the draft and published it.
+  # Installed copies don't look here but on the home server. They see a release only once someone
+  # has downloaded it from the draft and run publish_homelab.py. This also makes sure that every
+  # package carries a valid signature, made with the key that the app knows.
   release:
     name: Draft release
     needs: build
@@ -135,10 +147,13 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: built
+      - uses: astral-sh/setup-uv@v6
+      # `release` has what checks signatures, in the version that uv.lock says.
       - name: Collect the packages
         run: >-
-          python3 apps/desktop/scripts/collect_release.py
-          "$GITHUB_REF_NAME" "$GITHUB_REPOSITORY" built release
+          uv run --project apps/api --locked --only-group release
+          python apps/desktop/scripts/collect_release.py
+          "$GITHUB_REF_NAME" built release --base-url https://rs3.bradenk.dev/releases
       - name: Draft the release
         env:
           GH_TOKEN: ${{ github.token }}

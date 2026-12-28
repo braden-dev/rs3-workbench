@@ -1,4 +1,4 @@
-import { useIsMutating, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { hashKey, useIsMutating, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { useAccount } from "../state/account";
 import { useWorkbenchMutation } from "../state/identity";
@@ -79,10 +79,17 @@ export function useWikiArticle(title: string) {
   });
 }
 
+/**
+ * Ways to get an item. While another quantity of it is on its way, what was found for the last one
+ * stays (`isPlaceholderData`). That never holds for another item, or for another character.
+ */
 export function useAcquisition(item: string, quantity: number, ancestors: string[]) {
   const { account_id } = useAccountParam();
+  const itself = accountKey(account_id, "acquisition", item, ancestors);
   return useQuery({
-    queryKey: accountKey(account_id, "acquisition", item, quantity, ancestors),
+    queryKey: [...itself, quantity],
+    placeholderData: (previous, query) =>
+      query && hashKey(query.queryKey.slice(0, -1)) === hashKey(itself) ? previous : undefined,
     queryFn: () =>
       data(
         api.GET("/api/items/acquisition", {

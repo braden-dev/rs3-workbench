@@ -66,9 +66,8 @@ which is always up to date.
 
 | | Updates itself |
 | --- | --- |
-| AppImage, Windows `.exe` and `.msi` | Yes, if it is from a [signed release](#releases-that-update-themselves) |
+| AppImage, Windows `.exe` and `.msi` | Yes, to a newer [signed release](#releases-that-update-themselves) |
 | `.rpm` | No. Install the new one with `dnf`, or switch to the AppImage. |
-| Anything built at home | No: it has no key to check an update with. |
 
 ## Quickstart: on this computer
 
@@ -213,6 +212,7 @@ Set these in the environment, or in a `.env` file where you start the app. All a
 | `RS3WB_IDENTITY_HEADER`, `RS3WB_TRUSTED_PROXIES` | none | A header naming the signed-in person, and the proxies (addresses or CIDRs) it is believed from |
 | `RS3WB_HOST_GATEWAY`, `RS3WB_SUBNET` | `10.213.83.1`, `10.213.83.0/24` | Docker only: the address this machine's connections come from, and the range it is in |
 | `RS3WB_DATA_DIR` | `./data` | Holds `workspace.db` (yours: back it up) and `knowledge.db` (rebuildable) |
+| `RS3WB_RELEASES_DIR` | none | A folder with the desktop app's releases, to hand out under `/releases/` without a sign-in. See [below](#releases-that-update-themselves). |
 | `RS3WB_MODE` | `local` | `server` when it runs in a container. Docker sets it. |
 | `RS3WB_ALLOWED_HOSTS` | loopback only; any once there is a principals file | Names it answers to, comma-separated. Loopback always works. Set it: it stops other websites from reaching the app through your browser. |
 | `RS3WB_CORS_ORIGINS` | none | Other origins whose pages may call the API |
@@ -260,41 +260,89 @@ can build for another system, so the Windows packages come from Windows or from 
 
 ### Releases that update themselves
 
-The app only installs updates signed with your key. Set that up once:
+Every desktop app, also one built at home, looks for updates at
+`https://rs3.bradenk.dev/releases/latest.json`, and installs only what is signed with the key whose
+public half is in `src-tauri/tauri.conf.json`. The home server hands the releases out itself, so the
+repository can stay private. To run your own, make a key pair (`pnpm tauri signer generate`) and
+change `pubkey` and `endpoints` there and `BASE_URL` in `scripts/collect_release.py`.
 
-1. Make a key pair, and choose a password when it asks:
+**Back up the private key and its password** (`~/.tauri/rs3-workbench.key` and `.key.pass`). Without them,
+no copy that is already installed can ever be updated again. Never commit them.
 
-   ```sh
-   cd apps/desktop && pnpm tauri signer generate -w ~/.tauri/rs3-workbench.key
+#### Once: let the server hand them out
+
+On the server, next to `docker-compose.yml`:
+
+1. `mkdir -p data releases`
+2. In `.env`, set `RS3WB_RELEASES_DIR=/releases`.
+3. Mount the folder, in a `docker-compose.override.yml`:
+
+   ```yaml
+   services:
+     workbench:
+       volumes:
+         - ./releases:/releases:ro,Z
    ```
 
-   **Back up the private key and its password.** Without them, no copy that is already installed can ever
-   be updated again. Never commit them.
-2. Store them as secrets of the repository. The last command asks for the password:
+4. `docker compose up -d --build`
 
-   ```sh
-   gh secret set TAURI_SIGNING_PRIVATE_KEY < ~/.tauri/rs3-workbench.key
-   gh secret set TAURI_UPDATER_PUBKEY < ~/.tauri/rs3-workbench.key.pub
-   gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD
-   ```
+`/releases/` needs no sign-in, because the updater can't sign in: **whoever can reach the server can
+download the app.** Only `latest.json` and the packages in folders such as `v0.2.0` are handed out,
+whatever else is in there. If a proxy in front of the server signs people in, it has to let `/releases/`
+through, and `RS3WB_ALLOWED_HOSTS` has to list the name the app uses, `rs3.bradenk.dev`.
 
-3. **Make the releases readable without signing in.** The app looks for
-   `https://github.com/braden-dev/rs3-workbench/releases/latest/download/latest.json`, which GitHub
-   doesn't show to anyone else while the repository is private. Make it public, or change the address in
-   `src-tauri/tauri.conf.json` and in `scripts/collect_release.py` to one that is.
+#### For each release
 
-Then, for each release:
+Raise the version everywhere it stands. A test fails if one was missed: `apps/api/pyproject.toml`,
+`apps/api/rs3_workbench/__init__.py`, `package.json` in `apps/web` and `apps/desktop`, and `Cargo.toml` and
+`tauri.conf.json` in `apps/desktop/src-tauri`. Then run `uv lock` in `apps/api` and `cargo check` in
+`apps/desktop/src-tauri`, which put it in their lock files.
 
-1. Raise the version everywhere it stands. A test fails if one was missed: `apps/api/pyproject.toml`,
-   `apps/api/rs3_workbench/__init__.py`, `package.json` in `apps/web` and `apps/desktop`, and
-   `Cargo.toml` and `tauri.conf.json` in `apps/desktop/src-tauri`. Then run `uv lock` in `apps/api` and
-   `cargo check` in `apps/desktop/src-tauri`, which put it in their lock files.
-2. Push a tag with that version, such as `v0.2.0`. The workflow builds and signs the packages, and drafts
-   a release with them and `latest.json`.
-3. Look at the draft and publish it. Until then, no installed copy sees it.
+Always raise it, even for a small fix. Packages may be cached for a year under their version, so what is
+published under a tag can't be replaced, or added to later.
 
-Copies from before you added the key have to be replaced by hand, once. Without the secrets, the workflow
-builds the same packages as at home and drafts nothing.
+**Linux and Windows, with GitHub Actions.** Push a tag with that version. The workflow builds and signs the
+packages, and drafts a release with them and `latest.json`. Look at the draft, then get it and put it on
+the server:
+
+```sh
+git tag v0.2.0 && git push origin v0.2.0
+gh release download v0.2.0 --dir release        # once the workflow is done
+uv run --project apps/api python apps/desktop/scripts/publish_homelab.py v0.2.0 release
+```
+
+The workflow needs the secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. It
+stops if `TAURI_UPDATER_PUBKEY`, which is optional, isn't the key in `tauri.conf.json`, or if the packages
+were signed with another one. Without the secrets it builds unsigned packages and drafts nothing.
+
+**Linux alone, on this computer.** The key is only given to the second command, which packages what the
+first one built:
+
+```sh
+cd apps/desktop
+rm -rf src-tauri/target/release/bundle
+signed='{"bundle":{"createUpdaterArtifacts":true}}'
+pnpm tauri build --no-bundle --config "$signed"
+TAURI_SIGNING_PRIVATE_KEY="$HOME/.tauri/rs3-workbench.key" \
+TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$(cat ~/.tauri/rs3-workbench.key.pass)" \
+  pnpm tauri bundle --bundles rpm,appimage --config "$signed"
+cd ../..
+uv run --project apps/api python apps/desktop/scripts/collect_release.py --allow-partial \
+  v0.2.0 apps/desktop/src-tauri/target/release/bundle release
+uv run --project apps/api python apps/desktop/scripts/publish_homelab.py v0.2.0 release
+```
+
+Such a release has nothing for Windows: copies there say so until there is one that does. And an AppImage
+built here needs a glibc as new as this computer's, so use the workflow for older systems.
+
+Both scripts check every package against its signature and the key in `tauri.conf.json`, as the app will.
+Only the `.rpm` has none, since nothing updates to it. `publish_homelab.py` then sends the release over
+`ssh`, compares what arrived by its SHA-256, puts it in place, and only then replaces `latest.json`, so
+installed copies never hear of half a release. If it is interrupted, run it again. It publishes to
+`/opt/rs3-workbench/releases` on the host `rs3`; `--host` and `--remote-dir` change that, and `--check` only
+looks for problems. The folder `release` has to be gone before the next one (`rm -r release`).
+
+Copies from before the app knew the key have to be replaced by hand, once.
 
 ### Working on the desktop app
 

@@ -1749,7 +1749,8 @@ kbd {
 
 /* Items and travel ------------------------------------------------------------------ */
 
-.acquisition {
+.acquisition,
+.acquisition-result {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 0.7rem;
@@ -1763,18 +1764,77 @@ kbd {
 }
 
 .acquisition-head h3 {
+  min-width: 0;
   font-size: 1.15rem;
+  overflow-wrap: anywhere;
+}
+
+.acquisition-result {
+  transition: opacity 150ms;
+}
+
+/* Both wait a moment, since most answers are there at once. */
+.acquisition-result[aria-busy="true"] {
+  opacity: 0.6;
+  transition-delay: 250ms;
+}
+
+.updating span {
+  animation: fade-in 150ms 250ms backwards;
 }
 
 .quantity {
   display: grid;
+  flex: none;
+  gap: 0.15rem;
   color: var(--muted);
   font-size: 0.8rem;
 }
 
-.quantity input {
-  width: 6.5rem;
+.quantity-head {
+  display: flex;
+  justify-content: space-between;
+}
+
+/* One field with a button at each end. */
+.stepper {
+  display: flex;
+}
+
+.stepper input:not([type="checkbox"], [type="radio"]) {
+  width: 5.5rem;
+  border-radius: 0;
+  color: var(--text);
+  font-size: 0.9rem;
   font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.stepper button {
+  width: 2.25rem;
+  padding: 0;
+  color: var(--gold);
+}
+
+.stepper button:first-child {
+  border-inline-end: 0;
+  border-radius: var(--radius-small) 0 0 var(--radius-small);
+}
+
+.stepper button:last-child {
+  border-inline-start: 0;
+  border-radius: 0 var(--radius-small) var(--radius-small) 0;
+}
+
+.stepper button[aria-disabled="true"] {
+  color: var(--muted);
+  cursor: default;
+}
+
+/* Over its neighbours, which would cover part of the outline. */
+.stepper :focus-visible {
+  z-index: 1;
+  position: relative;
 }
 
 .routes,

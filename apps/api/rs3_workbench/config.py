@@ -59,6 +59,8 @@ class Settings(BaseSettings):
     data_dir: Path = Path("data")
     docs_dir: Path = Field(default_factory=lambda: resource_root() / "docs")
     web_dist_dir: Path = Field(default_factory=lambda: resource_root() / "apps" / "web" / "dist")
+    # Releases of the desktop app to hand out under /releases/, to anyone. None: there are none.
+    releases_dir: Path | None = None
 
     # Set by the desktop app, whose child process this then is.
     sidecar_mode: bool = False

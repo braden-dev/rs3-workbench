@@ -21,6 +21,10 @@ services:
     volumes:
       # :Z lets the container in on SELinux hosts (Fedora, RHEL); elsewhere it does nothing.
       - ./data:/data:Z
+      # Only to hand out the desktop app's updates; also set RS3WB_RELEASES_DIR=/releases. Make
+      # the folder first (mkdir -p releases), or Docker does it as root. This line also works in
+      # a docker-compose.override.yml, under the same keys.
+      # - ./releases:/releases:ro,Z
     environment:
       # Tells the app which address it is published on, which it can't see for itself. Keep it
       # the same as the one under `ports`.
@@ -31,6 +35,9 @@ services:
       # Who may use it, once others can reach it. A path inside the container: a file you put
       # in ./data is /data/principals.json.
       RS3WB_PRINCIPALS_FILE: ${RS3WB_PRINCIPALS_FILE:-}
+      # Releases of the desktop app to serve under /releases/, to anyone who can reach the port
+      # and without a sign-in. A path inside the container: see the volume above. Empty for none.
+      RS3WB_RELEASES_DIR: ${RS3WB_RELEASES_DIR:-}
       # Only behind a proxy that signs people in: the header it names them in, and the
       # address it connects from.
       RS3WB_IDENTITY_HEADER: ${RS3WB_IDENTITY_HEADER:-}

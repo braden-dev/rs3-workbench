@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { useAcquisition, useAccountParam, useAction } from "../../api/hooks";
 import { api, data, type AcquisitionResult, type ItemNode, type Route } from "../../api/client";
 import { useAccount } from "../../state/account";
@@ -6,7 +6,7 @@ import { useNotify } from "../../state/toasts";
 import { useWorkspace } from "../../state/workspace";
 import { useDisplayedRun } from "../run/displayedRun";
 import { Empty, Pending, RequirementItem, StatusChip } from "../../ui/bits";
-import { formatGp, formatNumber } from "../../ui/format";
+import { formatGp, formatNumber, useSettled } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { WikiLink } from "../wiki/WikiLink";
 
@@ -33,34 +33,125 @@ interface Props {
   ancestors?: string[];
 }
 
+const MAX_QUANTITY = 1_000_000;
+const clampQuantity = (quantity: number) => Math.max(1, Math.min(MAX_QUANTITY, quantity));
+
 /** Every way the current character could get an item, best first. */
 export function Acquisition({ item, initialQuantity = 1, ancestors = [] }: Props) {
   const [quantity, setQuantity] = useState(initialQuantity);
-  const query = useAcquisition(item, quantity, ancestors);
-  if (!query.data) return <Pending error={query.error} onRetry={() => void query.refetch()} />;
+  // Not every digit on the way to 250, nor every press of a button, is worth asking about.
+  const settled = useSettled(quantity, 150);
+  const query = useAcquisition(item, settled, ancestors);
+  const { data: result, error, isPlaceholderData } = query;
+  const name = result?.root.item ?? item;
+  const isUpdating = result !== undefined && (isPlaceholderData || settled !== quantity);
+  return (
+    <section className="acquisition" aria-label={`How to get ${name}`}>
+      {/* Whatever becomes of the answer, this stays: someone may be typing in it. */}
+      <header className="acquisition-head">
+        <h3>{name}</h3>
+        <QuantityField value={quantity} isUpdating={isUpdating} onChange={setQuantity} />
+      </header>
+      {(error || !result) && <Pending error={error} onRetry={() => void query.refetch()} />}
+      {result && (
+        <div className="acquisition-result" aria-busy={isUpdating}>
+          <Result result={result} item={item} quantity={quantity} ancestors={ancestors} />
+        </div>
+      )}
+    </section>
+  );
+}
 
-  const { root } = query.data;
+/**
+ * A text field with buttons of our own. WebKitGTK's number field crashed the whole page when it
+ * went away while one of its arrows was held down.
+ */
+function QuantityField({ value, isUpdating, onChange }: {
+  value: number;
+  isUpdating: boolean;
+  onChange: (value: number) => void;
+}) {
+  const id = useId();
+  // As it was typed, which can be nothing at all. Null once it says the same as `value`.
+  const [draft, setDraft] = useState<string | null>(null);
+  const typed = draft ? Number(draft) : value;
+  const step = (by: number) => {
+    const next = clampQuantity(typed + by);
+    if (Math.sign(next - typed) === -by) return; // it was past the end that this leads to
+    setDraft(null);
+    onChange(next);
+  };
+  return (
+    <div className="quantity">
+      <div className="quantity-head">
+        <label htmlFor={id}>Quantity</label>
+        <span className="updating" role="status">
+          {isUpdating && <span>Updating…</span>}
+        </span>
+      </div>
+      <div className="stepper">
+        {/* Never really disabled, which would take the focus away from whoever got to the end. */}
+        <button
+          type="button"
+          aria-label="Decrease quantity"
+          aria-disabled={typed <= 1}
+          onClick={() => step(-1)}
+        >
+          <Icon name="minus" />
+        </button>
+        <input
+          id={id}
+          type="text"
+          inputMode="numeric"
+          autoComplete="off"
+          enterKeyHint="done"
+          value={draft ?? value}
+          onChange={(event) => {
+            const digits = event.target.value.replace(/\D/g, "");
+            setDraft(digits);
+            if (Number(digits) > 0) onChange(clampQuantity(Number(digits)));
+          }}
+          onBlur={() => {
+            if (draft === null) return;
+            setDraft(null);
+            onChange(clampQuantity(Number(draft)));
+          }}
+          onKeyDown={(event) => {
+            if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+            event.preventDefault(); // or the cursor goes to one end
+            step(event.key === "ArrowUp" ? 1 : -1);
+          }}
+        />
+        <button
+          type="button"
+          aria-label="Increase quantity"
+          aria-disabled={typed >= MAX_QUANTITY}
+          onClick={() => step(1)}
+        >
+          <Icon name="plus" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+interface ResultProps {
+  result: AcquisitionResult;
+  item: string;
+  quantity: number;
+  ancestors: string[];
+}
+
+function Result({ result, item, quantity, ancestors }: ResultProps) {
+  const { root } = result;
   const path = [...ancestors, root.item];
   return (
-    <section className="acquisition" aria-label={`How to get ${root.item}`}>
-      <header className="acquisition-head">
-        <h3>{root.item}</h3>
-        <label className="quantity">
-          <span>Quantity</span>
-          <input
-            type="number"
-            min={1}
-            max={1_000_000}
-            value={quantity}
-            onChange={(e) => setQuantity(Math.max(1, Math.min(1_000_000, Number(e.target.value) || 1)))}
-          />
-        </label>
-      </header>
+    <>
       <ItemActions item={root.item} quantity={quantity} />
-      {query.data.teammate_can_craft && (
+      {result.teammate_can_craft && (
         <p className="notice notice-team">A teammate could make this.</p>
       )}
-      <CraftVersusBuy result={query.data} />
+      <CraftVersusBuy result={result} />
       {root.routes.length === 0 && root.blocked_routes.length === 0 && (
         <Empty>No source is on record for this item.</Empty>
       )}
@@ -84,13 +175,13 @@ export function Acquisition({ item, initialQuantity = 1, ancestors = [] }: Props
           </ol>
         </details>
       )}
-      {query.data.suppressed.map((reason) => (
+      {result.suppressed.map((reason) => (
         <p key={reason} className="muted">
           {reason}
         </p>
       ))}
-      <CoverageNote result={query.data} item={item} />
-    </section>
+      <CoverageNote result={result} item={item} />
+    </>
   );
 }
 

@@ -19,7 +19,7 @@ from rs3_workbench import __version__, sidecar
 from rs3_workbench.api.auth import Authenticator
 from rs3_workbench.api.deps import get_principal
 from rs3_workbench.api.errors import install_error_handlers
-from rs3_workbench.api.routes import accounts, ai, runs, session, sync, wiki, world
+from rs3_workbench.api.routes import accounts, ai, releases, runs, session, sync, wiki, world
 from rs3_workbench.api.security import install_security
 from rs3_workbench.config import Settings
 from rs3_workbench.services import Services, build_services
@@ -58,6 +58,7 @@ def create_app(
         module.register_routes(router)
         api.include_router(router)
     app.include_router(api)
+    app.include_router(releases.router)  # before the web client, which answers to all the rest
 
     if (settings.web_dist_dir / "index.html").is_file():
         app.mount("/", WebClient(settings.web_dist_dir))
@@ -67,7 +68,8 @@ def create_app(
 
 
 class WebClient(StaticFiles):
-    """The built single-page app. Unknown paths get ``index.html``, except under ``/api``."""
+    """The built single-page app. Unknown paths get ``index.html``, except where the server
+    itself answers: under ``/api`` and ``/releases``."""
 
     def __init__(self, directory: Path) -> None:
         super().__init__(directory=directory, html=True)
@@ -76,7 +78,7 @@ class WebClient(StaticFiles):
         try:
             response = await super().get_response(path, scope)
         except HTTPException as exc:
-            is_page = "." not in Path(path).name and not path.startswith("api")
+            is_page = "." not in Path(path).name and not path.startswith(("api", "releases"))
             if exc.status_code != 404 or not is_page:
                 raise
             path = "index.html"

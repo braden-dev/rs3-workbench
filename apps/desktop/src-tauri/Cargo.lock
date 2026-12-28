@@ -3012,7 +3012,9 @@ dependencies = [
 name = "rs3-workbench-desktop"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "libc",
+ "minisign-verify",
  "rcgen",
  "reqwest",
  "rustls",

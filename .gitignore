@@ -18,6 +18,11 @@ data/
 *.db-shm
 .env
 .env.local
+docker-compose.override.yml
+
+# Collected releases of the desktop app, and the folder that a server hands them out from
+/release/
+/releases/
 
 # OS / Editor
 .DS_Store

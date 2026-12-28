@@ -15,7 +15,7 @@ from rs3_workbench.modules.base import PulseCard, RequestContext
 from rs3_workbench.web_build import web_build
 
 router = APIRouter(tags=["world"])
-# The only routes that need no principal.
+# With ``releases``, the only routes that need no principal.
 public_router = APIRouter(tags=["world"])
 
 

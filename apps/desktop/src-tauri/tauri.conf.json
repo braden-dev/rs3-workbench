@@ -50,10 +50,8 @@
   },
   "plugins": {
     "updater": {
-      "endpoints": [
-        "https://github.com/braden-dev/rs3-workbench/releases/latest/download/latest.json"
-      ],
-      "pubkey": "",
+      "endpoints": ["https://rs3.bradenk.dev/releases/latest.json"],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDE2MjhCRUIzMTI4NUM2MkUKUldRdXhvVVNzNzRvRnZtempmZkR0VW5tSEZxbUNER2NTclVCalVMd0IrVDNUeHN4UHA2TUNQWkoK",
       "requireSignedVersion": true
     }
   }

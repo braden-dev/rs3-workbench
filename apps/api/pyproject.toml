@@ -20,9 +20,14 @@ rs3-workbench-openapi = "rs3_workbench.main:export_openapi"
 
 [dependency-groups]
 dev = [
+    { include-group = "release" },
     "pytest>=8.3",
     "pytest-asyncio>=0.24",
     "ruff>=0.8",
+]
+# Only for the desktop app's scripts/, which check the signatures of its releases.
+release = [
+    "cryptography>=45",
 ]
 # Only for scripts/build_sidecar.py, which freezes the API for the desktop app.
 packaging = [

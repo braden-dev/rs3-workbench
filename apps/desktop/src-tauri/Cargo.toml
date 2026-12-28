@@ -29,6 +29,8 @@ libc = "0.2"
 webkit2gtk = "3"
 
 [dev-dependencies]
+base64 = "0.23"
+minisign-verify = "0.3" # what the updater checks signatures with
 rcgen = "0.14"
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std"] }
 tauri = { version = "2", features = ["test"] }
