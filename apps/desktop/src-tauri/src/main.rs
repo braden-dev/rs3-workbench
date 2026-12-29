@@ -33,7 +33,7 @@ use error::{DesktopError, Result};
 use http::{ApiRequest, ApiResponse, ServerInfo, StreamChunk};
 use sidecar::Launch;
 use state::{Connection, DesktopState, StateView};
-use updates::{Installing, UpdateInfo};
+use updates::{Installing, UpdateInfo, UpdateProgress};
 
 /// `expected_target` is only compared with the target in use. It never becomes an address.
 #[tauri::command]
@@ -134,9 +134,17 @@ async fn check_for_update(app: AppHandle) -> Result<UpdateInfo> {
     updates::check(&app).await
 }
 
+/// The page has no say in what is installed. It only gets to watch, and an update that is under way
+/// goes on when nobody does.
 #[tauri::command]
-async fn install_update_and_restart(app: AppHandle) -> Result<()> {
-    updates::install(&app).await
+async fn install_update_and_restart(
+    app: AppHandle,
+    on_progress: Channel<UpdateProgress>,
+) -> Result<()> {
+    updates::install(&app, |progress| {
+        let _ = on_progress.send(progress);
+    })
+    .await
 }
 
 /// Keeps each window on what it is for. A link that got past the page's own handling must not

@@ -1,8 +1,9 @@
+import type { CSSProperties } from "react";
 import { useNotify } from "../state/toasts";
 import { useWorkspace } from "../state/workspace";
 import { Icon } from "../ui/icons";
-import { desktop, useDesktop } from "./bridge";
-import { useInstallUpdate, useUpdate } from "./updating";
+import { desktop, useDesktop, type UpdateProgress } from "./bridge";
+import { percentOf, useInstallUpdate, useUpdate } from "./updating";
 
 /** The desktop app's part of the top bar. */
 export function DesktopControls() {
@@ -50,7 +51,8 @@ export function DesktopControls() {
 /** Only while there is a newer version. One click installs it, or leads to how that is done. */
 function UpdatePill({ onOpenSettings }: { onOpenSettings: () => void }) {
   const { version, canInstall } = useUpdate();
-  const { install, isInstalling } = useInstallUpdate();
+  const { install, progress } = useInstallUpdate();
+  if (progress) return <ProgressPill progress={progress} />;
   if (!version) return null;
   if (!canInstall) {
     return (
@@ -70,20 +72,49 @@ function UpdatePill({ onOpenSettings }: { onOpenSettings: () => void }) {
     <button
       type="button"
       className="badge badge-button badge-update"
-      aria-label={isInstalling ? undefined : `Update v${version}`}
+      aria-label={`Update v${version}`}
       title={`Install version ${version} and restart. Your progress is kept`}
-      disabled={isInstalling}
       onClick={install}
     >
-      {isInstalling ? (
-        "Updating…"
+      <Icon name="download" />
+      <span>
+        Update<span className="version"> v{version}</span>
+      </span>
+    </button>
+  );
+}
+
+const STAGES: Record<UpdateProgress["stage"], string> = {
+  checking: "Checking",
+  downloading: "Downloading",
+  installing: "Installing",
+  restarting: "Restarting",
+};
+
+/** What the button turns into while it does its work. */
+function ProgressPill({ progress }: { progress: UpdateProgress }) {
+  const percent = percentOf(progress);
+  const stage = STAGES[progress.stage];
+  const text = percent === null ? `${stage}…` : `${stage} ${percent}%`;
+  const style = percent === null ? {} : { "--progress": percent / 100 };
+  return (
+    <button
+      type="button"
+      className={`badge badge-button badge-update badge-updating fill ${
+        percent === null ? "fill-unknown" : ""
+      }`}
+      style={style as CSSProperties}
+      aria-label={text}
+      title="The app restarts by itself when it is done"
+      disabled
+    >
+      {percent === null ? (
+        text
       ) : (
-        <>
-          <Icon name="download" />
-          <span>
-            Update<span className="version"> v{version}</span>
-          </span>
-        </>
+        <span>
+          <span className="version">{stage} </span>
+          {percent}%
+        </span>
       )}
     </button>
   );

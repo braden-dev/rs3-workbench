@@ -1,4 +1,12 @@
-import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useLayoutEffect,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 
 interface Toast {
   id: number;
@@ -11,6 +19,24 @@ type Notify = (message: string | Error) => void;
 const ToastContext = createContext<Notify>(() => undefined);
 const VISIBLE_MS = 6000;
 let nextId = 0;
+
+/** Messages from the app itself that nobody has been shown yet. */
+let waiting: readonly (string | Error)[] = [];
+const listeners = new Set<() => void>();
+
+/**
+ * For what belongs to the app and not to whoever is using it: it is shown once, on whatever is on
+ * screen by then. What `useNotify` is told goes away with the person or server that it was about.
+ */
+export function notifyAppWide(message: string | Error): void {
+  waiting = [...waiting, message];
+  for (const listener of listeners) listener();
+}
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -26,6 +52,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     },
     [dismiss],
   );
+  const unseen = useSyncExternalStore(subscribe, () => waiting);
+  // Only once this is on screen, so that one which is being replaced doesn't take any with it.
+  useLayoutEffect(() => {
+    if (waiting.length === 0) return;
+    const messages = waiting;
+    waiting = [];
+    for (const message of messages) notify(message);
+  }, [unseen, notify]);
   return (
     <ToastContext value={notify}>
       {children}

@@ -414,6 +414,64 @@ summary > * {
   color: var(--gold);
 }
 
+/* How far something has got, drawn behind what says so. `--progress` goes from 0 to 1, and without it
+   something is going on for as long as that takes. It only moves what is drawn already. */
+.fill {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.fill::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: color-mix(in srgb, var(--gold) 32%, transparent);
+  content: "";
+  transform: scaleX(var(--progress, 1));
+  transform-origin: left;
+  transition: transform 150ms linear;
+}
+
+.fill-unknown::before {
+  inset-inline-end: 60%;
+  transform: none;
+  transition: none;
+  animation: pass-by 1.3s ease-in-out infinite;
+}
+
+@keyframes pass-by {
+  from {
+    transform: translateX(-100%);
+  }
+
+  to {
+    transform: translateX(250%);
+  }
+}
+
+/* It can't be used then, but is there to be read. */
+.topbar .badge-updating:disabled {
+  opacity: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.update-progress {
+  display: grid;
+  gap: 0.35rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.update-progress > .fill {
+  height: 0.4rem;
+  border-radius: 99px;
+  background: var(--line-strong);
+}
+
+.update-progress > .fill::before {
+  background: var(--gold);
+}
+
 /* Nothing happens by itself there, so it doesn't ask for as much attention. */
 .topbar .badge-update-by-hand:not(:hover) {
   border-color: var(--line-strong);
@@ -734,13 +792,18 @@ summary > * {
   color: var(--gold);
 }
 
+/* One at a time, on any screen. */
+.aside[data-panel="lookup"] > .ask,
+.aside[data-panel="ask"] > .inspector {
+  display: none;
+}
+
+.aside-bar .icon-button {
+  margin-inline-start: auto;
+}
+
 /* `state/workspace.tsx` has this very condition too. */
 @media (width < 54rem) {
-  .aside[data-panel="lookup"] .ask,
-  .aside[data-panel="ask"] .inspector {
-    display: none;
-  }
-
   /* As tall whatever is in it, or it would jump about while an answer comes in. */
   .aside-open[data-panel="ask"] {
     display: flex;
@@ -752,10 +815,6 @@ summary > * {
     height: 100dvh;
     max-height: none;
     border-radius: 0;
-  }
-
-  .aside-bar .icon-button {
-    margin-inline-start: auto;
   }
 }
 
@@ -818,10 +877,18 @@ summary > * {
     grid-template-columns: minmax(20rem, 1fr) auto minmax(20rem, var(--wiki-share));
   }
 
+  .workspace-alone {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .primary {
     align-self: stretch;
     border-inline-end: 1px solid var(--line);
     background: var(--bg-canvas);
+  }
+
+  .workspace-alone > .primary {
+    border-inline-end: 0;
   }
 
   .primary main {
@@ -836,7 +903,7 @@ summary > * {
     display: flex;
     flex-direction: column;
     gap: var(--gap);
-    /* Down to the end of the window from the start, where the question is asked. */
+    /* Down to the end of the window, where the question is asked. */
     height: calc(100dvh - var(--bar) - var(--pulse));
     max-height: none;
     padding: 0.85rem;
@@ -856,21 +923,24 @@ summary > * {
     grid-column: 3;
   }
 
-  /* It scrolls by itself, so that there always is a question to be asked below it. */
+  /* Neither does it scroll away there, nor is there anything to cover. */
+  .aside-bar {
+    position: static;
+    padding-top: 0;
+    background: none;
+  }
+
+  /* All of what is left, and it scrolls by itself below the tabs. */
   .aside > .inspector {
-    flex: 0 1 auto;
+    flex: 1 1 0;
+    align-content: start;
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
   }
 
-  .aside[data-expanded] > .inspector {
-    display: none;
-  }
-
   .scrim,
-  .topbar .aside-toggle,
-  .aside-bar {
+  .topbar .aside-toggle {
     display: none;
   }
 }
@@ -909,6 +979,50 @@ summary > * {
   outline-offset: -2px;
 }
 
+/* Whatever is in the bar, the buttons and the tabs have the room they need, or else one would lie over
+   the other and take its clicks. The badges give way first, then the name. */
+@media (width > 36rem) {
+  .topbar-end {
+    flex-shrink: 0;
+  }
+
+  .connection {
+    flex-shrink: 0;
+  }
+
+  /* Only the first row is seen, so a badge without enough room for it is gone, rather than cut down to
+     its outline. The next row begins below the bar. */
+  .badges {
+    flex-shrink: 1000;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    align-items: center;
+    height: 1.6rem;
+    overflow: hidden;
+    row-gap: 4rem;
+  }
+
+  /* As something always is in the first row, what is too wide for it can leave it. */
+  .badges::before {
+    width: 0;
+    height: 1.6rem;
+    margin-inline-end: -0.35rem;
+    content: "";
+  }
+
+  /* A long name can be cut short, as long as there is something of it. */
+  .badge-group {
+    flex: 1 1 5rem;
+    max-width: max-content;
+  }
+
+  .account-select {
+    flex-shrink: 1;
+    min-width: 4rem;
+    text-overflow: ellipsis;
+  }
+}
+
 /* Names alone fit next to everything else in the bar, icons and a group's name don't yet. */
 @media (54rem <= width < 80rem) {
   .topbar .tabs .icon,
@@ -916,23 +1030,21 @@ summary > * {
   .topbar .connection .host {
     display: none;
   }
+
+  /* The desktop app has more buttons there than a browser. */
+  .topbar:has(.connection) .badge .long {
+    display: none;
+  }
+
+  .topbar:has(.connection) .badge .short {
+    display: inline;
+  }
 }
 
-/* Where names and badges are at their longest for the room there is. The badges give way first, then
-   the name, or else the tabs would lie over the buttons and take their clicks. */
-@media (36rem < width < 50rem), (54rem <= width < 64rem) {
-  .topbar-end {
-    flex-shrink: 0;
-  }
-
-  .badges {
-    flex-shrink: 1000;
-  }
-
-  .account-select {
-    flex-shrink: 1;
-    min-width: 4rem;
-    text-overflow: ellipsis;
+/* Now there is room for them, but hardly for all of a server's address too. */
+@media (80rem <= width < 96rem) {
+  .connection {
+    max-width: 11rem;
   }
 }
 
@@ -948,6 +1060,10 @@ summary > * {
   .topbar-start,
   .topbar-end {
     flex-basis: 0;
+  }
+
+  .topbar-end {
+    min-width: max-content;
   }
 
   .topbar .tabs button {

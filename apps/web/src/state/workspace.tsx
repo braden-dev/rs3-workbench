@@ -56,11 +56,14 @@ interface WorkspaceState {
   tabFocus: RefObject<string | null>;
   /** On narrow screens the side panel is a drawer. */
   isAsideOpen: boolean;
+  /** On wide ones it is beside the work, unless that was given all of the width. */
+  isAsideCollapsed: boolean;
+  /** Whichever of the two it is here. */
   setAsideOpen: (isOpen: boolean) => void;
-  /** Which half of that drawer is showing. Beside the work, on wide screens, both are. */
+  /** Which of its two tabs the side panel shows. The other one stays as it was left. */
   asidePanel: AsidePanel;
   setAsidePanel: (panel: AsidePanel) => void;
-  /** Whether the chat has all of the side panel, and more room than that usually takes. */
+  /** Whether the side panel is as wide as it gets, for the chat. */
   isChatExpanded: boolean;
   setChatExpanded: (isExpanded: boolean) => void;
   /** Whether the wiki is to be seen, if any of it is open. Beside the work it takes the place of
@@ -69,6 +72,9 @@ interface WorkspaceState {
   setWikiShown: (isShown: boolean) => void;
 }
 
+/** Kept in this browser, since it is about the screen and not about the character. */
+const COLLAPSED = { key: "rs3wb.aside", value: "collapsed" };
+
 const WorkspaceContext = createContext<WorkspaceState | null>(null);
 
 /** View state for one character. Remounted on a switch, so nothing carries over. */
@@ -76,8 +82,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [tab, showTab] = useState<Tab>("run");
   const [runId, setRunId] = useState<string | null>(null);
   const [trail, setTrail] = useState<Subject[]>([]);
-  const [isAsideOpen, setAsideOpen] = useState(false);
-  const [asidePanel, setAsidePanel] = useState<AsidePanel>("lookup");
+  const [isAsideOpen, setDrawerOpen] = useState(false);
+  const [isCollapsed, setCollapsed] = useState(
+    () => localStorage.getItem(COLLAPSED.key) === COLLAPSED.value,
+  );
+  const [asidePanel, showAsidePanel] = useState<AsidePanel>("lookup");
   const [isChatExpanded, setChatExpanded] = useState(false);
   const [isBrowsing, setBrowsing] = useState(false);
   const [questView, setQuestView] = useState(INITIAL_VIEW);
@@ -104,13 +113,29 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     const isOther = (item: string) => item.toLowerCase() !== name.toLowerCase();
     setRecentItems((all) => [name, ...all.filter(isOther)].slice(0, MAX_RECENT_ITEMS));
   }, []);
+  const collapse = useCallback((isNow: boolean) => {
+    setCollapsed(isNow);
+    if (isNow) localStorage.setItem(COLLAPSED.key, COLLAPSED.value);
+    else localStorage.removeItem(COLLAPSED.key);
+  }, []);
+  const setAsideOpen = useCallback((isOpen: boolean) => {
+    if (isNarrow) return setDrawerOpen(isOpen);
+    collapse(!isOpen);
+    if (isOpen) return;
+    setDrawerOpen(false); // or a smaller window would bring it back
+    setChatExpanded(false);
+  }, [isNarrow, collapse]);
+  const setAsidePanel = useCallback((panel: AsidePanel) => {
+    showAsidePanel(panel);
+    if (panel !== "ask") setChatExpanded(false);
+  }, []);
   const inspect = useCallback((subject: Subject) => {
     setTrail((all) => [...all.slice(-19), subject]);
     setAsidePanel("lookup");
-    setChatExpanded(false); // it would be in the way
-    setAsideOpen(true);
+    setDrawerOpen(true);
+    if (!isNarrow) collapse(false);
     setWikiShown(false);
-  }, []);
+  }, [isNarrow, collapse, setAsidePanel]);
   const changeQuestView = useCallback(
     (changes: Partial<QuestView>) => setQuestView((view) => ({ ...view, ...changes })),
     [],
@@ -141,6 +166,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       isNarrow,
       tabFocus,
       isAsideOpen,
+      isAsideCollapsed: isCollapsed && !isNarrow,
       setAsideOpen,
       asidePanel,
       setAsidePanel,
@@ -167,7 +193,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       closeInspector,
       isNarrow,
       isAsideOpen,
+      isCollapsed,
+      setAsideOpen,
       asidePanel,
+      setAsidePanel,
       isChatExpanded,
       isWikiShown,
     ],

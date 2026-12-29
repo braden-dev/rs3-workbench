@@ -210,14 +210,27 @@ test("without the assistant Lookup has the side panel, and nothing is asked of t
   await waitFor(() => expect(asked("GET /api/llm/status")).not.toEqual([]));
 });
 
-test("the assistant is there until the button in the top bar hides it, also the next time", async () => {
+const openTab = (name: string) => {
+  const tabs = screen.getByRole("navigation", { name: "Workspace" });
+  fireEvent.click(within(tabs).getByRole("button", { name }));
+};
+const setting = () => screen.findByRole<HTMLInputElement>("checkbox", { name: /^Show AI Assistant/ });
+const aside = () => document.querySelector<HTMLElement>(".aside")!;
+const view = (name: "Lookup" | "Ask AI") =>
+  within(screen.getByRole("group", { name: "Side panel" })).getByRole("button", { name });
+
+test("the assistant is there until the settings hide it, also the next time", async () => {
   await show();
   await question();
-  const toggle = () => screen.getByRole("button", { name: "AI Assistant" });
-  expect(toggle().getAttribute("aria-pressed")).toBe("true");
-  fireEvent.click(toggle());
+  fireEvent.click(view("Ask AI"));
+  expect(aside().dataset.panel).toBe("ask");
+  // Only there. The top bar has no room to spare for what is hardly ever used.
+  expect(screen.queryByRole("button", { name: /AI Assistant/ })).toBeNull();
+  openTab("Settings");
+  fireEvent.click(await setting());
   expect(chat()).toBeNull();
-  expect(toggle().getAttribute("aria-pressed")).toBe("false");
+  expect(screen.queryByRole("group", { name: "Side panel" })).toBeNull();
+  expect(aside().dataset.panel).toBe("lookup");
 
   cleanup();
   server.sent = [];
@@ -233,10 +246,55 @@ test("hiding the assistant calls off its answer, and gives the room back", async
   fireEvent.click(button("Expand the chat"));
   expect(document.querySelector<HTMLElement>(".aside")!.dataset.expanded).toBe("true");
   expect(screen.queryByRole("separator")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "AI Assistant" }));
+  openTab("Settings");
+  fireEvent.click(await setting());
   expect(latest().signal.aborted).toBe(true);
   expect(document.querySelector<HTMLElement>(".aside")!.dataset.expanded).toBeUndefined();
   expect(screen.getByRole("separator", { name: "Width of the side panel" })).toBeTruthy();
+});
+
+test("a look at Lookup leaves the chat as it was, and the other way round", async () => {
+  server.answers["GET /api/items/search"] = [];
+  server.answers["GET /api/travel"] = [];
+  await show();
+  fireEvent.click(view("Ask AI"));
+  await ask("Where is Horvik?");
+  await tell(begun(), says("In Varrock."), done("In Varrock."));
+  const field = await question();
+  fireEvent.change(field, { target: { value: "And Lowe?" } });
+  fireEvent.click(button("Expand the chat"));
+  expect(aside().dataset.expanded).toBe("true");
+
+  fireEvent.click(view("Lookup"));
+  expect(aside().dataset.panel).toBe("lookup");
+  expect(aside().dataset.expanded).toBeUndefined(); // that was for the chat
+  const search = screen.getByRole<HTMLInputElement>("searchbox", { name: /^Find an item/ });
+  fireEvent.change(search, { target: { value: "Reldo" } });
+
+  fireEvent.click(view("Ask AI"));
+  expect(aside().dataset.panel).toBe("ask");
+  expect(aside().dataset.expanded).toBeUndefined();
+  expect(await question()).toBe(field);
+  expect(field.value).toBe("And Lowe?");
+  expect(within(chat()).getByText("In Varrock.")).toBeTruthy();
+  expect(asked("POST /api/chat/stream")).toHaveLength(1);
+  fireEvent.click(view("Lookup"));
+  expect(screen.getByRole("searchbox", { name: /^Find an item/ })).toBe(search);
+  expect(search.value).toBe("Reldo");
+});
+
+test("putting the side panel away makes the chat its usual size, and keeps it", async () => {
+  await show();
+  fireEvent.click(view("Ask AI"));
+  const field = await question();
+  fireEvent.change(field, { target: { value: "And Lowe?" } });
+  fireEvent.click(button("Expand the chat"));
+  fireEvent.click(screen.getByRole("button", { name: "Hide the side panel" }));
+  expect(aside().hidden).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Show the side panel" }));
+  expect(aside().dataset).toMatchObject({ panel: "ask" });
+  expect(aside().dataset.expanded).toBeUndefined();
+  expect((await question()).value).toBe("And Lowe?");
 });
 
 // ------------------------------------------------------------------------- a conversation
@@ -512,9 +570,11 @@ test("a place comes with its map and the way there, and opens in Lookup", async 
   expect(within(card).getByRole("img", { name: "Horvik" }).getAttribute("src")).toContain("Horvik.png");
   await tell(done("In Varrock.", { cards: [PLACE] }));
 
+  fireEvent.click(view("Ask AI"));
   fireEvent.click(button("Expand the chat"));
   fireEvent.click(within(card).getByRole("button", { name: "Open in Lookup" }));
   // Which has to be in view for that.
+  expect(aside().dataset.panel).toBe("lookup");
   expect(document.querySelector<HTMLElement>(".aside")!.dataset.expanded).toBeUndefined();
   await waitFor(() => expect(asked("GET /api/places/resolve")[0]!.query.title).toBe("Horvik"));
   expect(within(chat()).getByText("In Varrock.")).toBeTruthy();

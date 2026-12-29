@@ -6,9 +6,9 @@ import { AccountProvider } from "../state/account";
 import { IdentityProvider } from "../state/identity";
 import { SessionProvider } from "../state/session";
 import { ToastProvider } from "../state/toasts";
-import { desktop, type UpdateInfo } from "./bridge";
+import { desktop, type UpdateInfo, type UpdateProgress } from "./bridge";
 import { Updates } from "./Updates";
-import { isServerAhead, OWN_BUILD, readBuild } from "./updating";
+import { isServerAhead, OWN_BUILD, percentOf, readBuild } from "./updating";
 
 // Everything that decides whether this is the desktop app does so when it is imported.
 const app = vi.hoisted(() => {
@@ -20,11 +20,26 @@ const app = vi.hoisted(() => {
     update: {} as object | Promise<never>,
     answers: {} as Record<string, unknown>, // by path; anything else is a 404
     calls: [] as [string, object][], // of everything but the API
-    installing: Promise.resolve() as Promise<unknown>,
+    /** An update that is under way, played by the test. */
+    installing: null as null | {
+      tell: (progress: object) => void;
+      succeed: () => void;
+      fail: (message: string) => void;
+    },
   };
+  const callbacks: ((message: object) => void)[] = [];
+  const startInstalling = (id: number) =>
+    new Promise<void>((resolve, reject) => {
+      let index = 0;
+      app.installing = {
+        tell: (message) => callbacks[id]!({ index: index++, message }),
+        succeed: resolve,
+        fail: (message) => reject({ code: "update_failed", message }),
+      };
+    });
   const invoke = async (
     command: string,
-    args: { pathAndQuery: string; mode: "remote" | "local" },
+    args: { pathAndQuery: string; mode: "remote" | "local"; onProgress: { id: number } },
   ): Promise<unknown> => {
     if (command === "set_connection_mode") {
       app.calls.push([command, args]);
@@ -61,12 +76,16 @@ const app = vi.hoisted(() => {
     }
     app.calls.push([command, args]);
     if (command === "check_for_update") return app.update;
-    if (command === "install_update_and_restart") return app.installing;
+    if (command === "install_update_and_restart") return startInstalling(args.onProgress.id);
     return null;
   };
   Object.assign(globalThis, {
     isTauri: true,
-    __TAURI_INTERNALS__: { invoke },
+    __TAURI_INTERNALS__: {
+      invoke,
+      transformCallback: (callback: (message: object) => void) => callbacks.push(callback) - 1,
+      unregisterCallback: () => undefined,
+    },
     Request: class extends Request {
       constructor(input: string | URL | Request, init?: RequestInit) {
         super(typeof input === "string" ? new URL(input, "tauri://localhost") : input, init);
@@ -107,7 +126,7 @@ beforeEach(() => {
   app.heldHealth = undefined;
   app.update = READY;
   app.calls = [];
-  app.installing = Promise.resolve();
+  app.installing = null;
   app.answers = {
     "/api/session": { principal_id: "me", is_admin: false },
     "/api/accounts": [{ id: "a", rsn: "Lima", account_mode: "main", is_members: true }],
@@ -127,7 +146,9 @@ beforeEach(() => {
     ],
   };
 });
-afterEach(() => {
+afterEach(async () => {
+  // It outlasts everything on screen, as it does in the app.
+  await act(async () => app.installing?.fail("The test is over"));
   cleanup();
   vi.useRealTimers();
   vi.restoreAllMocks();
@@ -161,31 +182,150 @@ const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 60))
 
 test.each(["local", "remote"] as const)("a new release takes one click (%s)", async (mode) => {
   app.mode = mode;
-  app.installing = new Promise(() => {}); // the app restarts instead of answering
   await show();
   await waitFor(() => expect(pill()?.textContent).toBe("Update v99.0.0"));
   expect(pill()!.querySelector(".icon-download")).not.toBeNull();
   expect(called("check_for_update")).toHaveLength(1); // though nobody asked for it
   const settings = await openSettings();
   fireEvent.click(pill()!);
-  await waitFor(() => expect(called("install_update_and_restart")).toEqual([
-    ["install_update_and_restart", {}],
-  ]));
+  await waitFor(() => expect(app.installing).not.toBeNull());
+  fireEvent.click(updating("Checking…"));
+  expect(called("install_update_and_restart")).toHaveLength(1);
+  // Which version that is to be is not for the page to say.
+  expect(Object.keys(called("install_update_and_restart")[0]![1])).toEqual(["onProgress"]);
   // Both buttons show that it's under way, so that neither starts it again.
-  const installing = settings.getByRole<HTMLButtonElement>("button", { name: "Installing…" });
+  const installing = settings.getByRole<HTMLButtonElement>("button", { name: "Updating…" });
   expect(installing.disabled).toBe(true);
-  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Updating…" }).disabled).toBe(true);
+  expect(updating("Checking…").disabled).toBe(true);
+});
+
+/** What the button in the top bar has become. */
+const updating = (name: string) => screen.getByRole<HTMLButtonElement>("button", { name });
+const tell = (progress: UpdateProgress) => act(() => app.installing!.tell(progress));
+const downloading = (downloaded: number, total: number | null = 116_400_000) =>
+  tell({ stage: "downloading", downloaded, total });
+async function startUpdating() {
+  await show();
+  await waitFor(() => expect(pill()).not.toBeNull());
+  const settings = await openSettings();
+  fireEvent.click(pill()!);
+  await waitFor(() => expect(app.installing).not.toBeNull());
+  return settings;
+}
+
+test("an update shows how far it has got, in the top bar and in the settings alike", async () => {
+  const settings = await startUpdating();
+  const bar = () => settings.getByRole("progressbar", { name: "Update" });
+  const fills = () =>
+    [...document.querySelectorAll<HTMLElement>(".fill")].map((element) =>
+      element.style.getPropertyValue("--progress"),
+    );
+  settings.getByText("Checking for the newest version…");
+  expect(bar().hasAttribute("aria-valuenow")).toBe(false);
+  expect(fills()).toEqual(["", ""]);
+
+  downloading(48_200_000);
+  updating("Downloading 41%");
+  settings.getByText("Downloading update — 48.2 / 116.4 MB (41%)");
+  expect(bar().getAttribute("aria-valuenow")).toBe("41");
+  expect([bar().getAttribute("aria-valuemin"), bar().getAttribute("aria-valuemax")]).toEqual(["0", "100"]);
+  expect(fills()).toEqual(["0.41", "0.41"]);
+  downloading(116_400_000);
+  updating("Downloading 100%");
+  settings.getByText("Downloading update — 116.4 / 116.4 MB (100%)");
+
+  tell({ stage: "installing" });
+  updating("Installing…");
+  settings.getByText("Verifying & installing…");
+  expect(bar().hasAttribute("aria-valuenow")).toBe(false);
+  expect(fills()).toEqual(["", ""]);
+  tell({ stage: "restarting" });
+  updating("Restarting…");
+  settings.getByText("Restarting…");
+});
+
+test("a download of unknown size says how much there is of it", async () => {
+  const settings = await startUpdating();
+  downloading(48_200_000, null);
+  updating("Downloading…");
+  settings.getByText("Downloading update — 48.2 MB downloaded");
+  expect(settings.getByRole("progressbar").hasAttribute("aria-valuenow")).toBe(false);
+});
+
+test("an update goes on being shown after a switch to another workbench", async () => {
+  await startUpdating();
+  downloading(58_200_000);
+  await act(() => desktop.connect("local"));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Local" })).toBeTruthy());
+  expect(updating("Downloading 50%").disabled).toBe(true);
 });
 
 test("a failed update says why and can be tried again", async () => {
   app.health = { status: "ok", ...NEWER };
-  app.installing = Promise.reject({ code: "update_failed", message: "The signature is wrong" });
-  app.installing.catch(() => undefined);
-  await show();
-  await waitFor(() => expect(pill()).not.toBeNull());
-  fireEvent.click(pill()!);
+  const settings = await startUpdating();
+  downloading(48_200_000);
+  const { fail, tell: tellLate } = app.installing!;
+  await act(async () => fail("The signature is wrong"));
   await screen.findByText("The signature is wrong");
   expect(pill()!.hasAttribute("disabled")).toBe(false);
+  act(() => tellLate({ stage: "installing" })); // which was on its way when it failed
+  expect(settings.queryByRole("progressbar")).toBeNull();
+
+  fireEvent.click(settings.getByRole("button", { name: "Install 99.0.0 & restart" }));
+  await waitFor(() => expect(called("install_update_and_restart")).toHaveLength(2));
+  updating("Checking…"); // from the start, and not from where the other one ended
+});
+
+test("why an update failed is said once, to whoever is there after a switch", async () => {
+  await startUpdating();
+  await act(() => desktop.connect("local"));
+  await screen.findByRole("button", { name: "Local" });
+  await act(async () => app.installing!.fail("Signature verification failed"));
+  const said = () => screen.queryAllByText("Signature verification failed");
+  expect(said()).toHaveLength(1);
+  expect(pill()!.hasAttribute("disabled")).toBe(false);
+
+  await openSettings(); // which has another button for updates
+  expect(said()).toHaveLength(1);
+  fireEvent.click(said()[0]!);
+  expect(said()).toEqual([]);
+  await act(() => desktop.connect("remote"));
+  await screen.findByRole("button", { name: /^Server/ });
+  await act(() => desktop.connect("local"));
+  await screen.findByRole("button", { name: "Local" });
+  await settle();
+  expect(said()).toEqual([]);
+});
+
+test("an update that fails in the middle of a switch says so after it", async () => {
+  await startUpdating();
+  await act(async () => {
+    const isConnected = desktop.connect("local");
+    app.installing!.fail("Signature verification failed");
+    await isConnected;
+  });
+  await screen.findByRole("button", { name: "Local" });
+  expect(screen.getAllByText("Signature verification failed")).toHaveLength(1);
+});
+
+test("an update that fails while nothing is on screen is told by what comes next", async () => {
+  await startUpdating();
+  cleanup();
+  await act(async () => app.installing!.fail("Signature verification failed"));
+  await show();
+  expect(screen.getAllByText("Signature verification failed")).toHaveLength(1);
+});
+
+test("how much of a download there is, in percent", () => {
+  const percent = (downloaded: number, total: number | null) =>
+    percentOf({ stage: "downloading", downloaded, total });
+  expect(percent(0, 200)).toBe(0);
+  expect(percent(199, 200)).toBe(99); // it isn't all there until it is
+  expect(percent(200, 200)).toBe(100);
+  expect(percent(300, 200)).toBe(100);
+  expect(percent(300, null)).toBeNull();
+  expect(percent(300, 0)).toBeNull();
+  expect(percentOf({ stage: "installing" })).toBeNull();
 });
 
 test.each<[string, UpdateInfo, string]>([
@@ -260,6 +400,11 @@ test("where the top bar is too narrow for the version, the button still has it a
   await waitFor(() => expect(notice()).not.toBeNull());
   expect(rest(notice()!).textContent).toBe("");
   expect(rest(notice()!).querySelector(".icon-download")).not.toBeNull();
+  cleanup();
+  app.update = READY;
+  await startUpdating();
+  downloading(48_200_000);
+  expect(rest(updating("Downloading 41%")).textContent).toBe("41%");
 });
 
 /** Only what looks for updates, since hours of everything else take a while. */
@@ -298,7 +443,7 @@ test("it looks again every two hours, seen or not, and keeps what it knows if th
 test.each<[string, () => typeof app.update]>([
   ["an answer", () => NEWEST],
   ["a failure", offline],
-])("a server that was newer all along is no reason to look again after %s", async (_, given) => {
+])("a server that was newer all along has it look every five minutes after %s", async (_, given) => {
   let answer = () => {};
   app.heldHealth = new Promise((resolve) => (answer = resolve));
   app.health = { status: "ok", ...NEWER };
@@ -307,8 +452,40 @@ test.each<[string, () => typeof app.update]>([
   await screen.findByRole("button", { name: "Check for update" }); // so that one is over
   answer();
   await screen.findByText("Server updated");
-  await pass(35 * MINUTE); // it is asked once more, too
+  expect(called("check_for_update")).toHaveLength(1); // that alone is no reason to
+  await pass(4 * MINUTE);
   expect(called("check_for_update")).toHaveLength(1);
+  await pass(MINUTE);
+  expect(called("check_for_update")).toHaveLength(2);
+  await pass(10 * MINUTE);
+  expect(called("check_for_update")).toHaveLength(4);
+
+  // The release is out at last.
+  app.update = READY;
+  await pass(5 * MINUTE);
+  screen.getByRole("button", { name: "Install 99.0.0 & restart" });
+  expect(called("check_for_update")).toHaveLength(5);
+  await pass(118 * MINUTE);
+  expect(called("check_for_update")).toHaveLength(5);
+  await pass(3 * MINUTE);
+  expect(called("check_for_update")).toHaveLength(6);
+});
+
+test("it is in no hurry any more once the server is back at the version of the app", async () => {
+  app.health = { status: "ok", ...NEWER };
+  app.update = NEWEST;
+  await showUpdates();
+  await screen.findByText("Server updated");
+  await pass(29 * MINUTE);
+  const before = called("check_for_update").length;
+  expect(before).toBe(6);
+  app.health = { status: "ok", ...OWN_BUILD };
+  await pass(2 * MINUTE); // in which the server is asked, and perhaps GitHub just before that
+  expect(screen.queryByText("Server updated")).toBeNull();
+  const after = called("check_for_update").length;
+  expect(after).toBeLessThanOrEqual(before + 1);
+  await pass(110 * MINUTE);
+  expect(called("check_for_update")).toHaveLength(after);
 });
 
 test("it looks at once when the server moves on, and once for that", async () => {
@@ -419,4 +596,14 @@ test("the live wiki opens in the app's own window, not in a browser", async () =
     ["open_wiki_window", { url: "https://runescape.wiki/w/Voice_of_Seren?action=history" }],
     ["open_wiki_window", { url: "https://runescape.wiki/w/Voice_of_Seren" }],
   ]);
+});
+
+// Last, because nothing undoes it.
+test("an update that is done leaves nothing to click until the app is gone", async () => {
+  const settings = await startUpdating();
+  tell({ stage: "restarting" });
+  await act(async () => app.installing!.succeed());
+  await settle();
+  expect(updating("Restarting…").disabled).toBe(true);
+  expect(settings.getByRole<HTMLButtonElement>("button", { name: "Updating…" }).disabled).toBe(true);
 });

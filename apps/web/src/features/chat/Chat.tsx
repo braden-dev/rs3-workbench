@@ -42,7 +42,8 @@ const textOf = ({ content }: AppendMessage) =>
  * A conversation with the AI about what is on screen.
  *
  * assistant-ui does what is easy to get wrong about one: the text field that grows and knows when
- * Enter means it, a question that stays at the top while its answer grows below it, and copying. What is said is kept by `useChat`, and drawn by `Answer`.
+ * Enter means it, a question that stays at the top while its answer grows below it, and copying.
+ * What is said is kept by `useChat`, and drawn by `Answer`.
  */
 export default function Chat() {
   const { subject, isNarrow, isChatExpanded, setChatExpanded } = useWorkspace();

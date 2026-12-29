@@ -7,7 +7,7 @@
 use std::ffi::OsStr;
 use std::fmt::{Display, Formatter};
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use reqwest::ClientBuilder;
 use serde::Serialize;
@@ -41,6 +41,48 @@ pub struct UpdateInfo {
 /// has been.
 #[derive(Default)]
 pub struct Installing(tauri::async_runtime::Mutex<()>);
+
+/// How far an update has got, for the page to show. `UpdateProgress` in `desktop/bridge.ts`.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "stage", rename_all = "snake_case")]
+pub enum UpdateProgress {
+    Checking,
+    /// In bytes. Not every server says how many there will be.
+    Downloading { downloaded: u64, total: Option<u64> },
+    /// The signature is checked first.
+    Installing,
+    Restarting,
+}
+
+/// The least time between two reports of a download, unless it got another percent further.
+const REPORT_INTERVAL: Duration = Duration::from_millis(80);
+
+/// Counts what has been downloaded, and says when that is worth telling. A package comes in
+/// thousands of pieces, and hardly any of them can be seen on a progress bar.
+#[derive(Default)]
+struct Download {
+    downloaded: u64,
+    /// When it was last told, and at which percent, if that was known.
+    told: Option<(Instant, Option<u64>)>,
+}
+
+impl Download {
+    fn add(&mut self, length: usize, total: Option<u64>, now: Instant) -> Option<UpdateProgress> {
+        let downloaded = self.downloaded.saturating_add(length as u64);
+        self.downloaded = downloaded;
+        let total = total.filter(|total| *total > 0);
+        let percent = total.map(|total| (downloaded as f64 / total as f64 * 100.0) as u64);
+        let is_complete = total.is_some_and(|total| downloaded >= total);
+        let is_worth_it = is_complete
+            || self.told.is_none_or(|(at, before)| {
+                percent > before || now.saturating_duration_since(at) >= REPORT_INTERVAL
+            });
+        is_worth_it.then(|| {
+            self.told = Some((now, percent));
+            UpdateProgress::Downloading { downloaded, total }
+        })
+    }
+}
 
 pub async fn check(app: &AppHandle) -> Result<UpdateInfo> {
     let mut info = UpdateInfo {
@@ -77,7 +119,9 @@ pub async fn check(app: &AppHandle) -> Result<UpdateInfo> {
 
 /// Looks for the newest release again, so the page has no say in what is installed. Returns once
 /// the app is about to restart. On Windows the installer ends and restarts it instead.
-pub async fn install(app: &AppHandle) -> Result<()> {
+///
+/// `tell` is given each step as it is taken, and can't hold any of them up.
+pub async fn install(app: &AppHandle, tell: impl Fn(UpdateProgress)) -> Result<()> {
     if !is_configured(app) {
         return Err(DesktopError::new("not_supported", "This build can't check for updates"));
     }
@@ -88,17 +132,21 @@ pub async fn install(app: &AppHandle) -> Result<()> {
     let Ok(installing) = installing.0.try_lock() else {
         return Err(DesktopError::new("busy", "The update is already being installed"));
     };
+    tell(UpdateProgress::Checking);
     let update = find(app.updater_builder())
         .await
         .map_err(|error| failed("get the update", error))?
         .ok_or_else(|| DesktopError::new("up_to_date", "This is the newest version"))?;
-    let package = download(update.clone()).await.map_err(|e| failed("download the update", e))?;
+    let package = download(update.clone(), &tell)
+        .await
+        .map_err(|error| failed("download the update", error))?;
     // Only now that there is something to install. The signature is checked again there.
     app.state::<DesktopState>()
         .while_stopped(|| update.install(package).inspect_err(|_| show_windows(app)))
         .await
         .map_err(|error| failed("install the update", error))?;
     std::mem::forget(installing); // there won't be a next time
+    tell(UpdateProgress::Restarting);
     app.request_restart();
     Ok(())
 }
@@ -142,9 +190,18 @@ async fn find(updater: UpdaterBuilder) -> std::result::Result<Option<Update>, Fi
 }
 
 /// Checks the signature too. It uses the client that `find` set up.
-async fn download(mut update: Update) -> tauri_plugin_updater::Result<Vec<u8>> {
+async fn download(
+    mut update: Update,
+    tell: impl Fn(UpdateProgress),
+) -> tauri_plugin_updater::Result<Vec<u8>> {
     update.timeout = Some(DOWNLOAD_TIMEOUT);
-    update.download(|_, _| {}, || {}).await
+    let mut so_far = Download::default();
+    let on_chunk = |length, total| {
+        if let Some(progress) = so_far.add(length, total, Instant::now()) {
+            tell(progress);
+        }
+    };
+    update.download(on_chunk, || tell(UpdateProgress::Installing)).await
 }
 
 /// For the release's description and its package, and for wherever either of them redirects to.
@@ -201,6 +258,7 @@ fn failed(what: &str, error: impl Display) -> DesktopError {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
     use std::collections::HashMap;
     use std::io::{Read, Write};
     use std::net::TcpListener;
@@ -348,7 +406,13 @@ mod tests {
         });
         let update = find_at(&format!("{}/latest.json", server.origin)).unwrap().unwrap();
         assert_eq!(update.version, "99.0.0");
-        assert_eq!(block_on(download(update)).unwrap(), PACKAGE.as_bytes());
+        let told = RefCell::new(Vec::new());
+        let package = block_on(download(update, |step| told.borrow_mut().push(step))).unwrap();
+        assert_eq!(package, PACKAGE.as_bytes());
+        let told = told.into_inner();
+        let size = PACKAGE.len() as u64;
+        let all = UpdateProgress::Downloading { downloaded: size, total: Some(size) };
+        assert_eq!(told[told.len() - 2..], [all, UpdateProgress::Installing]);
         assert_eq!(server.visits(), 4);
     }
 
@@ -376,13 +440,76 @@ mod tests {
         assert!(matches!(error, FindError::Updater(Error::Reqwest(_))), "{error}");
 
         let update = find_at(&format!("{}/latest.json", server.origin)).unwrap().unwrap();
-        let error = block_on(download(update.clone())).unwrap_err();
+        let never = |step| panic!("{step:?}, of nothing");
+        let error = block_on(download(update.clone(), never)).unwrap_err();
         assert!(matches!(error, Error::Reqwest(_)), "{error}");
         // Not even if it had been let through until here.
         let mut update = update;
         update.download_url = format!("{}/package", plain.origin).parse().unwrap();
-        assert!(matches!(block_on(download(update)).unwrap_err(), Error::Reqwest(_)));
+        assert!(matches!(block_on(download(update, never)).unwrap_err(), Error::Reqwest(_)));
         assert_eq!((server.visits(), plain.visits()), (3, 0));
+    }
+
+    /// What is told of pieces that come at these times, in milliseconds: how much there is by then.
+    fn told(total: Option<u64>, pieces: impl IntoIterator<Item = (u64, usize)>) -> Vec<u64> {
+        let (start, mut so_far) = (Instant::now(), Download::default());
+        let told = pieces.into_iter().filter_map(|(at, length)| {
+            match so_far.add(length, total, start + Duration::from_millis(at))? {
+                UpdateProgress::Downloading { downloaded, total: known } => {
+                    assert_eq!(known, total.filter(|total| *total > 0));
+                    Some(downloaded)
+                }
+                other => panic!("{other:?}"),
+            }
+        });
+        told.collect()
+    }
+
+    #[test]
+    fn a_fast_download_is_told_once_for_each_percent() {
+        let all = told(Some(1_000_000), (0..10_000).map(|_| (0, 100)));
+        // The very first piece, and then from 1 % to 100 %.
+        assert_eq!(all.len(), 101);
+        assert_eq!(all[..3], [100, 10_000, 20_000]);
+        assert_eq!(all.last(), Some(&1_000_000));
+    }
+
+    #[test]
+    fn a_slow_download_is_told_by_the_clock() {
+        let pieces = [(0, 1), (79, 1), (80, 1), (100, 1), (159, 1), (160, 1), (900, 1)];
+        for total in [Some(1_000_000), None, Some(0)] {
+            assert_eq!(told(total, pieces), [1, 3, 6, 7], "{total:?}");
+        }
+    }
+
+    #[test]
+    fn the_end_of_a_download_is_always_told() {
+        // Neither a percent nor a moment after the one before it.
+        assert_eq!(told(Some(1000), [(0, 995), (1, 2), (2, 3)]), [995, 1000]);
+        assert_eq!(told(Some(10), [(0, 10)]), [10]);
+        assert_eq!(told(Some(10), [(0, 10), (0, 5)]), [10, 15], "more than was announced");
+        // There is no telling that it was the last one here. That it is being installed says so.
+        assert_eq!(told(None, [(0, 995), (1, 5)]), [995]);
+    }
+
+    /// `desktop/bridge.ts` has these names too.
+    #[test]
+    fn progress_is_sent_as_the_page_expects_it() {
+        let steps = [
+            UpdateProgress::Checking,
+            UpdateProgress::Downloading { downloaded: 5, total: Some(10) },
+            UpdateProgress::Downloading { downloaded: 5, total: None },
+            UpdateProgress::Installing,
+            UpdateProgress::Restarting,
+        ];
+        let expected = json!([
+            { "stage": "checking" },
+            { "stage": "downloading", "downloaded": 5, "total": 10 },
+            { "stage": "downloading", "downloaded": 5, "total": null },
+            { "stage": "installing" },
+            { "stage": "restarting" },
+        ]);
+        assert_eq!(json!(steps), expected);
     }
 
     #[test]

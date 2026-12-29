@@ -186,6 +186,83 @@ test("beside the work, the side panel leaves the focus and the rest alone", asyn
   expect(document.activeElement).toBe(toggle());
 });
 
+// ------------------------------------------------------------- the side panel, out of the way
+
+const hide = () => screen.getByRole("button", { name: "Hide the side panel" });
+const restore = () => screen.queryByRole("button", { name: "Show the side panel" });
+const workspace = () => document.querySelector<HTMLElement>(".workspace")!;
+
+test("the side panel can be put away for more room, also for the next time", async () => {
+  setWidth(false);
+  await show();
+  expect(restore()).toBeNull();
+  hide().focus();
+  fireEvent.click(hide());
+  expect(aside().hidden).toBe(true);
+  expect(screen.queryByRole("separator")).toBeNull();
+  expect(workspace().className).toBe("workspace workspace-alone");
+  expect(restore()!.closest(".topbar")).not.toBeNull();
+  expect(document.activeElement).toBe(restore());
+
+  cleanup();
+  await show();
+  expect(aside().hidden).toBe(true);
+  expect(document.activeElement).toBe(document.body); // nobody asked for it this time
+  restore()!.focus();
+  fireEvent.click(restore()!);
+  expect(aside().hidden).toBe(false);
+  expect(restore()).toBeNull();
+  expect(edge()).toBeTruthy();
+  expect(document.activeElement).toBe(aside());
+  expect(localStorage.getItem("rs3wb.aside")).toBeNull();
+});
+
+test("Escape is for the drawer, and doesn't put away what is beside the work", async () => {
+  setWidth(false);
+  await show();
+  fireEvent.click(hide());
+  fireEvent.click(restore()!);
+  fireEvent.keyDown(document.body, { key: "Escape" });
+  expect(aside().hidden).toBe(false);
+});
+
+test("what is put away on a wide screen is a drawer like any other on a narrow one", async () => {
+  const resize = resizable(false);
+  await show();
+  fireEvent.click(hide());
+  resize(true);
+  expect(restore()).toBeNull();
+  expect(screen.queryByRole("dialog")).toBeNull(); // nor does it come up by itself
+  fireEvent.click(toggle());
+  expect(screen.getByRole("dialog", { name: "Lookup and Ask AI" }).hidden).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  resize(false);
+  expect(aside().hidden).toBe(true);
+  expect(restore()).not.toBeNull();
+});
+
+test("looking something up brings the side panel back, with Lookup in front", async () => {
+  server.answers["GET /api/items/acquisition"] = acquisition;
+  server.answers["GET /api/items/search"] = [];
+  server.answers["GET /api/travel"] = [];
+  await show();
+  openTab("Items");
+  await openItem("Coal");
+  await screen.findByText("Goblin");
+  fireEvent.click(screen.getByRole("button", { name: "Ask AI" }));
+  expect(aside().dataset.panel).toBe("ask");
+  fireEvent.click(hide());
+  const mine = screen.getByRole("button", { name: "Al Kharid mine" });
+  mine.focus();
+  fireEvent.click(mine);
+  expect(aside().hidden).toBe(false);
+  expect(aside().dataset.panel).toBe("lookup");
+  expect(document.activeElement).toBe(mine);
+  const goTo = await within(aside()).findByRole<HTMLInputElement>("searchbox", { name: "Go to" });
+  expect(goTo.value).toBe("Al Kharid mine");
+  expect(localStorage.getItem("rs3wb.aside")).toBeNull();
+});
+
 // ----------------------------------------------------------------- the wiki beside the work
 
 const HUB = {
@@ -243,6 +320,34 @@ test("the wiki takes the place of the side panel, and gives it back as it was", 
   fireEvent.click(within(reader()!).getByRole("button", { name: "Close the wiki" }));
   expect(aside().hidden).toBe(false);
   expect(screen.queryByRole("button", { name: /^Wiki \(/ })).toBeNull();
+});
+
+test("the wiki has its place also where the side panel was put away", async () => {
+  localStorage.setItem("rs3wb.aside", "collapsed");
+  await readBesideTheWork();
+  expect(workspace().className).toBe("workspace workspace-wiki");
+  expect(screen.getAllByRole("separator")).toHaveLength(1);
+  expect(restore()).toBeNull(); // its own button does that
+  fireEvent.keyDown(reader()!, { key: "Escape" });
+  expect(workspace().className).toBe("workspace workspace-alone");
+
+  fireEvent.click(restore()!);
+  fireEvent.click(within(aside()).getByRole("button", { name: "Wiki (1)" }));
+  fireEvent.click(within(reader()!).getByRole("button", { name: "Lookup & AI" }));
+  expect(aside().hidden).toBe(false);
+  expect(document.activeElement).toBe(within(aside()).getByRole("button", { name: "Wiki (1)" }));
+  fireEvent.click(hide());
+  expect(aside().hidden).toBe(true);
+});
+
+test("without the assistant there are no tabs, but still a way to put Lookup away", async () => {
+  localStorage.setItem("rs3wb.ai", "off");
+  await readBesideTheWork();
+  fireEvent.click(screen.getByRole("button", { name: "Lookup", description: /aside/ }));
+  expect(screen.queryByRole("group", { name: "Side panel" })).toBeNull();
+  expect(within(aside()).getByRole("button", { name: "Wiki (1)" })).toBeTruthy();
+  fireEvent.click(hide());
+  expect(restore()!.title).toBe("Show Lookup");
 });
 
 test("on a narrow screen the wiki can be put aside for the drawer, and brought back", async () => {

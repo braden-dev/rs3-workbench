@@ -43,6 +43,14 @@ export interface UpdateInfo {
   reason: string | null;
 }
 
+/** `UpdateProgress` in `src-tauri/src/updates.rs`. */
+export type UpdateProgress =
+  | { stage: "checking" }
+  /** In bytes. Not every server says how many there will be. */
+  | { stage: "downloading"; downloaded: number; total: number | null }
+  | { stage: "installing" }
+  | { stage: "restarting" };
+
 export class DesktopError extends Error {
   constructor(
     message: string,
@@ -104,7 +112,10 @@ export const desktop = {
   checkForUpdate: () => call<UpdateInfo>("check_for_update"),
 
   /** Ends with the app restarting, or an error. */
-  installUpdate: () => call<void>("install_update_and_restart"),
+  installUpdate: (onProgress?: (progress: UpdateProgress) => void) =>
+    call<void>("install_update_and_restart", {
+      onProgress: new Channel<UpdateProgress>(onProgress),
+    }),
 
   setAlwaysOnTop: async (enabled: boolean) => accept(await call("set_always_on_top", { enabled })),
 };

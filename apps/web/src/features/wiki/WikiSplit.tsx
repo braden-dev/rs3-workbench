@@ -35,11 +35,12 @@ const readWidth = () => window.innerWidth / remPx();
 
 /**
  * The work, with next to it either its side panel or the wiki, and a line between them to drag.
+ * Without either it has all of the width.
  * How wide they are stays in here, so that dragging renders neither of them again.
  */
 export function WikiSplit({ children, aside }: { children: ReactNode; aside?: ReactNode }) {
   const { isDocked } = useWiki();
-  const { isNarrow, isChatExpanded } = useWorkspace();
+  const { isNarrow, isChatExpanded, isAsideCollapsed } = useWorkspace();
   const [share, setShare] = useState(() => saved(WIKI.key));
   const [asideWidth, setAsideWidth] = useState(() => saved(ASIDE.key));
   const windowWidth = useSyncExternalStore(watchSize, readWidth);
@@ -62,11 +63,12 @@ export function WikiSplit({ children, aside }: { children: ReactNode; aside?: Re
     save(ASIDE.key, value);
   };
   const box = () => workspace.current!.getBoundingClientRect();
+  const layout = isDocked ? "workspace-wiki" : isAsideCollapsed ? "workspace-alone" : "";
   const style = isDocked ? { "--wiki-share": `${wikiShare}%` } : { "--aside-width": `${width}rem` };
   return (
     <div
       ref={workspace}
-      className={isDocked ? "workspace workspace-wiki" : "workspace"}
+      className={`workspace ${layout}`.trim()}
       style={style as CSSProperties}
     >
       {children}
@@ -85,6 +87,7 @@ export function WikiSplit({ children, aside }: { children: ReactNode; aside?: Re
       ) : (
         aside &&
         !isNarrow &&
+        !isAsideCollapsed &&
         !isChatExpanded && (
           <Handle
             key="aside"

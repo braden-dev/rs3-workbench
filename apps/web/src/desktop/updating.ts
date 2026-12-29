@@ -3,10 +3,11 @@
  * moved on. It has the web client built in, so that would mean looking at an old client, possibly
  * for a newer API.
  */
-import { useIsMutating, useMutation, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
+import { useSyncExternalStore } from "react";
 import { api, data } from "../api/client";
-import { useNotify } from "../state/toasts";
-import { desktop, useDesktop } from "./bridge";
+import { notifyAppWide } from "../state/toasts";
+import { desktop, useDesktop, type UpdateProgress } from "./bridge";
 
 export interface Build {
   version: string;
@@ -54,6 +55,8 @@ export function isServerAhead(server: Build, own: Build = OWN_BUILD): boolean {
 
 const APP_UPDATE = ["app-update"];
 const TWO_HOURS = 2 * 60 * 60_000;
+/** A server can be updated a good while before the app that goes with it has been built. */
+const FIVE_MINUTES = 5 * 60_000;
 
 /**
  * Looks for a newer app by itself, whichever workbench is in use. If that fails, only the settings
@@ -83,7 +86,8 @@ export function useUpdate() {
     queryKey: APP_UPDATE,
     queryFn: desktop.checkForUpdate, // which asks GitHub, not the workbench
     staleTime: TWO_HOURS,
-    refetchInterval: TWO_HOURS,
+    refetchInterval: ({ state }) =>
+      isServerUpdated && !state.data?.available ? FIVE_MINUTES : TWO_HOURS,
     refetchIntervalInBackground: true, // where it is for as long as the game covers it
     refetchOnWindowFocus: false,
     retry: false,
@@ -104,15 +108,50 @@ export function useUpdate() {
   };
 }
 
-const INSTALL = ["install-update"];
+/**
+ * How far the update has got that is being installed, if one is. There is one app however many
+ * places show this, and it goes on with it whichever server or person the page turns to meanwhile.
+ */
+let progress: UpdateProgress | null = null;
+const listeners = new Set<() => void>();
 
-/** Ends with the app restarting. It can be started in two places, and both show that it was. */
+function report(next: UpdateProgress | null): void {
+  progress = next;
+  for (const listener of listeners) listener();
+}
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+/**
+ * Ends with the app restarting, or with a message that says why not. That one is for whoever is
+ * there by then, since the page can have turned to another server in the meantime.
+ */
+async function installUpdate(): Promise<void> {
+  if (progress) return;
+  let hasFailed = false;
+  report({ stage: "checking" });
+  try {
+    await desktop.installUpdate((next) => {
+      if (!hasFailed) report(next); // what it was told before it failed can still come after that
+    });
+  } catch (error) {
+    hasFailed = true;
+    report(null);
+    notifyAppWide(error as Error);
+  }
+}
+
+/** It can be started in two places, and both show how it goes. */
 export function useInstallUpdate() {
-  const notify = useNotify();
-  const { mutate } = useMutation({
-    mutationKey: INSTALL,
-    mutationFn: desktop.installUpdate,
-    onError: (error) => notify(error),
-  });
-  return { install: () => mutate(), isInstalling: useIsMutating({ mutationKey: INSTALL }) > 0 };
+  const current = useSyncExternalStore(subscribe, () => progress);
+  return { install: () => void installUpdate(), progress: current, isInstalling: current !== null };
+}
+
+/** Of the download, from 0 to 100. Null when that can't be said, or for anything else. */
+export function percentOf(progress: UpdateProgress): number | null {
+  if (progress.stage !== "downloading" || !progress.total) return null;
+  return Math.min(100, Math.floor((progress.downloaded / progress.total) * 100));
 }

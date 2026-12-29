@@ -102,8 +102,8 @@ export function WikiReaderProvider({ children }: { children: ReactNode }) {
   const showAside = useCallback(() => {
     opener.current = null; // going on from there, not from the link that was followed
     setWikiShown(false);
-    if (isNarrow) setAsideOpen(true); // it is a drawer there, and otherwise in view already
-  }, [isNarrow, setWikiShown, setAsideOpen]);
+    setAsideOpen(true);
+  }, [setWikiShown, setAsideOpen]);
   const read = useCallback(
     (place: Place, opening: Opening) => {
       if (opening === "here") change({ type: "read", place });
@@ -119,7 +119,8 @@ export function WikiReaderProvider({ children }: { children: ReactNode }) {
     if (!isOpen) return;
     panel.current?.focus({ preventScroll: true });
     return () => {
-      const others = [".wiki-reopen", ".aside-toggle"].map((name) => document.querySelector(name));
+      const names = [".wiki-reopen", ".aside-toggle", ".aside-restore"];
+      const others = names.map((name) => document.querySelector(name));
       const targets = [opener.current, ...others];
       for (const target of targets) {
         if (document.activeElement && document.activeElement !== document.body) return;

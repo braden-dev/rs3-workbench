@@ -1,25 +1,18 @@
-/* The chat: its messages scroll, and all around them stays where it is. */
+/* The chat: its messages scroll, and all around them stays where it is. It has all of the side
+   panel, with the question at the bottom also while there is nothing above it. */
 
 .ask {
   container-type: inline-size;
   display: flex;
-  flex: none;
+  flex: 1 0 auto;
   flex-direction: column;
   gap: 0.6rem;
-  min-height: 0;
 }
 
 .ask[data-active] {
   flex: 1 1 0;
   /* On a low window the side panel scrolls instead. */
   min-height: min(20rem, 100%);
-}
-
-/* What was looked up and what is said about it get about as much room. */
-@media (width >= 54rem) {
-  .aside:has(> .ask[data-active]) > .inspector {
-    max-height: 45%;
-  }
 }
 
 .ask > * {
@@ -86,6 +79,7 @@
 
 .ask-form {
   display: flex;
+  margin-block-start: auto;
   align-items: flex-end;
   gap: 0.5rem;
 }

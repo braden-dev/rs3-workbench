@@ -6,6 +6,7 @@ import { formatAgo, MODE_ABBREVIATIONS, MODE_LABELS, useNow } from "../../ui/for
 import { Icon } from "../../ui/icons";
 import { useAssistant } from "../chat/enabled";
 import { useGroups } from "../settings/groups";
+import { useWiki } from "../wiki/WikiReader";
 import { PulseBar } from "./PulseBar";
 import { Tabs } from "./Tabs";
 
@@ -57,8 +58,8 @@ export function TopBar() {
         {!isNarrow && <Tabs />}
         <div className="topbar-end">
           <DesktopControls />
-          <AssistantToggle />
           <SyncStats />
+          <AsideRestore />
         </div>
       </header>
       {/* Outside of it, because only the header stays in view on wide screens. */}
@@ -67,19 +68,21 @@ export function TopBar() {
   );
 }
 
-/** The quick way to what is in Settings as well. */
-function AssistantToggle() {
-  const [isOn, setOn] = useAssistant();
+/** Where the side panel was, once it is put away. The wiki in its place has a button for it too. */
+function AsideRestore() {
+  const { isAsideCollapsed, setAsideOpen } = useWorkspace();
+  const { isDocked } = useWiki();
+  const [isAssistantOn] = useAssistant();
+  if (!isAsideCollapsed || isDocked) return null;
   return (
     <button
       type="button"
-      className="icon-button assistant-toggle"
-      aria-label="AI Assistant"
-      aria-pressed={isOn}
-      title={isOn ? "Hide the AI assistant" : "Show the AI assistant"}
-      onClick={() => setOn(!isOn)}
+      className="icon-button aside-restore"
+      aria-label="Show the side panel"
+      title={isAssistantOn ? "Show Lookup & AI" : "Show Lookup"}
+      onClick={() => setAsideOpen(true)}
     >
-      <Icon name="sparkles" />
+      <Icon name="panel-right" />
     </button>
   );
 }
