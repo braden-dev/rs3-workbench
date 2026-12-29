@@ -386,6 +386,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
     fn only_a_running_appimage_replaces_itself() {
         let folder = tempfile::tempdir().unwrap();
         let file = folder.path().join("RS3 Workbench.AppImage");
