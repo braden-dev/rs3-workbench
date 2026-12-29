@@ -54,7 +54,9 @@ export function isServerAhead(server: Build, own: Build = OWN_BUILD): boolean {
 }
 
 const APP_UPDATE = ["app-update"];
-const TWO_HOURS = 2 * 60 * 60_000;
+const THIRTY_MINUTES = 30 * 60_000;
+const FIFTEEN_MINUTES = 15 * 60_000;
+const TEN_MINUTES = 10 * 60_000;
 /** A server can be updated a good while before the app that goes with it has been built. */
 const FIVE_MINUTES = 5 * 60_000;
 
@@ -78,18 +80,18 @@ export function useUpdate() {
       return build;
     },
     enabled: isRemote,
-    staleTime: 10 * 60_000,
-    refetchInterval: 30 * 60_000,
+    staleTime: FIVE_MINUTES,
+    refetchInterval: TEN_MINUTES,
   }).data;
   const isServerUpdated = isRemote && !!server && isServerAhead(server);
   const check = useQuery({
     queryKey: APP_UPDATE,
     queryFn: desktop.checkForUpdate, // which asks GitHub, not the workbench
-    staleTime: TWO_HOURS,
+    staleTime: FIFTEEN_MINUTES,
     refetchInterval: ({ state }) =>
-      isServerUpdated && !state.data?.available ? FIVE_MINUTES : TWO_HOURS,
+      isServerUpdated && !state.data?.available ? FIVE_MINUTES : THIRTY_MINUTES,
     refetchIntervalInBackground: true, // where it is for as long as the game covers it
-    refetchOnWindowFocus: false,
+    refetchOnWindowFocus: true, // only runs when stale (>15 min), so alt-tabbing stays quiet
     retry: false,
     retryOnMount: false, // or opening the settings would replace what went wrong
   });

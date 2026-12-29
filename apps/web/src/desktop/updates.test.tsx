@@ -423,21 +423,33 @@ async function showUpdates() {
 const MINUTE = 60_000;
 const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 
-test("it looks again every two hours, seen or not, and keeps what it knows if that fails", async () => {
+test("it looks again every 30 minutes, keeps what it knows on failure, and re-checks on focus only when stale", async () => {
   app.mode = "local";
   await showUpdates();
   const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
-  document.dispatchEvent(new Event("visibilitychange"));
-  await pass(119 * MINUTE);
+  window.dispatchEvent(new Event("visibilitychange"));
+  // Focusing within the 15-minute stale window does not spam GitHub.
+  await pass(10 * MINUTE);
+  visibility.mockReturnValue("visible");
+  act(() => void window.dispatchEvent(new Event("visibilitychange")));
+  await pass(MINUTE);
   expect(called("check_for_update")).toHaveLength(1);
+  // Once stale (>15 min), returning to the window triggers a fresh check.
+  visibility.mockReturnValue("hidden");
+  window.dispatchEvent(new Event("visibilitychange"));
+  await pass(5 * MINUTE);
+  visibility.mockReturnValue("visible");
+  act(() => void window.dispatchEvent(new Event("visibilitychange")));
+  await waitFor(() => expect(called("check_for_update")).toHaveLength(2));
+  // Even while hidden behind the game, the 30-minute timer checks and preserves known updates on error.
+  visibility.mockReturnValue("hidden");
+  window.dispatchEvent(new Event("visibilitychange"));
+  await pass(29 * MINUTE);
+  expect(called("check_for_update")).toHaveLength(2);
   app.update = offline();
   await pass(2 * MINUTE);
-  expect(called("check_for_update")).toHaveLength(2);
+  expect(called("check_for_update")).toHaveLength(3);
   screen.getByRole("button", { name: "Install 99.0.0 & restart" });
-  visibility.mockReturnValue("visible");
-  act(() => void document.dispatchEvent(new Event("visibilitychange")));
-  await pass(MINUTE);
-  expect(called("check_for_update")).toHaveLength(2); // a look at the window is no reason
 });
 
 test.each<[string, () => typeof app.update]>([
@@ -465,7 +477,7 @@ test.each<[string, () => typeof app.update]>([
   await pass(5 * MINUTE);
   screen.getByRole("button", { name: "Install 99.0.0 & restart" });
   expect(called("check_for_update")).toHaveLength(5);
-  await pass(118 * MINUTE);
+  await pass(28 * MINUTE);
   expect(called("check_for_update")).toHaveLength(5);
   await pass(3 * MINUTE);
   expect(called("check_for_update")).toHaveLength(6);
@@ -476,30 +488,30 @@ test("it is in no hurry any more once the server is back at the version of the a
   app.update = NEWEST;
   await showUpdates();
   await screen.findByText("Server updated");
-  await pass(29 * MINUTE);
+  await pass(9 * MINUTE);
   const before = called("check_for_update").length;
-  expect(before).toBe(6);
+  expect(before).toBe(2);
   app.health = { status: "ok", ...OWN_BUILD };
   await pass(2 * MINUTE); // in which the server is asked, and perhaps GitHub just before that
   expect(screen.queryByText("Server updated")).toBeNull();
   const after = called("check_for_update").length;
   expect(after).toBeLessThanOrEqual(before + 1);
-  await pass(110 * MINUTE);
+  await pass(24 * MINUTE);
   expect(called("check_for_update")).toHaveLength(after);
 });
 
 test("it looks at once when the server moves on, and once for that", async () => {
   app.update = NEWEST;
   await showUpdates();
-  await pass(35 * MINUTE);
+  await pass(9 * MINUTE);
   expect(called("check_for_update")).toHaveLength(1);
   app.health = { status: "ok", ...NEWER };
   app.update = READY;
-  await pass(30 * MINUTE);
+  await pass(2 * MINUTE);
   screen.getByText("Server updated");
   screen.getByRole("button", { name: "Install 99.0.0 & restart" });
   expect(called("check_for_update")).toHaveLength(2);
-  await pass(35 * MINUTE); // which asks the server once more
+  await pass(12 * MINUTE); // which asks the server once more
   expect(called("check_for_update")).toHaveLength(2);
 });
 

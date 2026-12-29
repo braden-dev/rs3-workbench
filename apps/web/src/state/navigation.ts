@@ -83,7 +83,7 @@ export function useNavigation(view: View, restore: (view: View) => void): Naviga
     const move = (event: KeyboardEvent | MouseEvent, back: boolean) => {
       const { index, views } = stack.current;
       if (event.defaultPrevented || !views[index + (back ? -1 : 1)]) return;
-      if (document.querySelector("[role='dialog']")) return;
+      if (document.querySelector("dialog[open], [role='dialog']")) return;
       event.preventDefault();
       if (back) history.back();
       else history.forward();

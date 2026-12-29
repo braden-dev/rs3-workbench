@@ -67,7 +67,7 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           pnpm typecheck
-          pnpm test
+          pnpm test -- --maxWorkers=2
           pnpm build
 
   build:

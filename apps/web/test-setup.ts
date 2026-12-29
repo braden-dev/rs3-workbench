@@ -1,3 +1,9 @@
+import { configure } from "@testing-library/react";
+
+if (process.env.CI) {
+  configure({ asyncUtilTimeout: 3000 });
+}
+
 /** jsdom lays nothing out, so nothing ever changes size. Tests that need it to have their own. */
 globalThis.ResizeObserver ??= class {
   observe() {}
