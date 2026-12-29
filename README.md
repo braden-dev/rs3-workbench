@@ -296,19 +296,18 @@ Raise the version everywhere it stands. A test fails if one was missed: `apps/ap
 Always raise it, even for a small fix. Copies that have a version don't look at it again, and packages may
 be cached for a year, so never replace what is published under a tag, or add to it later.
 
-**Linux and Windows, with GitHub Actions.** Push a tag with that version. The workflow builds the
-packages (`.AppImage`, `.rpm`, `-setup.exe` and `.msi`), signs all but the `.rpm`, and drafts a release with
-them and `latest.json`. Nobody else sees a draft. Look at it, then publish it, which is when installed
-copies hear of it:
+**Linux and Windows, with GitHub Actions.** Push a tag with that version. The workflow runs full API,
+Web, Windows filename-collision, and OpenAPI verification first, then builds and signs the packages
+(`.AppImage`, `.rpm`, `-setup.exe` and `.msi`), runs sidecar and Rust tests on both OSes, verifies every
+signature, and publishes the release automatically as Latest with `latest.json`:
 
 ```sh
-git tag v0.6.0 && git push origin v0.6.0
-gh release edit v0.6.0 --draft=false --latest   # once the workflow is done
+git tag v0.7.0 && git push origin v0.7.0
 ```
 
 The workflow needs the secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. It
 stops if `TAURI_UPDATER_PUBKEY`, which is optional, isn't the key in `tauri.conf.json`, or if a package
-was signed with another one. Without the secrets it builds unsigned packages and drafts nothing.
+was signed with another one. Without the secrets it builds unsigned packages and publishes nothing.
 
 **Linux alone, on this computer.** The key is only given to the second command, which packages what the
 first one built:

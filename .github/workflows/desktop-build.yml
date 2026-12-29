@@ -3,6 +3,7 @@ name: Desktop app
 on:
   workflow_dispatch:
   push:
+    branches: ["main"]
     tags: ["v*"]
 
 permissions:
@@ -13,8 +14,66 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  verify:
+    name: Verify API & Web
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: apps/*/pnpm-lock.yaml
+      - uses: astral-sh/setup-uv@v6
+
+      - name: Check Windows case-insensitive filename collisions
+        run: |
+          python3 - <<'PY'
+          import collections, os, sys
+          by_dir = collections.defaultdict(list)
+          for root, dirs, files in os.walk("apps"):
+              dirs[:] = [d for d in dirs if d not in ("node_modules", ".venv", "target", "dist", "__pycache__")]
+              for name in files:
+                  stem, ext = os.path.splitext(name)
+                  if ext in (".ts", ".tsx", ".js", ".jsx", ".py"):
+                      by_dir[(root, stem.lower())].append(name)
+          collisions = {k: v for k, v in by_dir.items() if len(v) > 1}
+          if collisions:
+              for (root, _), names in sorted(collisions.items()):
+                  print(f"Case-colliding module names in {root}: {names}", file=sys.stderr)
+              sys.exit(1)
+          PY
+
+      - name: Lint and test API
+        working-directory: apps/api
+        run: |
+          uv sync --frozen
+          uv run ruff check .
+          uv run ruff format --check .
+          uv run pytest -q
+
+      - name: Check OpenAPI schema matches code
+        working-directory: apps/web
+        run: |
+          uv run --project ../api rs3-workbench-openapi > /tmp/openapi.current.json
+          diff -u openapi.json /tmp/openapi.current.json
+
+      - name: Typecheck, test, and build Web
+        working-directory: apps/web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm typecheck
+          pnpm test
+          pnpm build
+
   build:
     name: ${{ matrix.name }}
+    needs: verify
+    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
     outputs:
       is_signed: ${{ steps.signing.outputs.is_signed }}
     runs-on: ${{ matrix.runner }}
@@ -131,11 +190,11 @@ jobs:
           path: ${{ matrix.packages }}
           if-no-files-found: error
 
-  # Installed copies look at the newest release that is published, so they see this one only once
-  # someone has published the draft. This also makes sure that all that copies can update to
-  # carries a valid signature, made with the key that the app knows. The RPM isn't signed.
+  # Installed copies look at the newest release that is published. This job runs only after
+  # `verify` and both Linux and Windows builds + sidecar smoke tests + Cargo tests succeed,
+  # checks every signature via collect_release.py, and publishes atomically as Latest.
   release:
-    name: Draft release
+    name: Publish release
     needs: build
     if: github.ref_type == 'tag' && needs.build.outputs.is_signed == 'true'
     runs-on: ubuntu-latest
@@ -154,9 +213,9 @@ jobs:
           uv run --project apps/api --locked --only-group release
           python apps/desktop/scripts/collect_release.py
           "$GITHUB_REF_NAME" built release
-      - name: Draft the release
+      - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: >-
           gh release create "$GITHUB_REF_NAME" release/*
-          --draft --verify-tag --generate-notes --title "RS3 Workbench $GITHUB_REF_NAME"
+          --latest --verify-tag --generate-notes --title "RS3 Workbench $GITHUB_REF_NAME"
