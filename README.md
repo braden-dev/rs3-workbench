@@ -23,6 +23,14 @@ A cross-platform (Linux Wayland, Windows, mobile PWA) companion workbench for **
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full design.
 
+## Notes & Goal Plans
+
+Choose **Notes → + New note** for a private Markdown note, or **Plan from quest / milestone** to start with saved requirements. **Save to note…** adds a step from a quest, skill, milestone, item or Wiki page. Pin plans you use often. **Do next** skips locked steps. Character sync updates quest and skill progress. Each skill step has its own level or XP target. **Set skill goal** copies that target to Skilling.
+
+Type `[[` to search locally. Try `[[quest:Chef's Assistant]]`, `[[skill:Cooking]]`, `[[item:Bucket of milk]]`, `[[place:Varrock]]` or `[[wiki:Cooking]]`. Pick a note to insert its permanent ID as `[[note:<id>|Title]]`. **Mentioned in** shows the notes that link here. A sub-note with steps completes when all its steps do. Check empty sub-notes and ordinary tasks yourself. Item steps stay manual until you choose **+ Wishlist**.
+
+Notes belong to one character, including on Group Ironman. When you use Ask AI, the configured provider can read relevant notes for this character, including archived ones. Review proposed changes before choosing **Apply**. **Undo** protects later edits. Workspace migration `0008` adds these tables automatically and leaves existing quest checklists alone.
+
 ## Desktop app
 
 For Linux (`.rpm`, `.AppImage`) and Windows (`.exe` installer, `.msi`). It needs no Python, Docker or
@@ -30,11 +38,11 @@ terminal. Get a package from the [newest release](https://github.com/braden-dev/
 [build it](#building-the-desktop-app).
 
 ```sh
-sudo dnf install ./RS3-Workbench-0.10.0-1.x86_64.rpm                            # Fedora
-chmod +x RS3*.AppImage && ./RS3-Workbench_0.10.0_amd64.AppImage                 # any other Linux
+sudo dnf install ./RS3-Workbench-0.11.0-1.x86_64.rpm                            # Fedora
+chmod +x RS3*.AppImage && ./RS3-Workbench_0.11.0_amd64.AppImage                 # any other Linux
 ```
 
-On Windows, run `RS3-Workbench_0.10.0_x64-setup.exe`. It has no certificate that Windows knows, so
+On Windows, run `RS3-Workbench_0.11.0_x64-setup.exe`. It has no certificate that Windows knows, so
 SmartScreen warns you the first time: **More info**, then **Run anyway**.
 
 It has two modes. Switch under **Settings › Desktop & Connection**, or with the connection
@@ -306,7 +314,7 @@ Web, Windows filename-collision, and OpenAPI verification first, then builds and
 signature, and publishes the release automatically as Latest with `latest.json`:
 
 ```sh
-git tag v0.10.0 && git push origin v0.10.0
+git tag v0.11.0 && git push origin v0.11.0
 ```
 
 The workflow needs the secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. It
@@ -326,8 +334,8 @@ TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$(cat ~/.tauri/rs3-workbench.key.pass)" \
   pnpm tauri bundle --bundles rpm,appimage --config "$signed"
 cd ../..
 uv run --project apps/api python apps/desktop/scripts/collect_release.py --allow-partial \
-  v0.10.0 apps/desktop/src-tauri/target/release/bundle release
-gh release create v0.10.0 release/* --verify-tag --title "RS3 Workbench v0.10.0"
+  v0.11.0 apps/desktop/src-tauri/target/release/bundle release
+gh release create v0.11.0 release/* --verify-tag --title "RS3 Workbench v0.11.0"
 ```
 
 Such a release has nothing for Windows: copies there say so until there is one that does. And an AppImage
@@ -361,15 +369,15 @@ On the server, next to `docker-compose.yml`:
 4. `docker compose up -d --build`
 
 `/releases/` needs no sign-in, because the updater can't sign in: **whoever can reach the server can
-download the app.** Only `latest.json` and the packages in folders such as `v0.10.0` are handed out,
+download the app.** Only `latest.json` and the packages in folders such as `v0.11.0` are handed out,
 whatever else is in there. If a proxy in front of the server signs people in, it has to let `/releases/`
 through, and `RS3WB_ALLOWED_HOSTS` has to list the name the app uses, such as `rs3.bradenk.dev`.
 
 Then, for each release, once it is published on GitHub:
 
 ```sh
-gh release download v0.10.0 --dir release
-uv run --project apps/api python apps/desktop/scripts/publish_homelab.py v0.10.0 release
+gh release download v0.11.0 --dir release
+uv run --project apps/api python apps/desktop/scripts/publish_homelab.py v0.11.0 release
 ```
 
 The server then has the packages too, but its `latest.json` still names those on GitHub. For one that

@@ -15,6 +15,8 @@ from rs3_workbench.core.view import View
 from rs3_workbench.llm.chat import ChatEvent, LookupSubject
 from rs3_workbench.llm.proposals import ExecutionResult
 from rs3_workbench.llm.threads import ChatThread, ThreadMessage
+from rs3_workbench.modules.notes import store
+from rs3_workbench.modules.notes.models import Key
 
 router = APIRouter(prefix="/chat", tags=["chat"])
 
@@ -33,6 +35,7 @@ class ChatRequest(BaseModel):
     # The run on screen, so "what's next?" means something.
     run_id: str | None = None
     quest_page: str | None = Field(None, min_length=1, max_length=150, pattern=r"\S")
+    note_id: Key | None = None
     lookup_subject: LookupSubject | None = None
 
 
@@ -102,6 +105,9 @@ async def stream(
     Whatever is wrong with the request itself is answered with an ordinary error instead.
     Closing the connection stops the model; what there was of the answer is kept.
     """
+    if body.note_id:
+        with services.workspace.read() as conn:
+            store.require(conn, ctx.account.id, body.note_id)
     profile = services.providers.profile()
     provider = services.providers.adapter(profile)
     turn = await asyncio.to_thread(
@@ -111,6 +117,7 @@ async def stream(
         thread_id=body.thread_id,
         run_id=body.run_id,
         quest_page=body.quest_page,
+        note_id=body.note_id,
         subject=body.lookup_subject,
     )
     work = services.start_background(

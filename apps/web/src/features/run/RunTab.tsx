@@ -1,3 +1,4 @@
+import { SaveToNote } from "../notes/SaveToNote";
 import { useQuests } from "../../api/hooks";
 import { useWorkspace } from "../../state/workspace";
 import { Pending } from "../../ui/bits";
@@ -31,6 +32,7 @@ export function RunTab() {
     else if (linked) open(linked);
     else openRun(run?.parent_run_id ?? null);
   };
+  const questTarget = questPage ?? (view?.module_id === "quests" ? view.target_entity : null);
   const completed = quests.data?.some((q) => q.page === view?.target_entity && q.progress === "COMPLETED");
   return (
     <>
@@ -38,6 +40,7 @@ export function RunTab() {
         <button type="button" className="quiet" onClick={() => openRun(null)}>
           <Icon name="arrow-left" /> All quests
         </button>
+        {questTarget && <SaveToNote kind="quest" name={questTarget} />}
         {others.map((other) => (
           <button type="button" className="filter" key={other.id} onClick={() => open(other)}>
             {other.title} {other.steps_checked}/{other.steps_total}

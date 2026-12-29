@@ -1,3 +1,4 @@
+import { SaveToNote } from "../notes/SaveToNote";
 import {
   createContext,
   memo,
@@ -7,7 +8,6 @@ import {
   useId,
   useLayoutEffect,
   useMemo,
-  useReducer,
   useRef,
   useState,
   type MouseEvent,
@@ -37,9 +37,7 @@ import {
 import { ID_PREFIX, sanitise } from "./sanitise";
 import {
   activeTab,
-  changeTabs,
   MAX_TABS,
-  NO_TABS,
   placeOf,
   type TabAction,
   type WikiTab,
@@ -87,7 +85,7 @@ export function useWiki(): WikiState {
 export function WikiReaderProvider({ children }: { children: ReactNode }) {
   const { isNarrow, isWikiShown, setWikiShown, setAsideOpen } = useWorkspace();
   const notify = useNotify();
-  const [state, change] = useReducer(changeTabs, NO_TABS);
+  const { wikiTabs: state, changeWikiTabs: change } = useWorkspace();
   const [scrolledTo] = useState(() => new WeakMap<Place, number>());
   const panel = useRef<HTMLElement>(null);
   const hadFocus = useRef(false);
@@ -366,6 +364,7 @@ function Reader({ tab, isModal }: { tab: WikiTab | undefined; isModal: boolean }
           <p className="wiki-home muted">Search for an item, quest or activity, or press Enter to open a page by title.</p>
         ) : article ? (
           <>
+            <SaveToNote kind="wiki" name={article.page} />
             <Article article={article} onRead={follow} />
             <Source article={article} />
           </>

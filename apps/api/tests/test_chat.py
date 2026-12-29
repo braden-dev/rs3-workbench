@@ -103,7 +103,14 @@ def test_what_the_evidence_does_not_support_is_taken_back(
     (replaced,) = of(events, "replace_text")
     assert replaced["text"] == f"Smith it yourself [E1].\n\n{PARTLY_WITHHELD}"
     assert answer_of(events)["content"] == replaced["text"]
-    assert "998" not in json.dumps(player.get(f"/chat/threads/{events[0]['thread']['id']}"))
+    # Random message and thread UUIDs can themselves contain the digits 998.
+    saved = player.get(f"/chat/threads/{events[0]['thread']['id']}")
+    assert "998" not in json.dumps(
+        [
+            {key: value for key, value in message.items() if key not in ("id", "reply_to_id")}
+            for message in saved["messages"]
+        ]
+    )
 
 
 @pytest.mark.parametrize("disguise", ["&#57;98", "9&#x39;8", "**9**98", "9&zwnj;98"])
@@ -1056,7 +1063,7 @@ def test_an_older_workspace_gets_the_tables_and_keeps_everything(
     assert player.get("/feedback") == {"open_count": 0, "reports": []}
     thread = chat(player, "Hello?", run_id="r")[0]["thread"]["id"]
     assert player.get(f"/chat/threads/{thread}")["thread"]["run_id"] == "r"
-    (backup,) = (tmp_path / "data" / "backups").glob("*-pre-v7-*.db")
+    (backup,) = (tmp_path / "data" / "backups").glob("*-pre-v8-*.db")
     with contextlib.closing(sqlite3.connect(backup)) as copy:
         assert copy.execute("SELECT count(*) FROM accounts").fetchone() == (1,)
 

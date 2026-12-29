@@ -10,6 +10,11 @@ interface Release {
 
 export const releases: [Release, ...Release[]] = [
   {
+    version: "0.11.0",
+    Added: "Keep personal notes for each character. Turn a quest or milestone into a plan, link other notes with [[, and see what to do next as your stats change.",
+    Improved: "Save quests, skills, items and Wiki pages to notes. Ask AI can read your plans and suggest edits for you to review, apply or undo.",
+  },
+  {
     version: "0.10.0",
     Added: "Open any quest without starting a checklist. Tick a step, pin a reminder or choose Track quest to save it in My quests. Keep custom checklists there too.",
     Improved: "Switch freely between quests and their prerequisites. Choose I’m here to jump ahead and mark earlier steps done. Stop tracking keeps your notes and progress available under Archived.",

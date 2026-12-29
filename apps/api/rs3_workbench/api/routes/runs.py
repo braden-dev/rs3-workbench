@@ -22,6 +22,18 @@ class CustomRun(BaseModel):
     target_entity: str | None = None
     steps: list[str] = Field(default_factory=list, max_length=200)
 
+    @field_validator("title", "target_entity")
+    @classmethod
+    def _valid_text(cls, value: str | None) -> str | None:
+        return _utf8(value)
+
+    @field_validator("steps")
+    @classmethod
+    def _valid_steps(cls, steps: list[str]) -> list[str]:
+        for step in steps:
+            _utf8(step)
+        return steps
+
     def to_draft(self) -> RunDraft:
         return RunDraft(
             module_id="core",

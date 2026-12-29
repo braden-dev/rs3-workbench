@@ -413,12 +413,12 @@ test("a multipart page shows status and tracking and opens a completed part read
   expect(requests("GET /api/runs/run-1")).toHaveLength(1);
 });
 
-test("the five workspace tabs keep the quest filters when switching", async () => {
+test("the six workspace tabs keep the quest filters when switching", async () => {
   show();
   await waitFor(() => expect(listed()).toHaveLength(6));
   const tabs = screen.getByRole("navigation", { name: "Workspace" });
   expect([...tabs.querySelectorAll("[data-tab]:not(.aside-toggle)")].map((el) => el.textContent))
-    .toEqual(["Quests", "Skilling", "Items", "Routines", "Settings"]);
+    .toEqual(["Quests", "Skilling", "Items", "Routines", "Notes", "Settings"]);
   const open = (name: string) => fireEvent.click(within(tabs).getByRole("button", { name }));
   const current = () => tabs.querySelector("[aria-current=page]")?.textContent;
   expect(current()).toBe("Quests");

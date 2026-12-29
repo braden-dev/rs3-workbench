@@ -10,7 +10,7 @@ from rs3_workbench.errors import ForbiddenError, UpstreamError
 from rs3_workbench.llm.orchestrator import AskResult
 from rs3_workbench.llm.proposals import ExecutionResult
 from rs3_workbench.llm.registry import LlmProfile, ProfileDraft
-from rs3_workbench.llm.schemas import ActionProposal, ModelInfo, ProviderHealth
+from rs3_workbench.llm.schemas import ActionProposal, ModelInfo, ProposalId, ProviderHealth
 
 router = APIRouter(tags=["ai"])
 
@@ -25,7 +25,7 @@ class AskRequest(BaseModel):
 
 
 class UndoRequest(BaseModel):
-    proposal_id: str
+    proposal_id: ProposalId
     # As returned when it was applied. Not the latest version: that would hide later edits.
     post_apply_version: int
 

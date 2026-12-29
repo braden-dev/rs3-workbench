@@ -10,9 +10,10 @@ import {
   type RefObject,
 } from "react";
 import { useNavigation, type Navigation } from "./navigation";
+import { changeTabs, NO_TABS, restoreVisit, type TabAction, type WikiTabs } from "../features/wiki/tabs";
 import { INITIAL_VIEW, type QuestView } from "../features/run/quests";
 
-export type Tab = "run" | "skilling" | "items" | "routines" | "settings";
+export type Tab = "run" | "skilling" | "items" | "routines" | "notes" | "settings";
 export type AsidePanel = "lookup" | "ask";
 
 const MAX_RECENT_ITEMS = 8;
@@ -29,6 +30,8 @@ export type Subject =
 
 interface WorkspaceState extends Navigation {
   tab: Tab;
+  noteId: string | null;
+  openNote: (id: string | null) => void;
   setTab: (tab: Tab) => void;
   /** Custom checklists and explicit copies use an id. Ordinary quest pages keep their identity when tracked. */
   runId: string | null;
@@ -74,6 +77,8 @@ interface WorkspaceState extends Navigation {
   setChatExpanded: (isExpanded: boolean) => void;
   /** Whether the wiki is to be seen, if any of it is open. Beside the work it takes the place of
    * the side panel, so what is meant for that one puts it away. */
+  wikiTabs: WikiTabs;
+  changeWikiTabs: (action: TabAction) => void;
   isWikiShown: boolean;
   setWikiShown: (isShown: boolean) => void;
 }
@@ -104,6 +109,7 @@ function CharacterWorkspace({ children, selectedSkill, selectSkill }: {
 } & Pick<WorkspaceState, "selectedSkill" | "selectSkill">) {
   const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
   const [tab, showTab] = useState<Tab>("run");
+  const [noteId, setNoteId] = useState<string | null>(null);
   const [runId, setRunId] = useState<string | null>(null);
   const [trail, setTrail] = useState<Subject[]>([]);
   const [isAsideOpen, setDrawerOpen] = useState(false);
@@ -118,6 +124,10 @@ function CharacterWorkspace({ children, selectedSkill, selectSkill }: {
   const [selectedItem, setSelectedItem] = useState<string | null>(null);
   const [itemSearchText, setItemSearchText] = useState("");
   const [recentItems, setRecentItems] = useState<string[]>([]);
+  const [wikiTabs, setWikiTabs] = useState(NO_TABS);
+  const changeWikiTabs = useCallback((action: TabAction) => {
+    setWikiTabs(state => changeTabs(state, action));
+  }, []);
   const [isWikiShown, setWikiShown] = useState(false);
   const isNarrow = useSyncExternalStore(watchWidth, readIsNarrow);
   const tabFocus = useRef<string | null>(null);
@@ -127,6 +137,12 @@ function CharacterWorkspace({ children, selectedSkill, selectSkill }: {
     // Its top is what was asked for, also when it's the tab already on screen.
     document.documentElement.scrollTop = 0;
   }, []);
+  const openNote = useCallback((id: string | null) => {
+    setNoteId(id);
+    setTab("notes");
+    setWikiShown(false);
+    setDrawerOpen(false);
+  }, [setTab]);
   const openRun = useCallback((id: string | null) => {
     setRunId(id);
     setQuestPage(null);
@@ -176,9 +192,13 @@ function CharacterWorkspace({ children, selectedSkill, selectSkill }: {
   const closeInspector = useCallback(() => setTrail([]), []);
 
   const { hasBack, hasForward, rememberSkill } = useNavigation(
-    { tab, runId, questPage, neededFor, questView, selectedSkill, selectedItem, itemSearchText },
+    {
+      tab, noteId, wiki: isWikiShown ? wikiTabs : null,
+      runId, questPage, neededFor, questView, selectedSkill, selectedItem, itemSearchText,
+    },
     useCallback((view) => {
       setTab(view.tab);
+      setNoteId(view.noteId);
       setRunId(view.runId);
       setQuestPage(view.questPage);
       setNeededFor(view.neededFor);
@@ -187,7 +207,9 @@ function CharacterWorkspace({ children, selectedSkill, selectSkill }: {
       setSelectedItem(view.selectedItem);
       setItemSearchText(view.itemSearchText);
       setDrawerOpen(false);
-      setWikiShown(false);
+      const visit = view.wiki;
+      if (visit) setWikiTabs(current => restoreVisit(current, visit));
+      setWikiShown(!!view.wiki);
     }, [setTab, selectSkill]),
   );
 
@@ -197,6 +219,8 @@ function CharacterWorkspace({ children, selectedSkill, selectSkill }: {
       hasForward,
       rememberSkill,
       tab,
+      noteId,
+      openNote,
       setTab,
       runId,
       openRun,
@@ -228,6 +252,8 @@ function CharacterWorkspace({ children, selectedSkill, selectSkill }: {
       setAsidePanel,
       isChatExpanded,
       setChatExpanded,
+      wikiTabs,
+      changeWikiTabs,
       isWikiShown,
       setWikiShown,
     }),
@@ -236,6 +262,8 @@ function CharacterWorkspace({ children, selectedSkill, selectSkill }: {
       hasForward,
       rememberSkill,
       tab,
+      noteId,
+      openNote,
       setTab,
       runId,
       openRun,
@@ -262,6 +290,8 @@ function CharacterWorkspace({ children, selectedSkill, selectSkill }: {
       asidePanel,
       setAsidePanel,
       isChatExpanded,
+      wikiTabs,
+      changeWikiTabs,
       isWikiShown,
     ],
   );

@@ -25,7 +25,7 @@ from fractions import Fraction
 from typing import Literal
 
 from rs3_workbench.core.skills import SKILLS, canonical_skill
-from rs3_workbench.llm.tool_registry import EvidenceCard
+from rs3_workbench.llm.tool_registry import EvidenceCard, PlanFacts
 
 Kind = Literal["plain", "label", "coins", "level", "percent", "odds", "vague"]
 
@@ -121,6 +121,7 @@ def ground(text: str, evidence: Iterable[EvidenceCard], asked: str = "") -> Grou
     """
     cards = list(evidence)
     facts = {card.id: _facts(card) for card in cards}
+    plans = {c.id: c._plan for c in cards if c.kind == "note" and c._plan is not None}
     echoed = {claim.value for claim in find_claims(asked) if claim.kind == "label"}
     quests = _Quests(quest for claims in facts.values() for c in claims for quest in c.quests)
     for card in cards:  # those about one quest, by their title
@@ -143,7 +144,7 @@ def ground(text: str, evidence: Iterable[EvidenceCard], asked: str = "") -> Grou
                 if orphaned:
                     withheld += 1
                     continue
-                if _is_supported(sentence, nearby, facts, echoed, quests):
+                if _is_supported(sentence, nearby, facts, echoed, quests, plans):
                     kept.append(sentence)
                     lost_lead = False
                 else:
@@ -186,6 +187,7 @@ def _is_supported(
     facts: dict[str, list[Claim]],
     echoed: set[Fraction],
     quests: "_Quests",
+    plans: dict[str, PlanFacts],
 ) -> bool:
     own = _cited_ids(sentence)
     if any(card_id not in facts for card_id in own):
@@ -200,11 +202,39 @@ def _is_supported(
     ids = own or nearby
     if any(card_id not in facts for card_id in ids):
         return False
+    if any(i in plans and _plan_supports(sentence, plans[i]) for i in own):
+        return True
     known = [fact for card_id in ids for fact in facts[card_id]]
     return all(claim.is_backed_by_any(known) for claim in claims)
 
 
+def _plan_supports(sentence: str, plan: PlanFacts) -> bool:
+    """Match the entire cited plan statement. Never add targets to general game facts."""
+    text = _CITATION.sub("", sentence).replace("*", "").strip().rstrip(".!").strip()
+    progress = re.fullmatch(
+        r"(?:you have |plan progress:? )?(\d+)(?: of |\s*/\s*)(\d+)"
+        r" steps? (?:done|complete|completed)",
+        text,
+        re.IGNORECASE,
+    )
+    if progress:
+        return progress.groups() == (str(plan.done), str(plan.total))
+    target = re.fullmatch(
+        r"(?:your |train )?([a-z]+) (?:target(?: is|:)? |to )"
+        r"(?:level (\d{1,3})|(\d{1,3}(?:,\d{3}){1,2}|\d{1,9}) xp)",
+        text,
+        re.IGNORECASE,
+    )
+    if not target or not (skill := canonical_skill(target[1])):
+        return False
+    if target[2]:
+        return (skill, int(target[2])) in plan.levels
+    return (skill, int(target[3].replace(",", ""))) in plan.xp
+
+
 def _facts(card: EvidenceCard) -> list[Claim]:
+    if card.kind == "note":
+        return []  # Personal plans are never a source for verified game figures.
     if skill := _XP_CARD.match(card.title):
         return [c for line in card.facts for c in _xp_facts(line, skill[1])]
     title = [] if card.kind in _TITLED_BY_THE_MODEL else [card.title]

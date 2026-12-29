@@ -16,7 +16,7 @@ from datetime import datetime
 from typing import Any, Literal, Protocol
 from uuid import uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, ValidationError
 
 from rs3_workbench.adapters.wiki_http import counting_wiki_requests
 from rs3_workbench.core.accounts import AccountContext
@@ -27,7 +27,17 @@ from rs3_workbench.llm.ui_data import UiData
 log = logging.getLogger(__name__)
 
 EvidenceKind = Literal[
-    "item", "travel", "quest", "run", "routine", "page", "search", "place", "wiki", "profile"
+    "item",
+    "travel",
+    "quest",
+    "run",
+    "routine",
+    "page",
+    "search",
+    "place",
+    "wiki",
+    "profile",
+    "note",
 ]
 PROPOSE_TOOL = "propose_action"
 MAX_PROPOSALS = 4
@@ -54,10 +64,20 @@ class ToolArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+@dataclass(frozen=True)
+class PlanFacts:
+    done: int
+    total: int
+    levels: frozenset[tuple[str, int]]
+    xp: frozenset[tuple[str, int]]
+
+
 class EvidenceCard(BaseModel):
     """Facts from the database. The model and the player are shown the same ones."""
 
     id: str = ""
+    # Available only to the checker in this turn, never serialized or taken from prose.
+    _plan: PlanFacts | None = PrivateAttr(default=None)
     kind: EvidenceKind
     title: str
     facts: list[str]
@@ -76,6 +96,7 @@ class ToolContext:
     now: datetime
     run_id: str | None = None
     quest_page: str | None = None
+    note_id: str | None = None
     # Slow and a burden on the wiki, so there are only so many in one answer.
     wiki_requests_left: int = MAX_WIKI_REQUESTS
     item_requests_left: int = 0
@@ -142,6 +163,7 @@ class AppliedAction(BaseModel):
     message: str
     run_id: str | None = None
     wishlist_item_id: str | None = None
+    note_id: str | None = None
     # Both None when the change cannot be undone. ``undo`` is private to the handler: the state
     # that was replaced. The version is the changed record's, right after the change.
     undo: dict[str, Any] | None = None
@@ -263,7 +285,16 @@ class ToolRegistry:
         if inspect.isawaitable(found):
             with counting_wiki_requests(ctx.count_wiki_request):
                 found = await found
-        return render_cards([ctx.cite(card) for card in found])
+        # Only the current model call sees private note content. The evidence
+        # stream and persisted history receive a compact, non-prose card.
+        rendered = []
+        for card in found:
+            if card.kind == "note":
+                compact = ctx.cite(card.model_copy(update={"facts": card.facts[:1]}))
+                rendered.append(card.model_copy(update={"id": compact.id}))
+            else:
+                rendered.append(ctx.cite(card))
+        return render_cards(rendered)
 
     def _propose(self, ctx: ToolContext, arguments: dict[str, Any]) -> str:
         args = _ProposeArgs.model_validate(arguments)
@@ -325,4 +356,5 @@ def render_cards(cards: list[EvidenceCard]) -> str:
 
 def _compact_schema(model: type[BaseModel]) -> dict[str, Any]:
     schema = model.model_json_schema()
-    return {"properties": schema["properties"], "required": schema.get("required", [])}
+    # Retain nested definitions so array item references remain resolvable.
+    return {k: v for k, v in schema.items() if k not in ("title", "description")}

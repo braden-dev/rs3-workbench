@@ -6,7 +6,7 @@ import { IdentityProvider } from "../../state/identity";
 import { ToastProvider } from "../../state/toasts";
 import { WorkspaceProvider } from "../../state/workspace";
 import { wikiPlace, wikiUrl } from "./links";
-import { changeTabs, NO_TABS } from "./tabs";
+import { activeTab, changeTabs, NO_TABS, placeOf, restoreVisit } from "./tabs";
 import { WikiLink } from "./WikiLink";
 import { WikiReaderProvider } from "./WikiReader";
 import { WikiSplit } from "./WikiSplit";
@@ -695,4 +695,18 @@ test("hydrates only indexed map slots in the infobox and opens Lookup", async ()
   fireEvent.click(button("Zoom in"));
   fireEvent.click(button("Directions / Lookup"));
   expect(isClosed()).toBe(true);
+});
+
+test("browser Back and Forward restore one visit without reverting unrelated Wiki tabs", () => {
+  const first = changeTabs(NO_TABS, { type: "read", place: { page: "P1" } });
+  const second = changeTabs(first, { type: "read", place: { page: "P2" } });
+  const current = changeTabs(second, { type: "open", place: { page: "P3" }, isActive: false });
+  const back = restoreVisit(current, first);
+  expect(back.tabs.map(tab => placeOf(tab).page)).toEqual(["P1", "P3"]);
+  expect(placeOf(activeTab(back)!)).toBe(placeOf(activeTab(first)!));
+  const forward = restoreVisit(back, second);
+  expect(forward.tabs.map(tab => placeOf(tab).page)).toEqual(["P2", "P3"]);
+  expect(forward.nextId).toBe(current.nextId);
+  const closed = changeTabs(forward, { type: "close", id: current.tabs[1]!.id });
+  expect(restoreVisit(closed, back).tabs).toHaveLength(1);
 });

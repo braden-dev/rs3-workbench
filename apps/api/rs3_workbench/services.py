@@ -24,6 +24,7 @@ from rs3_workbench.core.prices import PriceService
 from rs3_workbench.core.runs import RunEngine
 from rs3_workbench.core.travel import TravelResolver
 from rs3_workbench.curated import (
+    SkillingUnlock,
     load_curated,
     load_known_unlock_keys,
     load_maps,
@@ -43,6 +44,7 @@ from rs3_workbench.modules.ask_evidence import EvidenceFinder
 from rs3_workbench.modules.base import ActivityModule
 from rs3_workbench.modules.items.module import ItemsModule
 from rs3_workbench.modules.items.wishlist import WishlistStore
+from rs3_workbench.modules.notes.tools import register_notes
 from rs3_workbench.modules.quests.module import QuestsModule
 from rs3_workbench.modules.quests.service import QuestService
 from rs3_workbench.modules.routines.module import RoutinesModule
@@ -74,6 +76,7 @@ class Services:
     auto_sync: AutoSync
     player_sync: PlayerSync
     modules: list[ActivityModule]
+    skilling_unlocks: list[SkillingUnlock]
     tools: ToolRegistry
     providers: ProviderRegistry
     orchestrator: AgentOrchestrator
@@ -151,6 +154,7 @@ def build_services(
     modules: list[ActivityModule] = [quests, skilling, items, routines]
 
     tools = ToolRegistry()
+    register_notes(tools, workspace, knowledge)
     register_core_tools(tools, entities, travel, runs)
     register_wiki_tools(tools, places, sync)
     for module in modules:
@@ -186,6 +190,7 @@ def build_services(
         sync=sync,
         auto_sync=AutoSync(sync, settings.auto_sync_hours, clock),
         modules=modules,
+        skilling_unlocks=skilling_unlocks,
         tools=tools,
         providers=ProviderRegistry(workspace, settings, clock, transport=llm_transport),
         orchestrator=orchestrator,

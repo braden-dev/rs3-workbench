@@ -12,9 +12,10 @@ interface Toast {
   id: number;
   text: string;
   isError: boolean;
+  undo?: () => void;
 }
 
-type Notify = (message: string | Error) => void;
+type Notify = (message: string | Error, undo?: () => void) => void;
 
 const ToastContext = createContext<Notify>(() => undefined);
 const VISIBLE_MS = 6000;
@@ -44,9 +45,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     setToasts((all) => all.filter((toast) => toast.id !== id));
   }, []);
   const notify = useCallback<Notify>(
-    (message) => {
+    (message, undo) => {
       const isError = message instanceof Error;
-      const toast = { id: nextId++, text: isError ? message.message : message, isError };
+      const toast = {
+        id: nextId++,
+        text: isError ? message.message : message,
+        isError,
+        undo: isError ? undefined : undo,
+      };
       setToasts((all) => [...all.slice(-2), toast]);
       setTimeout(() => dismiss(toast.id), VISIBLE_MS);
     },
@@ -69,10 +75,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             key={toast.id}
             type="button"
             className={toast.isError ? "toast toast-error" : "toast"}
-            title="Dismiss"
-            onClick={() => dismiss(toast.id)}
+            title={toast.undo ? "Undo" : "Dismiss"}
+            onClick={() => {
+              dismiss(toast.id);
+              toast.undo?.();
+            }}
           >
             {toast.text}
+            {toast.undo && <strong>Undo</strong>}
           </button>
         ))}
       </div>

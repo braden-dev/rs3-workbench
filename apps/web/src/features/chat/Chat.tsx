@@ -1,3 +1,4 @@
+import { useNote } from "../notes/hooks";
 import {
   AssistantRuntimeProvider,
   ComposerPrimitive,
@@ -47,9 +48,10 @@ const textOf = ({ content }: AppendMessage) =>
  */
 export default function Chat() {
   const {
-    subject, isNarrow, isChatExpanded, setChatExpanded, pendingQuestion, setPendingQuestion,
+    tab, noteId, subject, isNarrow, isChatExpanded, setChatExpanded, pendingQuestion, setPendingQuestion,
   } = useWorkspace();
   const { id: runId, view: run, previewPage, isKnown } = useDisplayedRun();
+  const note = useNote(tab === "notes" ? noteId : null).data;
   const chat = useChat();
   const threads = useThreads();
   const [isHistoryOpen, setHistoryOpen] = useState(false);
@@ -60,6 +62,7 @@ export default function Chat() {
   useEffect(() => () => setChatExpanded(false), [setChatExpanded]);
 
   const context: Context = {
+    note_id: tab === "notes" ? noteId ?? undefined : undefined,
     run_id: runId,
     quest_page: previewPage ?? undefined,
     lookup_subject: subject && {
@@ -231,7 +234,7 @@ export default function Chat() {
                 minRows={1}
                 maxRows={isNarrow ? 5 : 8}
                 addAttachmentOnPaste={false}
-                placeholder={`Ask AI about ${run?.title ?? "any quest"}, your stats, or what to do next…`}
+                placeholder={`Ask AI about ${note?.title ?? run?.title ?? "any quest"}, your stats, or what to do next…`}
               />
               <Submit
                 isRunning={isRunning}
@@ -241,7 +244,7 @@ export default function Chat() {
                 }}
               />
             </ComposerPrimitive.Root>
-            <ContextStrip run={run} subject={subject} />
+            {note ? <small className="note-context">Open note · {note.title}</small> : <ContextStrip run={run} subject={subject} />}
             {isOld && (
               <p className="muted">
                 This server is older than the app: it takes each question on its own, and keeps none.

@@ -30,6 +30,7 @@ class ExecutionResult(BaseModel):
     message: str
     run_id: str | None = None
     wishlist_item_id: str | None = None
+    note_id: str | None = None
     # Version of the changed record right after applying. Undo hands it back, which is how an
     # edit made since then is noticed. None when there is nothing to undo.
     post_apply_version: int | None = None
@@ -166,6 +167,7 @@ def _result(
         operation=operation,
         message=action.message,
         run_id=action.run_id,
+        note_id=action.note_id,
         wishlist_item_id=action.wishlist_item_id,
         post_apply_version=action.post_apply_version,
         replayed=replayed,

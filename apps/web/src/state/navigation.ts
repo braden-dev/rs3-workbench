@@ -1,9 +1,12 @@
+import { activeTab, placeOf, type WikiTabs } from "../features/wiki/tabs";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { QuestView } from "../features/run/quests";
 import type { Tab } from "./workspace";
 
 interface View {
   tab: Tab;
+  noteId: string | null;
+  wiki: WikiTabs | null;
   runId: string | null;
   questPage: string | null;
   neededFor: string | null;
@@ -11,6 +14,12 @@ interface View {
   selectedSkill: string | null;
   selectedItem: string | null;
   itemSearchText: string;
+}
+
+function wikiDestination(view: View) {
+  if (!view.wiki) return null;
+  const tab = activeTab(view.wiki);
+  return tab ? placeOf(tab) : "home";
 }
 
 export interface Navigation {
@@ -49,7 +58,8 @@ export function useNavigation(view: View, restore: (view: View) => void): Naviga
     // current entry, so Back never has to undo a search character by character.
     const previous = resolved(old);
     const next = resolved(view);
-    if (previous.tab === next.tab && previous.runId === next.runId
+    if (previous.tab === next.tab && previous.noteId === next.noteId
+      && wikiDestination(previous) === wikiDestination(next) && previous.runId === next.runId
       && previous.questPage === next.questPage && previous.neededFor === next.neededFor
       && previous.selectedSkill === next.selectedSkill && previous.selectedItem === next.selectedItem) {
       views[index] = view;

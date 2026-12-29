@@ -1,3 +1,4 @@
+import { SaveToNote } from "../notes/SaveToNote";
 import { useQuery } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { api, data } from "../../api/client";
@@ -49,6 +50,7 @@ export function SkillDetail({ skill, overview, onGoal }: { skill: string; overvi
             </h2>
             {overview.is_synced && <small>Total level {formatNumber(overview.total_level)}</small>}
           </div>
+          <SaveToNote kind="skill" name={skill} />
           <button className="filter" type="button" onClick={onGoal}>
             {overview.goals?.some((goal) => goal.skill === skill) ? "Edit goal" : "Set goal"}
           </button>
@@ -81,6 +83,7 @@ export function SkillDetail({ skill, overview, onGoal }: { skill: string; overvi
                     {rows.map(({ unlock_key, unlock_state, ...entry }) => (
                       <li key={entry.title}>
                         <WikiLink url={entry.url}>{entry.title}</WikiLink>
+                        <SaveToNote kind="wiki" name={entry.wiki_page} label={entry.title} />
                         <p>{entry.why}</p>
                         <Missing needs={entry.missing} />
                         {unlock_key && (

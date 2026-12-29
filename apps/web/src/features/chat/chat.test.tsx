@@ -1015,3 +1015,37 @@ test("Ask AI follows a preview link and never borrows another tracked quest", as
   expect(latest().sent.body).toMatchObject({ run_id: null, quest_page: "Biohazard" });
   expect(screen.getByText("In your current step")).toBeTruthy();
 });
+
+test("an open note follows chat, with a reviewable rewrite and versioned toast Undo", async () => {
+  const note = {
+    id: "n1", title: "Mining trip", account_id: "a", body_md: "Original supplies", version: 3,
+    done_count: 0, total_count: 0, updated_at: AT, steps: [], backlinks: [], links: [],
+  };
+  server.answers["GET /api/notes"] = [note];
+  server.answers["GET /api/notes/n1"] = note;
+  const proposal = {
+    id: "p2", proposal_type: "rewrite_note", expected_version: 3, account_id: "a",
+    payload: { note_id: "n1", expected_version: 3, body_md: "Updated supplies" },
+    summary: "Rewrite Mining trip",
+  };
+  const outcome = { proposal_id: "p2", note_id: "n1", message: "Note updated" };
+  server.answers["POST /api/proposals/apply"] = { ...outcome, operation: "apply", post_apply_version: 4 };
+  server.answers["POST /api/proposals/undo"] = { ...outcome, operation: "undo", message: "Taken back" };
+  await show();
+  fireEvent.click(screen.getByRole("button", { name: "Notes" }));
+  fireEvent.click(await screen.findByRole("button", { name: /Mining trip/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "Ask AI about plan" }));
+  await within(chat()).findByText("Open note · Mining trip");
+  await ask("Rewrite my note");
+  expect(latest().sent.body).toMatchObject({ note_id: note.id });
+  await tell(begun(), done("", { proposals: [proposal], error: "Answer withheld" }));
+  await within(chat()).findByText(/Original supplies/);
+  expect(within(chat()).getByText(/Updated supplies/)).toBeTruthy();
+  expect(asked("POST /api/proposals/apply")).toEqual([]);
+  fireEvent.click(button("Apply"));
+  fireEvent.click(await screen.findByRole("button", { name: /Note updated.*Undo/ }));
+  await within(chat()).findByText("Undone");
+  expect(asked("POST /api/proposals/undo")[0]!.body).toEqual({
+    proposal_id: "p2", post_apply_version: 4,
+  });
+});

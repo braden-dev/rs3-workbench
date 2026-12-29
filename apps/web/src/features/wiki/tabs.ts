@@ -31,6 +31,19 @@ export const NO_TABS: WikiTabs = { tabs: [], activeId: null, nextId: 1 };
 export const placeOf = (tab: WikiTab) => tab.places[tab.index]!;
 export const activeTab = ({ tabs, activeId }: WikiTabs) => tabs.find((tab) => tab.id === activeId);
 
+/** Browser history restores the visited article, leaving other tabs as the reader left them. */
+export function restoreVisit(current: WikiTabs, visit: WikiTabs): WikiTabs {
+  const target = activeTab(visit);
+  const nextId = Math.max(current.nextId, visit.nextId);
+  if (!target) return { ...visit, nextId };
+  const tabs = current.tabs.slice();
+  const index = tabs.findIndex(tab => tab.id === target.id);
+  if (index >= 0) tabs[index] = target;
+  else if (tabs.length < MAX_TABS) tabs.push(target);
+  else tabs[tabs.findIndex(tab => tab.id === current.activeId)] = target;
+  return { tabs, activeId: target.id, nextId };
+}
+
 export function changeTabs(state: WikiTabs, action: TabAction): WikiTabs {
   const { tabs, activeId, nextId } = state;
   const active = activeTab(state);

@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import { AboutChangelog } from "./features/changelog/Changelog";
 import { FeedbackButton } from "./features/feedback/Feedback";
 import { FeedbackInbox } from "./features/feedback/Inbox";
@@ -5,6 +6,7 @@ import { useRefreshAfterWikiSync } from "./api/hooks";
 import { ConnectionSettings } from "./desktop/ConnectionSettings";
 import { AccountForm } from "./features/settings/AccountForm";
 import { Aside } from "./features/aside/Aside";
+import "./features/notes/notes.css";
 import { ItemsTab } from "./features/items/ItemsTab";
 import { Routines } from "./features/routines/Routines";
 import { RunTab } from "./features/run/RunTab";
@@ -19,6 +21,8 @@ import { useAccounts } from "./state/account";
 import { useSession } from "./state/session";
 import { useIsDrawerOpen, useWorkspace, WorkspaceProvider } from "./state/workspace";
 import { Pending } from "./ui/bits";
+
+const Notes = lazy(() => import("./features/notes/Notes"));
 
 export function App() {
   const { account, accounts, isLoading, error } = useAccounts();
@@ -82,6 +86,9 @@ function Workspace() {
           {tab === "skilling" && <SkillingTab />}
           {tab === "items" && <ItemsTab />}
           {tab === "routines" && <Routines />}
+          {tab === "notes" && (
+            <Suspense fallback={<Pending error={null} />}><Notes /></Suspense>
+          )}
           {tab === "settings" && <SettingsTab />}
         </main>
       </div>

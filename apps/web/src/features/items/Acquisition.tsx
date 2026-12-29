@@ -1,3 +1,4 @@
+import { SaveToNote } from "../notes/SaveToNote";
 import { useId, useState, type ReactNode } from "react";
 import { useAcquisition, useAccountParam, useAction } from "../../api/hooks";
 import { api, data, type AcquisitionResult, type ItemNode, type Route } from "../../api/client";
@@ -66,6 +67,7 @@ export function Acquisition({ item, initialQuantity = 1, ancestors = [] }: Props
         <h3>{name}</h3>
         <QuantityField value={quantity} isUpdating={isUpdating} onChange={setQuantity} />
       </header>
+      <SaveToNote kind="item" name={name} />
       {(error || !result) && <Pending error={error} onRetry={() => void query.refetch()} />}
       {result && (
         <div className="acquisition-result" aria-busy={isUpdating}>

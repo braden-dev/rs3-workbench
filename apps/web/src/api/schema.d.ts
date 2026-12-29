@@ -447,6 +447,146 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Library */
+        get: operations["library_api_notes_get"];
+        put?: never;
+        /** Create */
+        post: operations["create_api_notes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notes/generate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Generate */
+        post: operations["generate_api_notes_generate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notes/link-targets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Targets */
+        get: operations["targets_api_notes_link_targets_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notes/milestones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Milestones */
+        get: operations["milestones_api_notes_milestones_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notes/{note_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read */
+        get: operations["read_api_notes__note_id__get"];
+        put?: never;
+        post?: never;
+        /** Delete */
+        delete: operations["delete_api_notes__note_id__delete"];
+        options?: never;
+        head?: never;
+        /** Patch */
+        patch: operations["patch_api_notes__note_id__patch"];
+        trace?: never;
+    };
+    "/api/notes/{note_id}/steps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add Step */
+        post: operations["add_step_api_notes__note_id__steps_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notes/{note_id}/steps/reorder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Reorder */
+        put: operations["reorder_api_notes__note_id__steps_reorder_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notes/{note_id}/steps/{step_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove Step */
+        delete: operations["remove_step_api_notes__note_id__steps__step_id__delete"];
+        options?: never;
+        head?: never;
+        /** Change Step */
+        patch: operations["change_step_api_notes__note_id__steps__step_id__patch"];
+        trace?: never;
+    };
     "/api/places/resolve": {
         parameters: {
             query?: never;
@@ -1363,7 +1503,7 @@ export interface components {
              * Proposal Type
              * @enum {string}
              */
-            proposal_type: "add_wishlist_item" | "push_detour" | "add_pin" | "set_step_checked" | "launch_quest";
+            proposal_type: "add_wishlist_item" | "push_detour" | "add_pin" | "set_step_checked" | "launch_quest" | "create_note" | "add_to_note" | "rewrite_note";
             /** Summary */
             summary: string;
         };
@@ -1373,6 +1513,34 @@ export interface components {
             expected_version: number;
             /** Step Id */
             step_id: string;
+        };
+        /** AddStep */
+        AddStep: {
+            /**
+             * Checked
+             * @default false
+             */
+            checked: boolean;
+            /** Expected Version */
+            expected_version: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "quest" | "skill" | "item" | "note" | "wiki" | "place" | "text";
+            /** Label */
+            label: string;
+            /**
+             * Target Key
+             * @default
+             */
+            target_key: string;
+            /** Target Level */
+            target_level?: number | null;
+            /** Target Xp */
+            target_xp?: number | null;
+            /** Wishlist Item Id */
+            wishlist_item_id?: string | null;
         };
         /**
          * AnswerDone
@@ -1480,11 +1648,37 @@ export interface components {
              */
             type: "card";
         };
+        /** ChangeStep */
+        ChangeStep: {
+            /**
+             * Add To Wishlist
+             * @default false
+             */
+            add_to_wishlist: boolean;
+            /** Checked */
+            checked?: boolean | null;
+            /** Expected Version */
+            expected_version: number;
+            /** Kind */
+            kind?: ("quest" | "skill" | "item" | "note" | "wiki" | "place" | "text") | null;
+            /** Label */
+            label?: string | null;
+            /** Target Key */
+            target_key?: string | null;
+            /** Target Level */
+            target_level?: number | null;
+            /** Target Xp */
+            target_xp?: number | null;
+            /** Wishlist Item Id */
+            wishlist_item_id?: string | null;
+        };
         /** ChatRequest */
         ChatRequest: {
             lookup_subject?: components["schemas"]["LookupSubject"] | null;
             /** Message */
             message: string;
+            /** Note Id */
+            note_id?: string | null;
             /** Quest Page */
             quest_page?: string | null;
             /** Run Id */
@@ -1646,7 +1840,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "item" | "travel" | "quest" | "run" | "routine" | "page" | "search" | "place" | "wiki" | "profile";
+            kind: "item" | "travel" | "quest" | "run" | "routine" | "page" | "search" | "place" | "wiki" | "profile" | "note";
             /** Subject */
             subject?: string | null;
             /** Title */
@@ -1660,6 +1854,8 @@ export interface components {
         ExecutionResult: {
             /** Message */
             message: string;
+            /** Note Id */
+            note_id?: string | null;
             /**
              * Operation
              * @enum {string}
@@ -1751,6 +1947,30 @@ export interface components {
             /** Text */
             text?: string | null;
         };
+        /** Generate */
+        "Generate-Input": {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "quest" | "milestone";
+            /** Skill */
+            skill?: string | null;
+            /** Target Key */
+            target_key: string;
+        };
+        /** Generate */
+        "Generate-Output": {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "quest" | "milestone";
+            /** Skill */
+            skill?: string | null;
+            /** Target Key */
+            target_key: string;
+        };
         /** GoalDraft */
         GoalDraft: {
             /**
@@ -1836,6 +2056,45 @@ export interface components {
             total_xp: number;
             /** Xp Gained */
             xp_gained: number;
+        };
+        /** InlineLink */
+        InlineLink: {
+            /** Current Level */
+            current_level: number | null;
+            /** Current Xp */
+            current_xp: number | null;
+            /** Guide Done */
+            guide_done: number | null;
+            /** Guide Total */
+            guide_total: number | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "quest" | "skill" | "item" | "note" | "wiki" | "place" | "text";
+            /** Label */
+            label: string;
+            /**
+             * Manual
+             * @default false
+             */
+            manual: boolean;
+            /** Percent */
+            percent: number | null;
+            /** Reasons */
+            reasons: string[];
+            /** Remaining Xp */
+            remaining_xp: number | null;
+            /**
+             * Status
+             * @default manual
+             * @enum {string}
+             */
+            status: "completed" | "ready" | "locked" | "in_progress" | "unknown" | "manual";
+            /** Target Key */
+            target_key: string;
+            /** Token */
+            token: string;
         };
         /** ItemData */
         ItemData: {
@@ -1964,6 +2223,55 @@ export interface components {
             parent_run_id?: string | null;
             /** Quest */
             quest: string;
+        };
+        /** LiveStep */
+        LiveStep: {
+            /** Checked */
+            checked: boolean;
+            /** Current Level */
+            current_level: number | null;
+            /** Current Xp */
+            current_xp: number | null;
+            /** Guide Done */
+            guide_done: number | null;
+            /** Guide Total */
+            guide_total: number | null;
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "quest" | "skill" | "item" | "note" | "wiki" | "place" | "text";
+            /** Label */
+            label: string;
+            /**
+             * Manual
+             * @default false
+             */
+            manual: boolean;
+            /** Percent */
+            percent: number | null;
+            /** Position */
+            position: number;
+            /** Reasons */
+            reasons: string[];
+            /** Remaining Xp */
+            remaining_xp: number | null;
+            /**
+             * Status
+             * @default manual
+             * @enum {string}
+             */
+            status: "completed" | "ready" | "locked" | "in_progress" | "unknown" | "manual";
+            /** Target Key */
+            target_key: string;
+            /** Target Level */
+            target_level: number | null;
+            /** Target Xp */
+            target_xp: number | null;
+            /** Wishlist Item Id */
+            wishlist_item_id: string | null;
         };
         /** LlmProfile */
         LlmProfile: {
@@ -2094,6 +2402,72 @@ export interface components {
             display_name: string;
             /** Module Id */
             module_id: string;
+        };
+        /** Note */
+        Note: {
+            /** Account Id */
+            account_id: string;
+            /** Archived */
+            archived: boolean;
+            /** Backlink Count */
+            backlink_count: number;
+            /** Backlinks */
+            backlinks: components["schemas"]["Reference"][];
+            /** Body Md */
+            body_md: string;
+            /** Created At */
+            created_at: string;
+            do_next: components["schemas"]["LiveStep"] | null;
+            /** Done Count */
+            done_count: number;
+            /** Id */
+            id: string;
+            /** Links */
+            links: components["schemas"]["InlineLink"][];
+            /** Pinned */
+            pinned: boolean;
+            /** Steps */
+            steps: components["schemas"]["LiveStep"][];
+            /** Title */
+            title: string;
+            /** Total Count */
+            total_count: number;
+            /** Unknown Count */
+            unknown_count: number;
+            /** Updated At */
+            updated_at: string;
+            /** Version */
+            version: number;
+        };
+        /** NoteDraft */
+        NoteDraft: {
+            /**
+             * Body Md
+             * @default
+             */
+            body_md: string;
+            /**
+             * Pinned
+             * @default false
+             */
+            pinned: boolean;
+            /** Steps */
+            steps?: components["schemas"]["StepDraft-Input"][];
+            /** Title */
+            title: string;
+        };
+        /** NotePatch */
+        NotePatch: {
+            /** Archived */
+            archived?: boolean | null;
+            /** Body Md */
+            body_md?: string | null;
+            /** Expected Version */
+            expected_version: number;
+            /** Pinned */
+            pinned?: boolean | null;
+            /** Title */
+            title?: string | null;
         };
         /** PinDraft */
         PinDraft: {
@@ -2554,7 +2928,7 @@ export interface components {
             /** Source Revid */
             source_revid?: number | null;
             /** Steps */
-            steps: components["schemas"]["StepDraft"][];
+            steps: components["schemas"]["StepDraft-Output"][];
             /** Subquests */
             subquests?: components["schemas"]["SubquestLink"][];
         };
@@ -2578,11 +2952,25 @@ export interface components {
             removed: components["schemas"]["StepChange"][];
             run: components["schemas"]["Run"];
         };
+        /** Reference */
+        Reference: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+        };
         /** RefreshRequest */
         RefreshRequest: {
             approval?: components["schemas"]["PreviewApproval"] | null;
             /** Expected Version */
             expected_version: number;
+        };
+        /** Reorder */
+        Reorder: {
+            /** Expected Version */
+            expected_version: number;
+            /** Step Ids */
+            step_ids: string[];
         };
         /** ReportDraft */
         ReportDraft: {
@@ -3148,7 +3536,33 @@ export interface components {
             was_checked: boolean;
         };
         /** StepDraft */
-        StepDraft: {
+        "StepDraft-Input": {
+            /**
+             * Checked
+             * @default false
+             */
+            checked: boolean;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "quest" | "skill" | "item" | "note" | "wiki" | "place" | "text";
+            /** Label */
+            label: string;
+            /**
+             * Target Key
+             * @default
+             */
+            target_key: string;
+            /** Target Level */
+            target_level?: number | null;
+            /** Target Xp */
+            target_xp?: number | null;
+            /** Wishlist Item Id */
+            wishlist_item_id?: string | null;
+        };
+        /** StepDraft */
+        "StepDraft-Output": {
             /** Detail */
             detail?: {
                 [key: string]: unknown;
@@ -3172,6 +3586,34 @@ export interface components {
             title: string;
             /** Url */
             url: string;
+        };
+        /** Summary */
+        Summary: {
+            /** Account Id */
+            account_id: string;
+            /** Archived */
+            archived: boolean;
+            /** Backlink Count */
+            backlink_count: number;
+            /** Created At */
+            created_at: string;
+            do_next: components["schemas"]["LiveStep"] | null;
+            /** Done Count */
+            done_count: number;
+            /** Id */
+            id: string;
+            /** Pinned */
+            pinned: boolean;
+            /** Title */
+            title: string;
+            /** Total Count */
+            total_count: number;
+            /** Unknown Count */
+            unknown_count: number;
+            /** Updated At */
+            updated_at: string;
+            /** Version */
+            version: number;
         };
         /** SyncReport */
         SyncReport: {
@@ -3235,6 +3677,18 @@ export interface components {
             /** Teleports */
             teleports: number;
             watermark: components["schemas"]["Watermark"] | null;
+        };
+        /** Target */
+        Target: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "quest" | "skill" | "item" | "note" | "wiki" | "place" | "text";
+            /** Label */
+            label: string;
+            /** Target Key */
+            target_key: string;
         };
         /**
          * TeammateCapability
@@ -4605,6 +5059,433 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ModuleInfo"][];
+                };
+            };
+        };
+    };
+    library_api_notes_get: {
+        parameters: {
+            query: {
+                include_archived?: boolean;
+                q?: string;
+                /** @description The character this client is showing */
+                account_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Summary"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_api_notes_post: {
+        parameters: {
+            query: {
+                /** @description The character this client is showing */
+                account_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoteDraft"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Note"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    generate_api_notes_generate_post: {
+        parameters: {
+            query: {
+                /** @description The character this client is showing */
+                account_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Generate-Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Note"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    targets_api_notes_link_targets_get: {
+        parameters: {
+            query: {
+                q?: string;
+                /** @description The character this client is showing */
+                account_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Target"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    milestones_api_notes_milestones_get: {
+        parameters: {
+            query: {
+                /** @description The character this client is showing */
+                account_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Generate-Output"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_api_notes__note_id__get: {
+        parameters: {
+            query: {
+                /** @description The character this client is showing */
+                account_id: string;
+            };
+            header?: never;
+            path: {
+                note_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Note"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_api_notes__note_id__delete: {
+        parameters: {
+            query: {
+                expected_version: number;
+                /** @description The character this client is showing */
+                account_id: string;
+            };
+            header?: never;
+            path: {
+                note_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_api_notes__note_id__patch: {
+        parameters: {
+            query: {
+                /** @description The character this client is showing */
+                account_id: string;
+            };
+            header?: never;
+            path: {
+                note_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotePatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Note"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_step_api_notes__note_id__steps_post: {
+        parameters: {
+            query: {
+                /** @description The character this client is showing */
+                account_id: string;
+            };
+            header?: never;
+            path: {
+                note_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddStep"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Note"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reorder_api_notes__note_id__steps_reorder_put: {
+        parameters: {
+            query: {
+                /** @description The character this client is showing */
+                account_id: string;
+            };
+            header?: never;
+            path: {
+                note_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Reorder"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Note"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_step_api_notes__note_id__steps__step_id__delete: {
+        parameters: {
+            query: {
+                expected_version: number;
+                /** @description The character this client is showing */
+                account_id: string;
+            };
+            header?: never;
+            path: {
+                note_id: string;
+                step_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Note"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_step_api_notes__note_id__steps__step_id__patch: {
+        parameters: {
+            query: {
+                /** @description The character this client is showing */
+                account_id: string;
+            };
+            header?: never;
+            path: {
+                note_id: string;
+                step_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeStep"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Note"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

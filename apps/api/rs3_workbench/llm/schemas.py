@@ -1,8 +1,8 @@
 """Provider-neutral conversation types. Adapters translate these to and from the wire."""
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field
 
 AdapterType = Literal["openai_compat", "anthropic", "cli_subscription", "null"]
 StopReason = Literal["end_turn", "tool_use", "max_tokens", "refusal", "error"]
@@ -88,14 +88,29 @@ class ProviderHealth(BaseModel):
 
 
 ProposalType = Literal[
-    "add_wishlist_item", "push_detour", "add_pin", "set_step_checked", "launch_quest"
+    "add_wishlist_item",
+    "push_detour",
+    "add_pin",
+    "set_step_checked",
+    "launch_quest",
+    "create_note",
+    "add_to_note",
+    "rewrite_note",
 ]
+
+
+def _proposal_id(value: str) -> str:
+    value.encode("utf-8")  # SQLite TEXT cannot bind lone surrogates.
+    return value
+
+
+ProposalId = Annotated[str, AfterValidator(_proposal_id)]
 
 
 class ActionProposal(BaseModel):
     """A change the model suggests. Nothing happens until the player applies it."""
 
-    id: str
+    id: ProposalId
     proposal_type: ProposalType
     payload: dict[str, Any]
     summary: str

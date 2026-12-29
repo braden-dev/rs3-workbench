@@ -8,6 +8,7 @@ const TABS: { id: Tab; label: string; icon: IconName }[] = [
   { id: "skilling", label: "Skilling", icon: "skills" },
   { id: "items", label: "Items", icon: "pouch" },
   { id: "routines", label: "Routines", icon: "calendar" },
+  { id: "notes", label: "Notes", icon: "book" },
   { id: "settings", label: "Settings", icon: "gear" },
 ];
 
@@ -38,11 +39,12 @@ export function Tabs() {
           key={id}
           type="button"
           data-tab={id}
+          aria-label={label}
           aria-current={tab === id ? "page" : undefined}
           onClick={() => setTab(id)}
         >
           <Icon name={icon} size={18} />
-          {label}
+          <span>{label}</span>
         </button>
       ))}
       <button
