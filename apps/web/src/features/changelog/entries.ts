@@ -10,7 +10,7 @@ interface Release {
 
 export const releases: [Release, ...Release[]] = [
   {
-    version: "0.8.1",
+    version: "0.8.2",
     Added: "Set level or XP goals, see your recent pace and chart gains for any skill. Home servers check stats hourly by default.",
     Improved: "Go back and forward between skills, quests, items and runs. Open places and items straight from Ask AI answers. Desktop update checks now run every 30 minutes (10 minutes for connected servers) and on focus once stale.",
     Fixed: "Wiki infoboxes now show interactive maps. Ask AI drops dangling advice when its supporting sentence is withheld.",
