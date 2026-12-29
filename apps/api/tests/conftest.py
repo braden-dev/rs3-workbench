@@ -48,6 +48,7 @@ def make_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[.
             "data_dir": tmp_path / "data",
             "docs_dir": REPO_ROOT / "docs",
             "web_dist_dir": tmp_path / "no-web-build",
+            "player_sync_minutes": 0,
             "allowed_hosts": ["testserver"],
             "upstream_min_interval_s": 0,
             "upstream_max_retries": 0,

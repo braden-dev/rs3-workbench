@@ -10,6 +10,12 @@ interface Release {
 
 export const releases: [Release, ...Release[]] = [
   {
+    version: "0.8.0",
+    Added: "Set level or XP goals, see your recent pace and chart gains for any skill. Home servers check stats hourly by default.",
+    Improved: "Go back and forward between skills, quests, items and runs. Open places and items straight from Ask AI answers.",
+    Fixed: "Wiki infoboxes now show interactive maps. Ask AI drops dangling advice when its supporting sentence is withheld.",
+  },
+  {
     version: "0.7.0",
     Added: "Plan all 29 skills in the new Skilling tab. Find quests you can do now, unlocks worth getting first and Wiki guides for your account. Check upcoming crops and training spots, then open the map for directions.",
   },

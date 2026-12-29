@@ -41,6 +41,8 @@ const guide = {
 const skills: Skill[] = ["Mining", "Farming", "Attack", "Invention"].map((skill, i) => ({
   skill,
   level: [40, 20, 50][i] ?? null,
+  current_xp: i === 1 ? 4700 : null,
+  xp_to_next: i === 1 ? 318 : null,
   is_members_skill: i % 2 === 1,
   is_elite: i === 3,
   is_lowest: i === 1,
@@ -316,4 +318,117 @@ test("manual boosts save on the selected character and move between milestone gr
   expect(server.saveUnlocks).toHaveBeenLastCalledWith({ [key]: false });
   expect(hub.getByRole("button", { name: "Don't have", pressed: true })).toBeTruthy();
   expect(hub.getByText(/Earn the Assistant/)).toBeTruthy();
+});
+
+test("chart, skill menus and tooltips share the current skill and exact XP", async () => {
+  server.answers["/api/skilling/history"] = {
+    points: [{ label: "30 Dec", bucket_start: "2026-12-30T00:00:00Z", xp_gained: 123.5,
+      cumulative_xp: 123.5, total_xp: 4700, levels_gained: 1 }],
+    total_xp_gained: 123.5, levels_gained: 1, avg_xp_per_bucket: 123.5,
+    by_skill: [{ skill: "Mining", xp_gained: 123.5, levels_gained: 1 }],
+  };
+  await open();
+  const tile = within(screen.getByLabelText("Skills overview")).getByRole("button", { name: /^Farming/ });
+  expect(tile.querySelector("img")?.src).toBe("https://runescape.wiki/images/Farming-icon.png");
+  fireEvent.focus(tile);
+  expect(screen.getByRole("tooltip").textContent).toContain("318 XP to next level");
+  fireEvent.contextMenu(tile);
+  fireEvent.keyDown(window, { key: "Escape" });
+  expect(screen.queryByText("Show in XP chart")).toBeNull();
+  expect(document.activeElement).toBe(tile);
+  fireEvent.contextMenu(tile);
+  click("Show in XP chart");
+  const selector = screen.getByRole<HTMLSelectElement>("combobox", { name: "Chart skill" });
+  expect(selector.value).toBe("Farming");
+  click(/^24h/);
+  await waitFor(() => expect(server.requests.some((url) =>
+    url.searchParams.get("skill") === "Farming" && url.searchParams.get("range") === "24h")).toBe(true));
+  fireEvent.mouseEnter(await screen.findByRole("button", { name: /2026-12-30/ }));
+  expect(screen.getByRole("tooltip").textContent).toContain("123.5 cumulative XP");
+  click("Cumulative");
+  fireEvent.focus(screen.getByRole("button", { name: /2026-12-30/ }));
+  expect(screen.getByRole("tooltip").textContent).toContain("1 level gained");
+  fireEvent.click(within(screen.getByLabelText("XP over time")).getByRole("button", { name: /Mining/ }));
+  expect(selector.value).toBe("Mining");
+});
+
+test("right click opens a character-scoped XP goal editor", async () => {
+  await open();
+  const tile = screen.getByRole("button", { name: /^Farming/ });
+  fireEvent.contextMenu(tile);
+  fireEvent.click(document.body);
+  expect(screen.queryByText("Set XP goal")).toBeNull();
+  fireEvent.contextMenu(tile);
+  click("Set XP goal");
+  const dialog = within(screen.getByRole("dialog"));
+  const target = dialog.getByRole<HTMLInputElement>("textbox", { name: "Target XP" });
+  for (const value of ["0", "200000001", "1.5", "1e3"]) {
+    fireEvent.change(target, { target: { value } });
+    expect(target.checkValidity()).toBe(false);
+  }
+  fireEvent.change(target, { target: { value: "12345" } });
+  fireEvent.change(dialog.getByRole("textbox", { name: /Note/ }), { target: { value: "Trees" } });
+  server.answers["/api/skilling/Farming/goal"] = {};
+  click("Save goal");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  const url = server.requests.find((url) => url.pathname === "/api/skilling/Farming/goal");
+  expect(url?.searchParams.get("account_id")).toBe("One");
+});
+
+test("workspace arrows, Alt and mouse navigation restore the quest search and skill", async () => {
+  await open();
+  const before = history.state;
+  click(/^Farming/);
+  expect(history.state).toEqual(before);
+  click(/^Mining/);
+  await screen.findByRole("region", { name: "Mining training" });
+  click("Find Fairy Tale in Quest Browser");
+  await screen.findByRole("searchbox", { name: /Search quests/ });
+  fireEvent.keyDown(window, { key: "ArrowLeft", altKey: true });
+  await screen.findByRole("region", { name: "Mining training" });
+  fireEvent.mouseUp(window, { button: 4 });
+  expect((await screen.findByRole<HTMLInputElement>("searchbox", { name: /Search quests/ })).value)
+    .toBe("Fairy Tale");
+  fireEvent.mouseUp(window, { button: 3 });
+  await screen.findByRole("region", { name: "Mining training" });
+  click("Workspace back");
+  await screen.findByRole("region", { name: "Farming training" });
+  click("Items");
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Workspace forward" }).disabled).toBe(true);
+  const input = screen.getByRole("searchbox", { name: "Find an item" });
+  fireEvent.change(input, { target: { value: "Rune bar" } });
+  // Alt+Left while focused inside an input must not navigate away.
+  fireEvent.keyDown(input, { key: "ArrowLeft", altKey: true });
+  expect(screen.getByRole("searchbox", { name: "Find an item" })).toBeTruthy();
+  fireEvent.submit(input.closest("form")!);
+  click("Quests & Run");
+  fireEvent.keyDown(window, { key: "ArrowLeft", altKey: true });
+  await screen.findByRole("region", { name: "How to get Rune bar" });
+  const previous = history.state;
+  fireEvent.change(screen.getByRole("combobox", { name: "Character" }), { target: { value: "Two" } });
+  fireEvent(window, new PopStateEvent("popstate", { state: previous }));
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Workspace back" }).disabled).toBe(true);
+  expect(screen.queryByRole("region", { name: "Mining training" })).toBeNull();
+});
+
+test("goals stay compact and include progress and ETA on focus", async () => {
+  const goals = ["Mining", "Farming", "Attack", "Invention", "Archaeology"].map((skill, index) => ({
+    skill, target_type: "level", target_value: 99, note: "", progress_pct: 50 + index,
+    current_xp: 500, xp_remaining: 500, eta_hours: 3, is_complete: false,
+  }));
+  Object.assign(server.answers["/api/skilling/overview"]!, { goals });
+  await open();
+  const strip = within(screen.getByLabelText("Skill goals"));
+  expect(strip.getAllByText(/XP remaining/)).toHaveLength(4);
+  expect(strip.queryByText("Mining")).toBeNull();
+  click("Show all goals (5)");
+  expect(strip.getAllByText(/XP remaining/)).toHaveLength(5);
+  const tile = within(screen.getByLabelText("Skills overview")).getByRole("button", { name: /^Mining/ });
+  fireEvent.focus(tile);
+  const tooltip = screen.getByRole("tooltip");
+  expect(tooltip.textContent).toContain("500 XP remaining · 50%");
+  expect(tooltip.textContent).toContain("ETA 3 h");
+  fireEvent.contextMenu(tile);
+  expect(screen.getAllByText("Edit goal")).toHaveLength(2);
+  expect(screen.getByRole("button", { name: "Clear goal" })).toBeTruthy();
 });

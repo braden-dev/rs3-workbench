@@ -14,6 +14,8 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { createPortal } from "react-dom";
+import { InteractiveMap } from "../map/InteractiveMap";
 import type { WikiArticle } from "../../api/client";
 import { useWikiArticle } from "../../api/hooks";
 import { desktop, isDesktop } from "../../desktop/bridge";
@@ -209,7 +211,7 @@ function Reader({ tab, isModal }: { tab: WikiTab | undefined; isModal: boolean }
   useEffect(() => {
     // Before the side panel hears of it, which would close as well.
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
+      if (event.key !== "Escape" || document.activeElement?.closest("dialog")) return;
       // Beside the work, it is only meant for this when it comes from here.
       if (!isModal && !panel.current?.contains(document.activeElement)) return;
       if (document.activeElement?.closest(".wiki-search")?.querySelector(".wiki-results")) return;
@@ -364,7 +366,7 @@ function Reader({ tab, isModal }: { tab: WikiTab | undefined; isModal: boolean }
           <p className="wiki-home muted">Search for an item, quest or activity, or press Enter to open a page by title.</p>
         ) : article ? (
           <>
-            <Article html={article.html} onRead={follow} />
+            <Article article={article} onRead={follow} />
             <Source article={article} />
           </>
         ) : (
@@ -418,14 +420,30 @@ function LiveLink({ url }: { url: string }) {
 
 /** Only what `sanitise` made is ever put in here, node by node and never as HTML. Links to other
  * articles say so in `data-wiki-page`, and open here. */
-const Article = memo(function Article({ html, onRead }: {
-  html: string;
+const Article = memo(function Article({ article, onRead }: {
+  article: WikiArticle;
   onRead: (place: Place, opening: Opening) => void;
 }) {
   const notify = useNotify();
   const content = useRef<HTMLElement>(null);
+  const { inspect } = useWorkspace();
+  const { html, maps, page, map_version } = article;
+  const { nodes, slots } = useMemo(() => {
+    const fragment = sanitise(html);
+    const slots = new Map<number, HTMLElement>();
+    for (const slot of fragment.querySelectorAll<HTMLElement>(".wiki-map-slot")) {
+      const index = Number(slot.dataset.wikiMap);
+      if (!slots.has(index) && !slot.closest("a")) slots.set(index, slot);
+    }
+    return { nodes: [...fragment.childNodes], slots };
+  }, [html]);
   // Before the reader looks for the heading to scroll to, which a parent's effect does later.
-  useLayoutEffect(() => content.current?.replaceChildren(sanitise(html)), [html]);
+  useLayoutEffect(() => {
+    // A long page can have more siblings than a single call can take as arguments.
+    const fragment = document.createDocumentFragment();
+    for (const node of nodes) fragment.append(node);
+    content.current?.replaceChildren(fragment);
+  }, [nodes]);
   // Also before that, as it can change how far down the heading is.
   useLayoutEffect(() => (content.current ? watchTables(content.current) : undefined), [html]);
   const linkOf = (event: MouseEvent) =>
@@ -452,7 +470,24 @@ const Article = memo(function Article({ html, onRead }: {
       onMouseDown={(event) => {
         if (linkOf(event)?.dataset.wikiPage) keepFromScrolling(event);
       }}
-    />
+    >
+      {[...slots].map(([index, slot]) => {
+        const spot = maps?.[index];
+        if (!spot || typeof spot.label !== "string" || !Array.isArray(spot.points)
+          || !Array.isArray(spot.polygons) || !spot.polygons.every(Array.isArray)) return null;
+        return createPortal(
+          <>
+            <InteractiveMap spot={{ ...spot, map_name: spot.label }} version={map_version}
+              initialZoom={spot.zoom} />
+            <button type="button" onClick={() => inspect({ kind: "place", name: page })}>
+              <Icon name="map-pin" /> Directions / Lookup
+            </button>
+          </>,
+          slot,
+          page + index,
+        );
+      })}
+    </article>
   );
 });
 

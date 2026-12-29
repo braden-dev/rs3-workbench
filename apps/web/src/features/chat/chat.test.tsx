@@ -910,3 +910,56 @@ test.each([["grow", "Farming"], ["gather", "Mining"]])(
     expect(within(chat()).getByText(`Zulu can ${action} it (93 ${skill})`)).toBeTruthy();
   },
 );
+
+test("only clean first mentions become evidence links, including in emphasis", async () => {
+  await show();
+  await ask("What should I do?");
+  const evidence = [PLACE, ITEM, WIKI, { ...FACTS, kind: "quest", subject: "Demon Slayer" }];
+  const text = "Horviks `Horvik` **Horvik** Horvik, Rune platebody, Zaros and Demon Slayer [E1].";
+  await tell(begun(), done(text, { cards: evidence }));
+  const prose = within(chat().querySelector<HTMLElement>(".chat-text")!);
+  expect(prose.getAllByRole("button", { name: "Horvik" })).toHaveLength(1);
+  expect(prose.getByRole("button", { name: "Rune platebody" })).toBeTruthy();
+  expect(prose.getByRole("link", { name: "Zaros" }).getAttribute("href")).toBe("https://runescape.wiki/w/Zaros");
+  expect(prose.getByRole("button", { name: "Demon Slayer" })).toBeTruthy();
+  fireEvent.click(prose.getByRole("button", { name: "Horvik" }));
+  await waitFor(() => expect(server.sent.some(({ key, query }) =>
+    key === "GET /api/places/resolve" && query.title === "Horvik")).toBe(true));
+});
+
+test("generic wiki section headings never become standalone entity links", async () => {
+  await show();
+  await ask("Where should I go?");
+  const fishing = {
+    ...WIKI,
+    id: "E1",
+    subject: "Fishing Guild",
+    url: "https://runescape.wiki/w/Fishing_Guild",
+    ui_data: {
+      ...WIKI.ui_data,
+      page: "Fishing Guild",
+      title: "Fishing Guild",
+      sections: ["Getting there", "Rewards", "Location"],
+    },
+  };
+  const rellekka = {
+    ...WIKI,
+    id: "E2",
+    subject: "Rellekka Hunter area",
+    url: "https://runescape.wiki/w/Rellekka_Hunter_area",
+    ui_data: {
+      ...WIKI.ui_data,
+      page: "Rellekka Hunter area",
+      title: "Rellekka Hunter area",
+      sections: ["Getting there", "Combat", "Drops"],
+    },
+  };
+  const text = "The Fishing Guild is handy. Getting there is easy, the rewards are good, and raise your combat first.";
+  await tell(begun(), done(text, { cards: [fishing, rellekka] }));
+  const prose = within(chat().querySelector<HTMLElement>(".chat-text")!);
+  expect(prose.getByRole("link", { name: "Fishing Guild" }).getAttribute("href"))
+    .toBe("https://runescape.wiki/w/Fishing_Guild");
+  expect(prose.queryByRole("link", { name: /getting there/i })).toBeNull();
+  expect(prose.queryByRole("link", { name: /rewards/i })).toBeNull();
+  expect(prose.queryByRole("link", { name: /combat/i })).toBeNull();
+});

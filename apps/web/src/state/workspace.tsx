@@ -9,6 +9,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { useNavigation, type Navigation } from "./navigation";
 import { INITIAL_VIEW, type QuestView } from "../features/run/quests";
 
 export type Tab = "run" | "skilling" | "items" | "routines" | "settings";
@@ -26,7 +27,7 @@ export type Subject =
   /** A wiki link: an item or a place, to be found out. */
   | { kind: "link"; name: string };
 
-interface WorkspaceState {
+interface WorkspaceState extends Navigation {
   tab: Tab;
   setTab: (tab: Tab) => void;
   /** The run on screen, or null for the character's active one. */
@@ -39,7 +40,7 @@ interface WorkspaceState {
   questView: QuestView;
   changeQuestView: (changes: Partial<QuestView>) => void;
   selectedSkill: string | null;
-  selectSkill: (skill: string) => void;
+  selectSkill: (skill: string | null) => void;
   /** Consumed by the lazy chat composer when it is ready, never automatically sent. */
   pendingQuestion: string | null;
   setPendingQuestion: (question: string | null) => void;
@@ -87,8 +88,8 @@ export function WorkspaceProvider({ children, accountId = "" }: {
   children: ReactNode;
   accountId?: string;
 }) {
-  const [skills, setSkills] = useState<Record<string, string>>({});
-  const selectSkill = useCallback((skill: string) => {
+  const [skills, setSkills] = useState<Record<string, string | null>>({});
+  const selectSkill = useCallback((skill: string | null) => {
     setSkills((previous) => ({ ...previous, [accountId]: skill }));
   }, [accountId]);
   return (
@@ -166,8 +167,27 @@ function CharacterWorkspace({ children, selectedSkill, selectSkill }: {
   const goBack = useCallback(() => setTrail((all) => all.slice(0, -1)), []);
   const closeInspector = useCallback(() => setTrail([]), []);
 
+  const { hasBack, hasForward, rememberRun, rememberSkill } = useNavigation(
+    { tab, runId, isBrowsing, questView, selectedSkill, selectedItem, itemSearchText },
+    useCallback((view) => {
+      setTab(view.tab);
+      setRunId(view.runId);
+      setBrowsing(view.isBrowsing);
+      setQuestView(view.questView);
+      selectSkill(view.selectedSkill);
+      setSelectedItem(view.selectedItem);
+      setItemSearchText(view.itemSearchText);
+      setDrawerOpen(false);
+      setWikiShown(false);
+    }, [setTab, selectSkill]),
+  );
+
   const value = useMemo(
     () => ({
+      hasBack,
+      hasForward,
+      rememberRun,
+      rememberSkill,
       tab,
       setTab,
       runId,
@@ -203,6 +223,10 @@ function CharacterWorkspace({ children, selectedSkill, selectSkill }: {
       setWikiShown,
     }),
     [
+      hasBack,
+      hasForward,
+      rememberRun,
+      rememberSkill,
       tab,
       setTab,
       runId,

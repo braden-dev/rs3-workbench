@@ -65,6 +65,7 @@ services:
       # How often to check the wiki for changes, in hours. 0 turns it off. It starts once an
       # administrator has downloaded the data or checked by hand.
       RS3WB_AUTO_SYNC_HOURS: ${RS3WB_AUTO_SYNC_HOURS:-24}
+      RS3WB_PLAYER_SYNC_MINUTES: ${RS3WB_PLAYER_SYNC_MINUTES:-60}
       # Sent to the wiki and Jagex in the User-Agent, so they can reach you. Optional.
       RS3WB_UPSTREAM_CONTACT: ${RS3WB_UPSTREAM_CONTACT:-}
     extra_hosts:

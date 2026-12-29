@@ -44,6 +44,8 @@ interface Props {
   spot: MapSpot;
   /** Of the map tiles. */
   version: string;
+  /** Use the wiki frame’s zoom until the reader chooses a view. */
+  initialZoom?: number;
   /** The teleport to show the way from. */
   option?: TravelOption;
   /** Whether somebody chose it, who will want to see it however far it is. */
@@ -107,6 +109,7 @@ const isZoomKeyHeld = (event: { ctrlKey: boolean; metaKey: boolean }) =>
 function GameMap({
   spot,
   version,
+  initialZoom,
   option,
   isPicked = false,
   hasDirections = true,
@@ -130,7 +133,9 @@ function GameMap({
       ...(hasDirections ? [option?.id, isPicked] : []),
     ]),
     framing: landing && option && (isPicked || isInTown(option)) ? "route" : "building",
-    moved: null,
+    moved: initialZoom != null && Number.isInteger(initialZoom)
+      && initialZoom >= MIN_ZOOM && initialZoom <= MAX_ZOOM
+      ? { ...target, zoom: initialZoom } : null,
     floor: spot.plane,
   } satisfies Shown;
   const [state, setState] = useState<Shown>(start);
@@ -350,7 +355,8 @@ function viewOf(framed: Framing, target: Point, landing: Point | null, size: Siz
   return { ...target, zoom: framed === "building" ? BUILDING_ZOOM : REGION_ZOOM };
 }
 
-const isMark = ([x, y]: [number, number]) => isSquare({ x, y });
+const isMark = (point: [number, number]) =>
+  Array.isArray(point) && isSquare({ x: point[0], y: point[1] });
 
 /** What the wiki marks there, the way to it, and the names of both ends. */
 function Overlay({ spot, view, size, landing, option, isOnFloor }: {

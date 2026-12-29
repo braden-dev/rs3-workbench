@@ -1018,7 +1018,7 @@ async def test_silence_is_broken_now_and_then(
 # --------------------------------------------------------------------------- upgrading
 
 
-@pytest.mark.parametrize("version", [1, 2, 3, 4])
+@pytest.mark.parametrize("version", [1, 2, 3, 4, 5])
 def test_an_older_workspace_gets_the_tables_and_keeps_everything(
     tmp_path: Path, boot: Callable[..., Client], version: int
 ) -> None:
@@ -1033,6 +1033,8 @@ def test_an_older_workspace_gets_the_tables_and_keeps_everything(
             INSERT INTO groups VALUES ('g', 'Bois', 'group_ironman', 1, 'then');
             INSERT INTO accounts (id, rsn, account_mode, is_members, group_id, created_at)
                 VALUES ('a', 'Player A', 'group_ironman', 1, 'g', 'then');
+            UPDATE accounts SET synced_at='2026-12-23T10:14:00Z',
+                skills_json='{"Farming":{"level":3,"xp":175.4}}' WHERE id='a';
             INSERT INTO runs (id, owner_type, owner_id, module_id, title, status, created_at,
                 updated_at) VALUES ('r', 'account', 'a', 'core', 'My run', 'active', 't', 't');
             INSERT INTO run_steps (id, run_id, step_fingerprint, sort_order, title, checked)
@@ -1045,13 +1047,16 @@ def test_an_older_workspace_gets_the_tables_and_keeps_everything(
 
     player = boot().as_account("a")
     assert [a["rsn"] for a in player.get("/accounts")] == ["Player A"]
+    history = player.get("/skilling/history", range="all", skill="Farming")
+    assert history["snapshot_count"] == 1
+    assert history["points"][0]["total_xp"] == 175.4
     assert player.get("/runs/r")["steps_checked"] == 1
     assert [i["quantity"] for i in player.get("/wishlist")] == [3]
     assert player.get("/chat/threads") == []
     assert player.get("/feedback") == {"open_count": 0, "reports": []}
     thread = chat(player, "Hello?", run_id="r")[0]["thread"]["id"]
     assert player.get(f"/chat/threads/{thread}")["thread"]["run_id"] == "r"
-    (backup,) = (tmp_path / "data" / "backups").glob("*-pre-v5-*.db")
+    (backup,) = (tmp_path / "data" / "backups").glob("*-pre-v6-*.db")
     with contextlib.closing(sqlite3.connect(backup)) as copy:
         assert copy.execute("SELECT count(*) FROM accounts").fetchone() == (1,)
 

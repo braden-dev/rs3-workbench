@@ -10,6 +10,7 @@ connected to a server that isn't this one.
 """
 
 import re
+from collections.abc import Callable
 from html import escape
 from urllib.parse import SplitResult, quote, unquote, urljoin, urlsplit, urlunsplit
 
@@ -20,7 +21,9 @@ from rs3_workbench.errors import ValidationFailedError
 
 # Bump whenever the output changes, above all when something is no longer let through: pages
 # cleaned by an earlier version are then never served again.
-SANITISER_VERSION = 1
+SANITISER_VERSION = 2
+MAX_ARTICLE_CHARS = 6_000_000
+NO_SUCH_PAGE = frozenset({"missingtitle", "invalidtitle", "pagecannotexist"})
 
 WIKI_HOST = "runescape.wiki"
 _BASE = f"https://{WIKI_HOST}/"
@@ -48,7 +51,7 @@ _DROPPED_TAGS = _names(
 # The wiki's own furniture, and what only works or shows with its scripts and style sheets.
 _DROPPED_CLASSES = _names(
     """navbox mw-editsection noprint toc magnify mw-empty-elt hidden advanced-data infobox-buttons
-    infobox-switch-resources infobox-bottom-links GEChartBox mw-kartographer-container"""
+    infobox-switch-resources infobox-bottom-links GEChartBox"""
 )
 # Those that `apps/web/src/features/wiki/wiki.css` draws. Any others could be the app's own, and
 # with them a page could pose as part of it.
@@ -168,7 +171,9 @@ def _page_of(url: SplitResult) -> str | None:
 # --------------------------------------------------------------------------- the sanitiser
 
 
-def sanitise(source: str, page: str) -> str:
+def sanitise(
+    source: str, page: str, map_slot: Callable[[etree._Element], int | None] | None = None
+) -> str:
     """Safe HTML with the readable part of ``source``, the rendered text of ``page``."""
     root = parse_html(source)
     if root is None:
@@ -182,6 +187,11 @@ def sanitise(source: str, page: str) -> str:
             output.append(node)
             continue
         if _is_dropped(node):
+            continue
+        if "mw-kartographer-container" in (node.get("class") or "").split():
+            # Never pass through the container, its attributes or its children.
+            if map_slot and (index := map_slot(node)) is not None:
+                output.append(f'<div class="wiki-map-slot" data-wiki-map="{index}"></div>')
             continue
         opening, closing = _tags(node, page)
         output += (opening, escape(node.text or ""))

@@ -47,7 +47,7 @@ from rs3_workbench.adapters.wiki_pages import (
     page_from_source,
     parse_quick_guide,
 )
-from rs3_workbench.adapters.wiki_places import WikiPlace, fetch_place
+from rs3_workbench.adapters.wiki_places import Spot, WikiPlace, fetch_place
 from rs3_workbench.clock import Clock, iso, parse_iso, utcnow
 from rs3_workbench.core.view import View
 from rs3_workbench.db import articles, places
@@ -147,6 +147,8 @@ class SyncStatus(View):
 
 
 class WikiArticle(View):
+    maps: list[Spot] = Field(default_factory=list)
+    map_version: str = places.FALLBACK_MAP_VERSION
     title: str
     page: str
     revid: int | None = None
@@ -767,7 +769,9 @@ class WikiSync:
     async def read_article(self, title: str) -> WikiArticle:
         """A page as the wiki shows it."""
         saved, from_cache = await self.articles.read(title)
-        return _article(saved, from_cache=from_cache)
+        with self._db.read() as conn:
+            version = places.map_version(conn)
+        return _article(saved, from_cache=from_cache, version=version)
 
     async def search(self, query: str, limit: int = MAX_SEARCH_HITS) -> list[SearchHit]:
         """What the wiki finds for these words. Nothing of it is kept."""
@@ -818,7 +822,7 @@ class WikiSync:
             raise InvalidStateError("A wiki sync is already running")
 
 
-def _article(saved: Saved[RenderedPage], *, from_cache: bool) -> WikiArticle:
+def _article(saved: Saved[RenderedPage], *, from_cache: bool, version: str) -> WikiArticle:
     page = saved.page
     return WikiArticle(
         title=page.title,
@@ -826,6 +830,8 @@ def _article(saved: Saved[RenderedPage], *, from_cache: bool) -> WikiArticle:
         revid=page.revid,
         url=wiki_url(page.page),
         sections=page.sections,
+        maps=page.maps,
+        map_version=version,
         html=page.html,
         fetched_at=iso(saved.fetched_at),
         from_cache=from_cache,

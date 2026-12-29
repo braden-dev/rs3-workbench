@@ -474,3 +474,28 @@ def test_quest_points_are_not_items_and_level_comparisons_have_direction(said: s
     )
     assert ground(said, [card]).text == ""
     assert ground("You need 43 QP [E1].", [card]).text
+
+
+@pytest.mark.parametrize("marker", ["4.", "-", "*", "2)"])
+@pytest.mark.parametrize("tail", ["Save it until later.", "Use it.", "It works.", "**They** do."])
+def test_orphaned_advice_goes_with_a_withheld_list_lead(marker: str, tail: str) -> None:
+    result = ground(
+        f"{marker} Buy a net for 998 gp [E1]. {tail} Then go north.\n- Visit Varrock.", CARDS
+    )
+    assert result.text == "- Visit Varrock."
+    assert result.sentences_withheld == 3
+
+
+def test_independent_advice_and_supported_pronouns_survive() -> None:
+    result = ground(
+        "4. Bring 998 nets. Visit Varrock.\n5. Bring a net. Save it until later.", CARDS
+    )
+    assert result.text == "4. Visit Varrock.\n5. Bring a net. Save it until later."
+
+
+def test_hunter_advice_with_no_remaining_subject_is_withheld() -> None:
+    facts = [EvidenceCard(id="E1", kind="wiki", title="Hunter", facts=["Hunter level 50"])]
+    text = "4. Buy 998 snares [E1]. Save it until Hunter is above 50 [E1]."
+    result = ground(text, facts)
+    assert result.text == ""
+    assert result.sentences_withheld == 2

@@ -3,7 +3,10 @@ import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { EvidenceCard } from "../../api/client";
 import { isDesktop } from "../../desktop/bridge";
-import { isOnWiki } from "../wiki/links";
+import { useWorkspace } from "../../state/workspace";
+import { INITIAL_VIEW } from "../run/quests";
+import { entitiesOf, type Entity } from "./entities";
+import { isOnWiki, wikiUrl } from "../wiki/links";
 import { WikiLink } from "../wiki/WikiLink";
 import { CITATION, idsIn } from "./conversation";
 
@@ -51,7 +54,62 @@ function remarkCitations() {
   return visit;
 }
 
-const PLUGINS = [remarkGfm, remarkCitations];
+/** Work on text nodes only, preserving emphasis, citations, existing links and code. */
+function mentions(entities: Entity[]) {
+  const names = entities.map(({ label }) => label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const pattern = new RegExp(`(?<![\\p{L}\\p{N}_])(?:${names.join("|")})(?![\\p{L}\\p{N}_])`, "giu");
+  return () => (root: Node) => {
+    const used = new Set<string>();
+    function visit(node: Node) {
+      if (!node.children || ["link", "linkReference", "code", "inlineCode"].includes(node.type)) return;
+      node.children = node.children.flatMap((child): Node[] => {
+        if (child.type !== "text" || !child.value) {
+          visit(child);
+          return [child];
+        }
+        const parts: Node[] = [];
+        let start = 0;
+        for (const match of child.value.matchAll(pattern)) {
+          const label = match[0];
+          const index = entities.findIndex((e) => e.label.toLowerCase() === label.toLowerCase());
+          const entity = entities[index];
+          if (!entity) continue;
+          const destination = JSON.stringify([entity.kind, entity.target, entity.anchor]);
+          if (used.has(destination)) continue;
+          used.add(destination);
+          parts.push({ type: "text", value: child.value.slice(start, match.index) });
+          parts.push({
+            type: "entity",
+            data: {
+              hName: "button",
+              hProperties: { value: String(index) },
+              hChildren: [{ type: "text", value: label }],
+            },
+          });
+          start = match.index + label.length;
+        }
+        parts.push({ type: "text", value: child.value.slice(start) });
+        return parts;
+      });
+    }
+    visit(root);
+  };
+}
+
+function Mention({ entity, children }: { entity?: Entity; children: React.ReactNode }) {
+  const { inspect, setTab, setBrowsing, changeQuestView, setAsideOpen, isNarrow } = useWorkspace();
+  if (!entity) return <>{children}</>;
+  const { kind, target, anchor } = entity;
+  if (kind === "wiki") return <WikiLink url={wikiUrl(target, anchor)}>{children}</WikiLink>;
+  const open = () => {
+    if (kind !== "quest") return inspect({ kind, name: target });
+    changeQuestView({ ...INITIAL_VIEW, text: target });
+    setBrowsing(true);
+    setTab("run");
+    if (isNarrow) setAsideOpen(false);
+  };
+  return <button type="button" className="link entity" onClick={open}>{children}</button>;
+}
 
 function link({ href, children }: { href?: string; children?: React.ReactNode }) {
   if (!href) return <span>{children}</span>;
@@ -81,9 +139,14 @@ export const MarkdownText = memo(function MarkdownText({ text, cards }: {
   text: string;
   cards: EvidenceCard[];
 }) {
+  const entities = useMemo(() => entitiesOf(cards), [cards]);
+  const plugins = useMemo(() => [
+    remarkGfm, remarkCitations, ...(entities.length ? [mentions(entities)] : []),
+  ], [entities]);
   const components = useMemo<Components>(
     () => ({
       a: link,
+      button: ({ value, children }) => <Mention entity={entities[Number(value)]}>{children}</Mention>,
       h1: heading,
       h2: heading,
       h3: heading,
@@ -100,12 +163,12 @@ export const MarkdownText = memo(function MarkdownText({ text, cards }: {
         </span>
       ),
     }),
-    [cards],
+    [cards, entities],
   );
   return (
     <div className="chat-text">
       <Markdown
-        remarkPlugins={PLUGINS}
+        remarkPlugins={plugins}
         components={components}
         disallowedElements={["img"]}
         skipHtml

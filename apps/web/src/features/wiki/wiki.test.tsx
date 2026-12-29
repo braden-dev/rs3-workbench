@@ -674,3 +674,25 @@ test("addresses made from titles lead back to them", () => {
     expect(wikiPlace(wikiUrl(page, "A & B"))).toEqual({ page, anchor: "A_&_B" });
   }
 });
+
+test("hydrates only indexed map slots in the infobox and opens Lookup", async () => {
+  const name = "Rellekka Hunter area";
+  server.articles.Whip = {
+    ...article(name, `<table class="rsw-infobox"><tr><td>Map
+      <div class="wiki-map-slot" data-wiki-map="0" onclick="evil()">untrusted</div>
+      <div class="wiki-map-slot" data-wiki-map="0"></div>
+      <div class="wiki-map-slot" data-wiki-map="1x"></div></td></tr></table>`),
+    map_version: "2026-12-14",
+    maps: [{ label: name, x: 2700, y: 3800, map_id: 28, plane: 0, zoom: 2, points: [[2701, 3801]], polygons: [] }],
+  };
+  show();
+  fireEvent.click(opener());
+  const map = await screen.findByLabelText("Map of " + name);
+  expect(map.closest("td")?.textContent).toContain("Map");
+  expect(map.closest(".wiki-map-slot")?.hasAttribute("onclick")).toBe(false);
+  expect(screen.queryByText("untrusted")).toBeNull();
+  expect(reader().querySelectorAll("[data-wiki-map]")).toHaveLength(2);
+  fireEvent.click(button("Zoom in"));
+  fireEvent.click(button("Directions / Lookup"));
+  expect(isClosed()).toBe(true);
+});

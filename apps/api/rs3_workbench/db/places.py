@@ -81,7 +81,7 @@ class PlaceShelf:
             " ORDER BY used_at DESC, rowid DESC LIMIT -1 OFFSET ?)",
             (MAX_PLACES,),
         )
-        _note_map_version(conn, page.map_version, fetched_at)
+        note_map_version(conn, page.map_version, fetched_at)
 
 
 def _from_row(row: sqlite3.Row) -> Saved[WikiPlace]:
@@ -105,7 +105,7 @@ def map_version(conn: sqlite3.Connection) -> str:
     return get_state(conn, _MAP_VERSION) or FALLBACK_MAP_VERSION
 
 
-def _note_map_version(conn: sqlite3.Connection, version: str | None, seen_at: datetime) -> None:
+def note_map_version(conn: sqlite3.Connection, version: str | None, seen_at: datetime) -> None:
     if version is None or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", version, re.ASCII):
         return
     try:

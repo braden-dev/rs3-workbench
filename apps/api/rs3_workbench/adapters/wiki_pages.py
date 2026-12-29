@@ -3,7 +3,7 @@
 import asyncio
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from hashlib import sha256
 from typing import Any, TypeGuard
 from urllib.parse import quote
@@ -12,8 +12,16 @@ from pydantic import BaseModel, Field
 
 from rs3_workbench.adapters import wikitext
 from rs3_workbench.adapters.wiki_bucket import chunked
-from rs3_workbench.adapters.wiki_html import clip, plain_text, sanitise, wiki_url
+from rs3_workbench.adapters.wiki_html import (
+    MAX_ARTICLE_CHARS,
+    NO_SUCH_PAGE,
+    clip,
+    plain_text,
+    sanitise,
+    wiki_url,
+)
 from rs3_workbench.adapters.wiki_http import PoliteClient
+from rs3_workbench.adapters.wiki_places import ArticleMaps, Spot
 from rs3_workbench.core.steps import DialogueChoice, ItemNeed, StepDraft
 from rs3_workbench.errors import NotFoundError, UpstreamError
 
@@ -22,12 +30,8 @@ PARSER_VERSION = 2
 QUICK_GUIDE_SUFFIX = "/Quick guide"
 MAX_TITLES_PER_REQUEST = 50
 MAX_EXTRACT_CHARS = 8000
-# Well past the longest lists on the wiki, and about as much as a phone can still scroll through.
-MAX_ARTICLE_CHARS = 6_000_000
 MAX_SEARCH_HITS = 6
 MAX_SNIPPET_CHARS = 240
-# How the wiki says that there is nothing to read under a title.
-NO_SUCH_PAGE = frozenset({"missingtitle", "invalidtitle", "pagecannotexist"})
 
 _LEADING_QUANTITY = re.compile(r"^\s*(\d[\d,]*)\s*(?:x\s+)?(?=\D)")
 _LIST_ITEM = re.compile(r"^([*#:]+)\s*(.*)$", re.DOTALL)
@@ -147,6 +151,8 @@ class RenderedPage:
     revid: int | None
     sections: list[WikiSection]
     html: str
+    maps: list[Spot] = field(default_factory=list)
+    map_version: str | None = None
 
 
 # --------------------------------------------------------------------------- parsing
@@ -402,8 +408,10 @@ def parse_rendered(payload: dict[str, Any]) -> RenderedPage:
     if len(source) > MAX_ARTICLE_CHARS:
         raise UpstreamError(f"'{page}' is too long to show here")
     # A page that isn't saved as such has 0 for either.
+    maps = ArticleMaps(title, parsed.get("jsconfigvars"))
+    html = sanitise(source, page, maps.slot)
     return RenderedPage(
-        title, page, page_id or None, revid or None, sections, sanitise(source, page)
+        title, page, page_id or None, revid or None, sections, html, maps.spots, maps.version
     )
 
 
@@ -577,7 +585,7 @@ class WikiPages:
                 {
                     "action": "parse",
                     "page": title,
-                    "prop": "text|displaytitle|sections|revid",
+                    "prop": "text|displaytitle|sections|revid|jsconfigvars",
                     "disableeditsection": 1,
                     "redirects": 1,
                 }

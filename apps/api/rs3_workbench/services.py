@@ -14,7 +14,7 @@ from rs3_workbench.adapters.wiki_bucket import BucketClient
 from rs3_workbench.adapters.wiki_http import PoliteClient
 from rs3_workbench.adapters.wiki_pages import WikiPages
 from rs3_workbench.clock import Clock, utcnow
-from rs3_workbench.config import Settings
+from rs3_workbench.config import DeploymentMode, Settings
 from rs3_workbench.core.accounts import AccountStore
 from rs3_workbench.core.acquisition import AcquisitionResolver
 from rs3_workbench.core.entities import EntityResolver
@@ -50,6 +50,7 @@ from rs3_workbench.modules.routines.tracker import RoutineTracker
 from rs3_workbench.modules.routines.voice_of_seren import VoiceOfSerenService
 from rs3_workbench.modules.skilling.module import SkillingModule
 from rs3_workbench.sync.incremental import WikiSync
+from rs3_workbench.sync.player_sync import PlayerSync
 from rs3_workbench.sync.scheduler import AutoSync
 
 log = logging.getLogger(__name__)
@@ -71,6 +72,7 @@ class Services:
     jagex: JagexPlatformClient
     sync: WikiSync
     auto_sync: AutoSync
+    player_sync: PlayerSync
     modules: list[ActivityModule]
     tools: ToolRegistry
     providers: ProviderRegistry
@@ -144,7 +146,7 @@ def build_services(
     routines = RoutinesModule(tracker, VoiceOfSerenService(knowledge, gloop, clock))
     skilling_unlocks = load_skilling_unlocks(settings.docs_dir)
     known_unlocks = load_known_unlock_keys(settings.docs_dir, skilling_unlocks)
-    skilling = SkillingModule(knowledge, travel, clock, skilling_unlocks)
+    skilling = SkillingModule(knowledge, workspace, travel, clock, skilling_unlocks)
     # New modules are added here; routes, tools, pulse cards and /api/modules follow.
     modules: list[ActivityModule] = [quests, skilling, items, routines]
 
@@ -164,19 +166,23 @@ def build_services(
     )
     threads = ThreadStore(workspace, clock)
     threads.give_up_pending()
+    accounts = AccountStore(workspace, clock, known_quest_ids, known_unlocks)
+    jagex = JagexPlatformClient(upstream)
+    minutes = settings.player_sync_minutes if settings.mode == DeploymentMode.SERVER else 0
     return Services(
         settings=settings,
         clock=clock,
         knowledge=knowledge,
         workspace=workspace,
         upstream=upstream,
-        accounts=AccountStore(workspace, clock, known_quest_ids, known_unlocks),
+        accounts=accounts,
         feedback=FeedbackStore(workspace, settings.data_dir / "feedback", clock),
         runs=runs,
         entities=entities,
         travel=travel,
         places=places,
-        jagex=JagexPlatformClient(upstream),
+        jagex=jagex,
+        player_sync=PlayerSync(accounts, jagex, clock, minutes),
         sync=sync,
         auto_sync=AutoSync(sync, settings.auto_sync_hours, clock),
         modules=modules,

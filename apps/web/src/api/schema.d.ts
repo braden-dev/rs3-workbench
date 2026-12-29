@@ -889,6 +889,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/skilling/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Skill History */
+        get: operations["skill_history_api_skilling_history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/skilling/overview": {
         parameters: {
             query?: never;
@@ -918,6 +935,24 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/skilling/{skill}/goal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Put Goal */
+        put: operations["put_goal_api_skilling__skill__goal_put"];
+        post?: never;
+        /** Clear Goal */
+        delete: operations["clear_goal_api_skilling__skill__goal_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1090,7 +1125,7 @@ export interface paths {
         };
         /**
          * Page
-         * @description An article, by its title or its address on runescape.wiki. The HTML is sanitised.
+         * @description An article with maps indexed separately from its sanitised HTML.
          */
         get: operations["page_api_wiki_page_get"];
         put?: never;
@@ -1659,6 +1694,21 @@ export interface components {
              */
             outcome: "completed" | "archived";
         };
+        /** GoalDraft */
+        GoalDraft: {
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+            /**
+             * Target Type
+             * @enum {string}
+             */
+            target_type: "level" | "xp";
+            /** Target Value */
+            target_value: number;
+        };
         /** Group */
         Group: {
             /** Allows Item Transfer */
@@ -1714,6 +1764,21 @@ export interface components {
             version: string;
             /** Web Build */
             web_build: string;
+        };
+        /** HistoryPoint */
+        HistoryPoint: {
+            /** Bucket Start */
+            bucket_start: string;
+            /** Cumulative Xp */
+            cumulative_xp: number;
+            /** Label */
+            label: string;
+            /** Levels Gained */
+            levels_gained: number;
+            /** Total Xp */
+            total_xp: number;
+            /** Xp Gained */
+            xp_gained: number;
         };
         /** ItemData */
         ItemData: {
@@ -2786,6 +2851,8 @@ export interface components {
         };
         /** SkillDetail */
         SkillDetail: {
+            /** Goals */
+            goals: components["schemas"]["SkillGoal"][];
             /** Guides */
             guides: components["schemas"]["Guide"][];
             /** Key Unlocks */
@@ -2796,6 +2863,65 @@ export interface components {
             quest_xp: components["schemas"]["SkillRewards"];
             /** Skill */
             skill: string;
+        };
+        /** SkillGain */
+        SkillGain: {
+            /** Levels Gained */
+            levels_gained: number;
+            /** Skill */
+            skill: string;
+            /** Xp Gained */
+            xp_gained: number;
+        };
+        /** SkillGoal */
+        SkillGoal: {
+            /** Created At */
+            created_at: string;
+            /** Current Xp */
+            current_xp: number | null;
+            /** Eta Hours */
+            eta_hours: number | null;
+            /** Is Complete */
+            is_complete: boolean;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+            /** Progress Pct */
+            progress_pct: number | null;
+            /** Skill */
+            skill: string;
+            /**
+             * Target Type
+             * @enum {string}
+             */
+            target_type: "level" | "xp";
+            /** Target Value */
+            target_value: number;
+            /** Target Xp */
+            target_xp: number;
+            /** Updated At */
+            updated_at: string;
+            /** Xp Remaining */
+            xp_remaining: number | null;
+        };
+        /** SkillHistory */
+        SkillHistory: {
+            /** Avg Xp Per Bucket */
+            avg_xp_per_bucket: number;
+            /** By Skill */
+            by_skill: components["schemas"]["SkillGain"][];
+            /** Last Captured At */
+            last_captured_at: string | null;
+            /** Levels Gained */
+            levels_gained: number;
+            /** Points */
+            points: components["schemas"]["HistoryPoint"][];
+            /** Snapshot Count */
+            snapshot_count: number;
+            /** Total Xp Gained */
+            total_xp_gained: number;
         };
         /** SkillLevel */
         SkillLevel: {
@@ -2833,6 +2959,8 @@ export interface components {
         SkillSummary: {
             /** Close Unlocks Count */
             close_unlocks_count: number;
+            /** Current Xp */
+            current_xp: number | null;
             /** Is Elite */
             is_elite: boolean;
             /** Is Lowest */
@@ -2848,10 +2976,14 @@ export interface components {
             ready_quest_xp_total: number;
             /** Skill */
             skill: string;
+            /** Xp To Next */
+            xp_to_next: number | null;
         };
         /** SkillingOverview */
         SkillingOverview: {
             account_mode: components["schemas"]["AccountMode"];
+            /** Goals */
+            goals: components["schemas"]["SkillGoal"][];
             /** Is Members */
             is_members: boolean;
             /** Is Synced */
@@ -2862,6 +2994,40 @@ export interface components {
             skills: components["schemas"]["SkillSummary"][];
             /** Total Level */
             total_level: number;
+        };
+        /** Spot */
+        Spot: {
+            /** Label */
+            label: string;
+            /**
+             * Map Id
+             * @default 28
+             */
+            map_id: number;
+            /**
+             * Plane
+             * @default 0
+             */
+            plane: number;
+            /** Points */
+            points: [
+                number,
+                number
+            ][];
+            /** Polygons */
+            polygons: [
+                number,
+                number
+            ][][];
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+            /**
+             * Zoom
+             * @default 2
+             */
+            zoom: number;
         };
         /** StartRun */
         StartRun: {
@@ -3286,6 +3452,13 @@ export interface components {
             from_cache: boolean;
             /** Html */
             html: string;
+            /**
+             * Map Version
+             * @default 2026-12-14
+             */
+            map_version: string;
+            /** Maps */
+            maps: components["schemas"]["Spot"][];
             /** Page */
             page: string;
             /** Revid */
@@ -5336,6 +5509,40 @@ export interface operations {
             };
         };
     };
+    skill_history_api_skilling_history_get: {
+        parameters: {
+            query: {
+                range?: "24h" | "3d" | "7d" | "30d" | "90d" | "1y" | "all";
+                skill?: string;
+                /** @description The character this client is showing */
+                account_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillHistory"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     skilling_overview_api_skilling_overview_get: {
         parameters: {
             query: {
@@ -5390,6 +5597,76 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["SkillDetail"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_goal_api_skilling__skill__goal_put: {
+        parameters: {
+            query: {
+                /** @description The character this client is showing */
+                account_id: string;
+            };
+            header?: never;
+            path: {
+                skill: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GoalDraft"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillGoal"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    clear_goal_api_skilling__skill__goal_delete: {
+        parameters: {
+            query: {
+                /** @description The character this client is showing */
+                account_id: string;
+            };
+            header?: never;
+            path: {
+                skill: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

@@ -124,12 +124,20 @@ def ground(text: str, evidence: Iterable[EvidenceCard], asked: str = "") -> Grou
         kept_lines = []
         for line in block.splitlines():
             kept = []
-            marker = _LIST_MARKER.match(line)
+            marker = _LIST_MARKER.match(line) or _BULLET.match(line)
             start = marker.end() if marker else 0
+            lost_lead = orphaned = False
             for sentence in _SENTENCE_END.split(line[start:]):
+                if lost_lead and _ORPHAN.match(_CITATION.sub("", sentence)):
+                    orphaned = True
+                if orphaned:
+                    withheld += 1
+                    continue
                 if _is_supported(sentence, nearby, facts, echoed, quests):
                     kept.append(sentence)
+                    lost_lead = False
                 else:
+                    lost_lead = bool(marker and not kept)
                     withheld += 1
             if joined := " ".join(part for part in kept if part.strip()):
                 kept_lines.append(line[:start] + joined)
@@ -383,6 +391,10 @@ _HALF_OF_A_WHOLE = re.compile(
     re.IGNORECASE,
 )
 _PERCENT_AFTER = re.compile(r"^\s*(?:%|per\s?cent\b)", re.IGNORECASE)
+_ORPHAN = re.compile(
+    r"""^[\s*_`"“']*(?:it|this|that|they|these|those|them|(?:save|use|keep|do)\s+(?:it|them))\b""",
+    re.IGNORECASE,
+)
 _BULLET = re.compile(r"\s*(?:[-*•+]|\d{1,2}[.)])\s")
 _LIST_MARKER = re.compile(r"^\s*(?:[-*•]\s+)?\d{1,2}[.)]\s+")
 _GAME_NAME = re.compile(r"\bRuneScape 3\b|\bRS3\b", re.IGNORECASE)

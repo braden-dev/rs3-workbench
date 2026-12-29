@@ -10,6 +10,7 @@ import { useAssistant } from "../chat/enabled";
 import { NearestTravel } from "../items/NearestTravel";
 import { INITIAL_VIEW } from "../run/quests";
 import { WikiLink } from "../wiki/WikiLink";
+import { SkillIcon } from "./Goals";
 import type { Detail, Overview } from "./skillingHelpers";
 
 const groups = [
@@ -18,13 +19,14 @@ const groups = [
   ["later", "Later milestones"],
 ] as const;
 
-export function SkillDetail({ skill, overview }: { skill: string; overview: Overview }) {
+export function SkillDetail({ skill, overview, onGoal }: { skill: string; overview: Overview; onGoal: () => void }) {
   const query = useAccountParam();
   const [assistant] = useAssistant();
   const { record, isPending } = useRecordUnlocks();
   const { setPendingQuestion, setAsideOpen, setAsidePanel, setWikiShown } = useWorkspace();
   const detail = useQuery({
     queryKey: accountKey(query.account_id, "skilling", skill),
+    refetchInterval: 5 * 60_000,
     queryFn: () => data(api.GET("/api/skilling/{skill}", { params: { query, path: { skill } } })),
   });
   if (!detail.data) return <Pending error={detail.error} onRetry={() => void detail.refetch()} />;
@@ -44,10 +46,13 @@ export function SkillDetail({ skill, overview }: { skill: string; overview: Over
         <header className="panel-head">
           <div>
             <h2>
-              {skill} · {level === null ? "Level unknown" : `Level ${level}`}
+              <SkillIcon skill={skill} /> {skill} · {level === null ? "Level unknown" : `Level ${level}`}
             </h2>
             {overview.is_synced && <small>Total level {formatNumber(overview.total_level)}</small>}
           </div>
+          <button className="filter" type="button" onClick={onGoal}>
+            {overview.goals?.some((goal) => goal.skill === skill) ? "Edit goal" : "Set goal"}
+          </button>
           {assistant && (
             <button type="button" onClick={ask}>
               <Icon name="sparkles" />

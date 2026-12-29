@@ -1,6 +1,8 @@
-"""Account-scoped, read-only skill planning from local knowledge."""
+"""Account-scoped skill planning and progress."""
 
-from fastapi import APIRouter
+from bisect import bisect_right
+
+from fastapi import APIRouter, Response
 
 from rs3_workbench.api.deps import AccountDep
 from rs3_workbench.clock import Clock
@@ -14,6 +16,7 @@ from rs3_workbench.errors import NotFoundError
 from rs3_workbench.llm.tool_registry import ToolRegistry
 from rs3_workbench.modules.base import PulseCard, RequestContext
 from rs3_workbench.modules.quests.catalogue import load_catalogue
+from rs3_workbench.modules.skilling.experience import thresholds
 from rs3_workbench.modules.skilling.methods import TrainingMethods, methods
 from rs3_workbench.modules.skilling.progress import (
     Guide,
@@ -23,11 +26,21 @@ from rs3_workbench.modules.skilling.progress import (
     milestones,
     rewards,
 )
+from rs3_workbench.modules.skilling.tracking import (
+    GoalDraft,
+    SkillGoal,
+    SkillHistory,
+    SkillTracking,
+    Window,
+    require_skill,
+)
 
 
 class SkillSummary(View):
     skill: str
     level: int | None
+    current_xp: float | None
+    xp_to_next: float | None
     is_members_skill: bool
     is_elite: bool
     is_lowest: bool
@@ -44,11 +57,13 @@ class SkillingOverview(View):
     is_members: bool
     lowest_skills: list[str]
     skills: list[SkillSummary]
+    goals: list[SkillGoal]
 
 
 class SkillDetail(View):
     skill: str
     level: int | None
+    goals: list[SkillGoal]
     guides: list[Guide]
     key_unlocks: list[Milestone]
     quest_xp: SkillRewards
@@ -63,10 +78,12 @@ class SkillingModule:
     def __init__(
         self,
         knowledge: Database,
+        workspace: Database,
         travel: TravelResolver,
         clock: Clock,
         unlocks: list[SkillingUnlock],
     ) -> None:
+        self.tracking = SkillTracking(workspace, clock)
         self.knowledge = knowledge
         self.travel = travel
         self.clock = clock
@@ -84,10 +101,17 @@ class SkillingModule:
                 for skill in SKILLS:
                     ready = rewards(conn, catalogue, skill, direct_only=True).ready_now
                     unlocks = milestones(skill, ctx, self.unlocks)
+                    stats = (ctx.account.skills or {}).get(skill)
+                    table = thresholds(skill)
+                    index = bisect_right(table, stats.xp) if stats else 0
                     summaries.append(
                         SkillSummary(
                             skill=skill,
                             level=levels.get(skill),
+                            current_xp=stats.xp if stats else None,
+                            xp_to_next=round(table[index] - stats.xp, 1)
+                            if stats and index < len(table)
+                            else None,
                             is_members_skill=skill not in FREE_SKILLS,
                             is_elite=skill in ELITE_SKILLS,
                             is_lowest=skill in lowest,
@@ -104,7 +128,23 @@ class SkillingModule:
                 is_members=ctx.account.is_members,
                 lowest_skills=lowest,
                 skills=summaries,
+                goals=self.tracking.goals(ctx.account),
             )
+
+        @router.get("/skilling/history")
+        def skill_history(
+            ctx: AccountDep, range: Window = "7d", skill: str = "all"
+        ) -> SkillHistory:
+            return self.tracking.history(ctx.account.id, range, skill)
+
+        @router.put("/skilling/{skill}/goal")
+        def put_goal(skill: str, draft: GoalDraft, ctx: AccountDep) -> SkillGoal:
+            return self.tracking.put(ctx.account.id, require_skill(skill), draft)
+
+        @router.delete("/skilling/{skill}/goal", status_code=204)
+        def clear_goal(skill: str, ctx: AccountDep) -> Response:
+            self.tracking.clear(ctx.account.id, require_skill(skill))
+            return Response(status_code=204)
 
         @router.get("/skilling/{skill}")
         def skill_detail(skill: str, ctx: AccountDep) -> SkillDetail:
@@ -115,6 +155,7 @@ class SkillingModule:
                 return SkillDetail(
                     skill=name,
                     level=ctx.account.skill_level(name),
+                    goals=[g for g in self.tracking.goals(ctx.account) if g.skill == name],
                     guides=guides(name, ctx),
                     key_unlocks=milestones(name, ctx, self.unlocks),
                     quest_xp=rewards(conn, load_catalogue(conn, ctx), name),

@@ -99,6 +99,40 @@ class AccountContext(BaseModel):
         return self.group is not None and owner_id == self.group.id
 
 
+def _snapshot(
+    conn: sqlite3.Connection,
+    account_id: str,
+    captured_at: str,
+    skills: dict[str, SkillLevel],
+    previous: tuple[str, int, int] | None,
+) -> tuple[str, int, int]:
+    totals = (
+        sum(s.level for s in skills.values()),
+        sum(round(s.xp * 10) for s in skills.values()) // 10,
+    )
+    if previous is not None and totals == previous[1:]:
+        conn.execute(
+            "UPDATE skill_snapshots SET last_seen_at = ? WHERE id = ? AND last_seen_at < ?",
+            (captured_at, previous[0], captured_at),
+        )
+        return previous
+    snap_id = str(uuid4())
+    conn.execute(
+        "INSERT INTO skill_snapshots"
+        " (id, account_id, captured_at, last_seen_at, total_level, total_xp, skills_json)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (
+            snap_id,
+            account_id,
+            captured_at,
+            captured_at,
+            *totals,
+            json.dumps({k: v.model_dump() for k, v in skills.items()}),
+        ),
+    )
+    return (snap_id, *totals)
+
+
 class AccountStore:
     def __init__(
         self,
@@ -237,6 +271,21 @@ class AccountStore:
 
     def store_sync(self, account_id: str, data: PlayerData, synced_at: datetime) -> Account:
         with self._db.write() as conn:
+            previous = get_account(conn, account_id)
+            latest = conn.execute(
+                "SELECT id, total_level, total_xp FROM skill_snapshots WHERE account_id = ?"
+                " ORDER BY captured_at DESC, rowid DESC LIMIT 1",
+                (account_id,),
+            ).fetchone()
+            previous_snap = (
+                (latest["id"], latest["total_level"], latest["total_xp"]) if latest else None
+            )
+            if previous_snap is None and previous.skills and previous.synced_at:
+                previous_snap = _snapshot(
+                    conn, account_id, previous.synced_at, previous.skills, None
+                )
+            if data.skills:
+                _snapshot(conn, account_id, iso(synced_at), data.skills, previous_snap)
             conn.execute(
                 "UPDATE accounts SET skills_json = ?, quests_json = ?, qp = ?, qp_max = ?,"
                 " synced_at = ? WHERE id = ?",

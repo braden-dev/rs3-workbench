@@ -18,6 +18,8 @@ from lxml import etree
 from pydantic import BaseModel, Field
 
 from rs3_workbench.adapters.wiki_html import (
+    MAX_ARTICLE_CHARS,
+    NO_SUCH_PAGE,
     WIKI_HOST,
     clip,
     image_url,
@@ -26,8 +28,8 @@ from rs3_workbench.adapters.wiki_html import (
     plain_text,
 )
 from rs3_workbench.adapters.wiki_http import PoliteClient
-from rs3_workbench.adapters.wiki_pages import MAX_ARTICLE_CHARS, NO_SUCH_PAGE
 from rs3_workbench.core.maps import MAX_MAP_ID, PRIFDDINAS, SURFACE, WORLD, Coords, surface_square
+from rs3_workbench.core.view import View
 from rs3_workbench.errors import NotFoundError, UpstreamError
 
 # Bump whenever something else comes out of the same page: what an earlier version made of it is
@@ -75,7 +77,7 @@ class PlaceChoice(BaseModel):
     description: str = ""
 
 
-class Spot(BaseModel):
+class Spot(View):
     label: str
     x: float
     y: float
@@ -368,9 +370,36 @@ def _maps_in(node: etree._Element) -> list[etree._Element]:
     return [n for n in node.iter("a", "div", "span") if not kinds.isdisjoint(_classes(n))]
 
 
+class ArticleMaps:
+    """Collect only visible frames, in document order, without merging adjacent maps."""
+
+    def __init__(self, title: str, config: Any):
+        self.title = _label(title)
+        live = config.get("wgKartographerLiveData") if isinstance(config, dict) else None
+        self.live = live if isinstance(live, dict) else {}
+        self.spots: list[Spot] = []
+        self.version: str | None = None
+
+    def slot(self, frame: etree._Element) -> int | None:
+        if len(self.spots) >= MAX_SPOTS:
+            return None
+        # A single anchor often carries both classes. Other frames wrap the map.
+        for node in _maps_in(frame):
+            if spot := _spot(_caption(node) or self.title, node, self.live):
+                self.spots.append(spot)
+                if version := _map_version(frame):
+                    self.version = max(self.version or "", version)
+                return len(self.spots) - 1
+        return None
+
+
 def _map_version(root: etree._Element) -> str | None:
     """That of the tiles that maps are drawn with here. Some ask for those of long ago."""
-    current = [m for m in _find(root, "*", "mw-kartographer-map") if not m.get("data-mapversion")]
+    current = [
+        m
+        for m in root.iter()
+        if "mw-kartographer-map" in _classes(m) and not m.get("data-mapversion")
+    ]
     versions = (_VERSION.search(node.get("style") or "") for node in current)
     return max((found[1] for found in versions if found), default=None)
 
@@ -557,9 +586,9 @@ def _shapes(node: etree._Element, live: dict[str, Any], map_id: int) -> Iterator
     """The points and the outlines that this map asks for by the name of their group."""
     try:
         groups = json.loads(node.get("data-overlays") or "[]")
-    except ValueError:
+    except (ValueError, RecursionError):
         return
-    for group in groups if isinstance(groups, list) else []:
+    for group in groups[:64] if isinstance(groups, list) else []:
         waiting = [live.get(group)] if isinstance(group, str) else []
         while waiting:
             item = waiting.pop(0)

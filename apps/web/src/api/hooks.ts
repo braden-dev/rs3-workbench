@@ -85,7 +85,7 @@ export function useWikiArticle(title: string) {
     enabled: title !== "",
     queryKey: ["wiki", title],
     queryFn: async () => {
-      const article = await data(api.GET("/api/wiki/page", { params: { query: { title } } }));
+      const article = await data(api.GET("/api/wiki/page", { params: { query: { title } } })) as WikiArticle; // Preserve coordinate tuples, as in usePlace.
       if (article.page === title) return article;
       // It was asked for by another name, but its own links use this one. By now it can also have
       // been read, or be on its way, under that. Such an answer is never replaced by an older one.

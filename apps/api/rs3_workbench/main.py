@@ -52,6 +52,8 @@ def create_app(
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         if services.auto_sync.is_enabled:
             services.start_background(services.auto_sync.run())
+        if services.player_sync.is_enabled:
+            services.start_background(services.player_sync.run())
         yield
         await services.aclose()  # which also stops what runs in the background
 

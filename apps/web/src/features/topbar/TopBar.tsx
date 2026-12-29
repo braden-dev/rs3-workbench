@@ -17,11 +17,21 @@ export function TopBar() {
   const group = useGroups().data?.find((g) => g.id === account.group_id);
   const isBehindDrawer = useIsDrawerOpen();
   const { show } = useWiki();
-  const { isNarrow, tab } = useWorkspace();
+  const { isNarrow, tab, hasBack, hasForward } = useWorkspace();
   return (
     <>
       <header className="topbar" inert={isBehindDrawer}>
         <div className="topbar-start">
+          <div className="workspace-arrows">
+            <button type="button" className="icon-button quiet" aria-label="Workspace back"
+              title="Back (Alt + ←)" disabled={!hasBack} onClick={() => history.back()}>
+              <Icon name="arrow-left" size={16} />
+            </button>
+            <button type="button" className="icon-button quiet" aria-label="Workspace forward"
+              title="Forward (Alt + →)" disabled={!hasForward} onClick={() => history.forward()}>
+              <Icon name="arrow-right" size={16} />
+            </button>
+          </div>
           <select
             className="account-select"
             aria-label="Character"

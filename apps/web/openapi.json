@@ -1344,6 +1344,37 @@
         "title": "FinishRun",
         "type": "object"
       },
+      "GoalDraft": {
+        "additionalProperties": false,
+        "properties": {
+          "note": {
+            "default": "",
+            "maxLength": 120,
+            "title": "Note",
+            "type": "string"
+          },
+          "target_type": {
+            "enum": [
+              "level",
+              "xp"
+            ],
+            "title": "Target Type",
+            "type": "string"
+          },
+          "target_value": {
+            "maximum": 200000000.0,
+            "minimum": 1.0,
+            "title": "Target Value",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "target_type",
+          "target_value"
+        ],
+        "title": "GoalDraft",
+        "type": "object"
+      },
       "Group": {
         "properties": {
           "allows_item_transfer": {
@@ -1492,6 +1523,44 @@
           "has_knowledge"
         ],
         "title": "Health",
+        "type": "object"
+      },
+      "HistoryPoint": {
+        "properties": {
+          "bucket_start": {
+            "title": "Bucket Start",
+            "type": "string"
+          },
+          "cumulative_xp": {
+            "title": "Cumulative Xp",
+            "type": "number"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "levels_gained": {
+            "title": "Levels Gained",
+            "type": "integer"
+          },
+          "total_xp": {
+            "title": "Total Xp",
+            "type": "number"
+          },
+          "xp_gained": {
+            "title": "Xp Gained",
+            "type": "number"
+          }
+        },
+        "required": [
+          "label",
+          "bucket_start",
+          "xp_gained",
+          "cumulative_xp",
+          "total_xp",
+          "levels_gained"
+        ],
+        "title": "HistoryPoint",
         "type": "object"
       },
       "ItemData": {
@@ -4615,6 +4684,13 @@
       },
       "SkillDetail": {
         "properties": {
+          "goals": {
+            "items": {
+              "$ref": "#/components/schemas/SkillGoal"
+            },
+            "title": "Goals",
+            "type": "array"
+          },
           "guides": {
             "items": {
               "$ref": "#/components/schemas/Guide"
@@ -4654,12 +4730,196 @@
         "required": [
           "skill",
           "level",
+          "goals",
           "guides",
           "key_unlocks",
           "quest_xp",
           "methods"
         ],
         "title": "SkillDetail",
+        "type": "object"
+      },
+      "SkillGain": {
+        "properties": {
+          "levels_gained": {
+            "title": "Levels Gained",
+            "type": "integer"
+          },
+          "skill": {
+            "title": "Skill",
+            "type": "string"
+          },
+          "xp_gained": {
+            "title": "Xp Gained",
+            "type": "number"
+          }
+        },
+        "required": [
+          "skill",
+          "xp_gained",
+          "levels_gained"
+        ],
+        "title": "SkillGain",
+        "type": "object"
+      },
+      "SkillGoal": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "current_xp": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Xp"
+          },
+          "eta_hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eta Hours"
+          },
+          "is_complete": {
+            "title": "Is Complete",
+            "type": "boolean"
+          },
+          "note": {
+            "default": "",
+            "maxLength": 120,
+            "title": "Note",
+            "type": "string"
+          },
+          "progress_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Progress Pct"
+          },
+          "skill": {
+            "title": "Skill",
+            "type": "string"
+          },
+          "target_type": {
+            "enum": [
+              "level",
+              "xp"
+            ],
+            "title": "Target Type",
+            "type": "string"
+          },
+          "target_value": {
+            "maximum": 200000000.0,
+            "minimum": 1.0,
+            "title": "Target Value",
+            "type": "integer"
+          },
+          "target_xp": {
+            "title": "Target Xp",
+            "type": "integer"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          },
+          "xp_remaining": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Xp Remaining"
+          }
+        },
+        "required": [
+          "target_type",
+          "target_value",
+          "skill",
+          "created_at",
+          "updated_at",
+          "current_xp",
+          "target_xp",
+          "xp_remaining",
+          "progress_pct",
+          "is_complete",
+          "eta_hours"
+        ],
+        "title": "SkillGoal",
+        "type": "object"
+      },
+      "SkillHistory": {
+        "properties": {
+          "avg_xp_per_bucket": {
+            "title": "Avg Xp Per Bucket",
+            "type": "number"
+          },
+          "by_skill": {
+            "items": {
+              "$ref": "#/components/schemas/SkillGain"
+            },
+            "title": "By Skill",
+            "type": "array"
+          },
+          "last_captured_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Captured At"
+          },
+          "levels_gained": {
+            "title": "Levels Gained",
+            "type": "integer"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/HistoryPoint"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "snapshot_count": {
+            "title": "Snapshot Count",
+            "type": "integer"
+          },
+          "total_xp_gained": {
+            "title": "Total Xp Gained",
+            "type": "number"
+          }
+        },
+        "required": [
+          "points",
+          "total_xp_gained",
+          "levels_gained",
+          "avg_xp_per_bucket",
+          "snapshot_count",
+          "last_captured_at",
+          "by_skill"
+        ],
+        "title": "SkillHistory",
         "type": "object"
       },
       "SkillLevel": {
@@ -4754,6 +5014,17 @@
             "title": "Close Unlocks Count",
             "type": "integer"
           },
+          "current_xp": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Xp"
+          },
           "is_elite": {
             "title": "Is Elite",
             "type": "boolean"
@@ -4791,11 +5062,24 @@
           "skill": {
             "title": "Skill",
             "type": "string"
+          },
+          "xp_to_next": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Xp To Next"
           }
         },
         "required": [
           "skill",
           "level",
+          "current_xp",
+          "xp_to_next",
           "is_members_skill",
           "is_elite",
           "is_lowest",
@@ -4811,6 +5095,13 @@
         "properties": {
           "account_mode": {
             "$ref": "#/components/schemas/AccountMode"
+          },
+          "goals": {
+            "items": {
+              "$ref": "#/components/schemas/SkillGoal"
+            },
+            "title": "Goals",
+            "type": "array"
           },
           "is_members": {
             "title": "Is Members",
@@ -4845,9 +5136,94 @@
           "account_mode",
           "is_members",
           "lowest_skills",
-          "skills"
+          "skills",
+          "goals"
         ],
         "title": "SkillingOverview",
+        "type": "object"
+      },
+      "Spot": {
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "map_id": {
+            "default": 28,
+            "title": "Map Id",
+            "type": "integer"
+          },
+          "plane": {
+            "default": 0,
+            "maximum": 3.0,
+            "minimum": 0.0,
+            "title": "Plane",
+            "type": "integer"
+          },
+          "points": {
+            "items": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "polygons": {
+            "items": {
+              "items": {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              "type": "array"
+            },
+            "title": "Polygons",
+            "type": "array"
+          },
+          "x": {
+            "title": "X",
+            "type": "number"
+          },
+          "y": {
+            "title": "Y",
+            "type": "number"
+          },
+          "zoom": {
+            "default": 2,
+            "maximum": 3.0,
+            "minimum": -2.0,
+            "title": "Zoom",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "label",
+          "x",
+          "y",
+          "plane",
+          "map_id",
+          "zoom",
+          "points",
+          "polygons"
+        ],
+        "title": "Spot",
         "type": "object"
       },
       "StartRun": {
@@ -5963,6 +6339,18 @@
             "title": "Html",
             "type": "string"
           },
+          "map_version": {
+            "default": "2026-12-14",
+            "title": "Map Version",
+            "type": "string"
+          },
+          "maps": {
+            "items": {
+              "$ref": "#/components/schemas/Spot"
+            },
+            "title": "Maps",
+            "type": "array"
+          },
           "page": {
             "title": "Page",
             "type": "string"
@@ -5995,6 +6383,8 @@
           }
         },
         "required": [
+          "maps",
+          "map_version",
           "title",
           "page",
           "revid",
@@ -6300,7 +6690,7 @@
   },
   "info": {
     "title": "RS3 Workbench",
-    "version": "0.7.0"
+    "version": "0.8.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -9360,6 +9750,79 @@
         ]
       }
     },
+    "/api/skilling/history": {
+      "get": {
+        "operationId": "skill_history_api_skilling_history_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "range",
+            "required": false,
+            "schema": {
+              "default": "7d",
+              "enum": [
+                "24h",
+                "3d",
+                "7d",
+                "30d",
+                "90d",
+                "1y",
+                "all"
+              ],
+              "title": "Range",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "skill",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "title": "Skill",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The character this client is showing",
+            "in": "query",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "description": "The character this client is showing",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillHistory"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Skill History",
+        "tags": [
+          "skilling"
+        ]
+      }
+    },
     "/api/skilling/overview": {
       "get": {
         "operationId": "skilling_overview_api_skilling_overview_get",
@@ -9452,6 +9915,113 @@
           }
         },
         "summary": "Skill Detail",
+        "tags": [
+          "skilling"
+        ]
+      }
+    },
+    "/api/skilling/{skill}/goal": {
+      "delete": {
+        "operationId": "clear_goal_api_skilling__skill__goal_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "skill",
+            "required": true,
+            "schema": {
+              "title": "Skill",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The character this client is showing",
+            "in": "query",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "description": "The character this client is showing",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Clear Goal",
+        "tags": [
+          "skilling"
+        ]
+      },
+      "put": {
+        "operationId": "put_goal_api_skilling__skill__goal_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "skill",
+            "required": true,
+            "schema": {
+              "title": "Skill",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The character this client is showing",
+            "in": "query",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "description": "The character this client is showing",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoalDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillGoal"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Goal",
         "tags": [
           "skilling"
         ]
@@ -9847,7 +10417,7 @@
     },
     "/api/wiki/page": {
       "get": {
-        "description": "An article, by its title or its address on runescape.wiki. The HTML is sanitised.",
+        "description": "An article with maps indexed separately from its sanitised HTML.",
         "operationId": "page_api_wiki_page_get",
         "parameters": [
           {

@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { useWorkspace } from "../../state/workspace";
 import { Pending, Segmented } from "../../ui/bits";
 import { useDisplayedRun } from "./displayedRun";
@@ -7,7 +8,10 @@ import { RunView } from "./RunView";
 
 export function RunTab() {
   const { id: shownId, run, error, runs } = useDisplayedRun();
-  const { openRun, isBrowsing, setBrowsing } = useWorkspace();
+  const { openRun, isBrowsing, setBrowsing, rememberRun } = useWorkspace();
+  useEffect(() => {
+    rememberRun(shownId);
+  }, [rememberRun, shownId]);
 
   if (!runs.data) return <Pending error={runs.error} onRetry={() => void runs.refetch()} />;
   const others = runs.data.filter((other) => other.id !== shownId);

@@ -61,6 +61,17 @@ export function sanitise(html: string): DocumentFragment {
     const element = node as Element;
     // Not HTML: SVG and MathML, whose elements can have the same names and mean something else.
     if (element.namespaceURI !== XHTML || DROPPED_TAGS.has(element.localName)) continue;
+    // Map content comes only from React. No children or other attributes survive a slot.
+    if (element.localName === "div" && element.className === "wiki-map-slot") {
+      const index = element.getAttribute("data-wiki-map");
+      if (index && /^(?:[0-9]|1[0-9]|2[0-3])$/.test(index)) {
+        const slot = document.createElement("div");
+        slot.className = "wiki-map-slot";
+        slot.dataset.wikiMap = index;
+        parent.append(slot);
+      }
+      continue;
+    }
     const copy = copyOf(element);
     if (copy) parent.append(copy);
     // `childNodes` could be the name of a form field, but forms are gone by now.

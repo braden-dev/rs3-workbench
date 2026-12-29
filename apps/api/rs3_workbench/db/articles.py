@@ -7,7 +7,9 @@ from datetime import datetime
 
 from rs3_workbench.adapters.wiki_html import SANITISER_VERSION
 from rs3_workbench.adapters.wiki_pages import RenderedPage, WikiSection
+from rs3_workbench.adapters.wiki_places import Spot
 from rs3_workbench.clock import iso, parse_iso
+from rs3_workbench.db.places import note_map_version
 from rs3_workbench.db.saved import Saved
 
 # Some hundred kilobytes each. The ones fetched longest ago make room for new ones.
@@ -44,6 +46,7 @@ def _from_row(row: sqlite3.Row) -> Saved[RenderedPage]:
         revid=row["revid"],
         sections=[WikiSection.model_validate(s) for s in json.loads(row["sections_json"])],
         html=row["html"],
+        maps=[Spot.model_validate(s) for s in json.loads(row["maps_json"])],
     )
     return Saved(page, parse_iso(row["fetched_at"]))
 
@@ -53,9 +56,10 @@ def save(
 ) -> None:
     # Both titles start afresh: one can have been a redirect, or a page, until now.
     delete(conn, {page.page, asked_for})
+    note_map_version(conn, page.map_version, fetched_at)
     conn.execute(
         "INSERT INTO wiki_articles (page_name, page_id, revid, title, sections_json, html,"
-        " sanitiser_version, fetched_at) VALUES (?,?,?,?,?,?,?,?)",
+        " maps_json, sanitiser_version, fetched_at) VALUES (?,?,?,?,?,?,?,?,?)",
         (
             page.page,
             page.page_id,
@@ -63,6 +67,7 @@ def save(
             page.title,
             json.dumps([s.model_dump() for s in page.sections], ensure_ascii=False),
             page.html,
+            json.dumps([s.model_dump() for s in page.maps]),
             SANITISER_VERSION,
             iso(fetched_at),
         ),

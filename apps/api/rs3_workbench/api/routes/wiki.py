@@ -16,7 +16,7 @@ router = APIRouter(prefix="/wiki", tags=["wiki"])
 async def page(
     services: ServicesDep, title: Annotated[str, Query(min_length=1, max_length=200)]
 ) -> WikiArticle:
-    """An article, by its title or its address on runescape.wiki. The HTML is sanitised."""
+    """An article with maps indexed separately from its sanitised HTML."""
     return await services.sync.read_article(page_title(title))
 
 

@@ -103,8 +103,7 @@ def change_unlocks(
 @router.post("/accounts/{account_id}/sync")
 async def sync_account(services: ServicesDep, account: ManagedAccountDep) -> Account:
     """Read skills and quests from Jagex. On failure the previous sync is kept."""
-    player = await services.jagex.fetch_player(account.rsn)
-    return services.accounts.store_sync(account.id, player, services.clock())
+    return await services.player_sync.refresh(account)
 
 
 @router.get("/groups")

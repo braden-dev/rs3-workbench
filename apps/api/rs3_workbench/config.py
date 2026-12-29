@@ -91,6 +91,9 @@ class Settings(BaseSettings):
     upstream_max_retries: int = 3
     upstream_timeout_s: float = 30.0
 
+    # Server only. Zero disables background player refreshes.
+    player_sync_minutes: int = Field(60, ge=0, le=60 * 24 * 28)
+
     # How often to look for wiki changes unasked; 0 is never. The wiki only remembers changes
     # for 30 days, and past that a check can't tell what it missed, so stay well inside.
     auto_sync_hours: float = Field(0.0, ge=0, le=24 * 28, allow_inf_nan=False)

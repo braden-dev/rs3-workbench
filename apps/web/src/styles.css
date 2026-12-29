@@ -2798,3 +2798,23 @@ h3 > .wiki-link-icon,
   min-width: 0;
   flex: 1;
 }
+
+.workspace-arrows {
+  display: flex;
+  flex: none;
+}
+
+.workspace-arrows .icon-button {
+  width: 1.7rem;
+  min-width: 0;
+  padding-inline: 0;
+  color: var(--muted);
+}
+
+.workspace-arrows button:disabled { opacity: 0.32; }
+.workspace-arrows button:enabled:hover { color: var(--gold); }
+
+@media (width < 36rem) {
+  .workspace-arrows .icon-button { width: 1.45rem; }
+  .topbar-start { gap: 0.2rem; }
+}

@@ -61,6 +61,8 @@ def test_an_article(reader: Client, wiki: FakeWiki) -> None:
     assert 'data-wiki-page="Bank"' in first["html"]
     assert 'id="wiki-sec-A_&amp;_B"' in first.pop("html")
     assert first == {
+        "maps": [],
+        "map_version": "2026-12-14",
         "title": "Plague's End",
         "page": "Plague's End",
         "revid": 42,
@@ -70,7 +72,7 @@ def test_an_article(reader: Client, wiki: FakeWiki) -> None:
     }
     (query,) = wiki.queries
     assert (query["action"], query["page"]) == ("parse", "Plague's End")
-    assert query["prop"] == "text|displaytitle|sections|revid"
+    assert query["prop"] == "text|displaytitle|sections|revid|jsconfigvars"
     assert (query["redirects"], query["disableeditsection"]) == ("1", "1")
 
 
@@ -522,3 +524,46 @@ def test_search_is_bounded_and_returns_plain_text(reader: Client, wiki: FakeWiki
 
 def test_search_when_offline(client: Client) -> None:
     assert client.get("/wiki/search", 502, q="ore")["error"]["code"] == "upstream_error"
+
+
+@pytest.mark.parametrize("wrapped", [False, True])
+def test_infobox_map_is_reconstructed_and_cached(
+    reader: Client, wiki: FakeWiki, wrapped: bool
+) -> None:
+    title = "Rellekka Hunter area"
+    container = "mw-kartographer-container"
+    classes = "mw-kartographer-map" + ("" if wrapped else f" {container} center")
+    before, after = (f'<div class="{container}">', "</div>") if wrapped else ("", "")
+    wiki.render(
+        title,
+        f"""<table class="rsw-infobox"><tr><th>Map</th><td>
+        {before}<a class="{classes}" onclick="evil()"
+           data-lat="3800" data-lon="2700" data-plane="1"
+           data-mapid="0" data-zoom="3" data-overlays='["hunt"]'
+           style="background:url(https://maps.runescape.wiki/rs/versions/2026-12-21/x)"><script>evil()</script></a>
+        {after}</td></tr></table><div class="wiki-map-slot" data-wiki-map="8"></div>""",
+        jsconfigvars={
+            "wgKartographerLiveData": {
+                "hunt": [
+                    {"geometry": {"type": "Point", "coordinates": [2701, 3802]}},
+                    {
+                        "geometry": {
+                            "type": "Polygon",
+                            "coordinates": [[[2700, 3800], [2700, 3803], [2703, 3801]]],
+                        }
+                    },
+                ]
+            }
+        },
+    )
+    for cached in (False, True):
+        page = reader.get("/wiki/page", title=title)
+        assert page["from_cache"] is cached
+        assert page["map_version"] == "2026-12-21"
+        assert page["html"].count("data-wiki-map") == 1
+        assert '<div class="wiki-map-slot" data-wiki-map="0"></div>' in page["html"]
+        assert all(x not in page["html"] for x in ("style=", "evil", "onclick", "<script"))
+        (spot,) = page["maps"]
+        assert spot["points"] == [[2701, 3802]]
+        assert spot["polygons"] == [[[2700, 3800], [2700, 3803], [2703, 3801]]]
+        assert (spot["map_id"], spot["plane"], spot["zoom"], spot["label"]) == (0, 1, 3, title)
