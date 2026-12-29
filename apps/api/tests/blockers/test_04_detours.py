@@ -124,7 +124,7 @@ def test_ask_is_about_the_run_it_is_given(player: Client, model: ScriptedModel) 
 
 
 def test_one_selector_decides_which_run_is_on_screen() -> None:
-    """The run tab, Ask bar and item detours can't disagree if only one of them chooses."""
+    """The run tab, chat and item detours can't disagree if only one of them chooses."""
     choosing = re.compile(r'\.status === "active"\)')
     choosers = {
         path.name
@@ -132,5 +132,5 @@ def test_one_selector_decides_which_run_is_on_screen() -> None:
         if choosing.search(path.read_text()) and "useRuns()" in path.read_text()
     }
     assert choosers == {"displayedRun.ts"}
-    for user in ("run/RunTab.tsx", "aside/AskBar.tsx", "items/Acquisition.tsx"):
+    for user in ("run/RunTab.tsx", "chat/Chat.tsx", "items/Acquisition.tsx"):
         assert "useDisplayedRun()" in (WEB / "features" / user).read_text(), user

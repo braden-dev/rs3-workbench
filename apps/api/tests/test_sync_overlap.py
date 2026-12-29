@@ -229,6 +229,7 @@ async def test_ask_uses_what_the_sync_in_its_way_has_brought(
             ItemArgs(item="Nova"),
             EntityResolver(knowledge),
             AcquisitionResolver(knowledge, clock),
+            lambda *_: set(),
             pausing,
         )
     )
@@ -448,8 +449,8 @@ async def test_what_was_asked_for_before_a_sync_let_go_of_it_is_not_kept(
 
     fetch, has_answer, hand_over = cache._fetch, asyncio.Event(), asyncio.Event()
 
-    async def slowly(title: str) -> Any:
-        page = await fetch(title)
+    async def slowly(*asked: Any) -> Any:
+        page = await fetch(*asked)
         has_answer.set()
         await hand_over.wait()
         return page

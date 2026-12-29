@@ -60,6 +60,9 @@ interface WorkspaceState {
   /** Which half of that drawer is showing. Beside the work, on wide screens, both are. */
   asidePanel: AsidePanel;
   setAsidePanel: (panel: AsidePanel) => void;
+  /** Whether the chat has all of the side panel, and more room than that usually takes. */
+  isChatExpanded: boolean;
+  setChatExpanded: (isExpanded: boolean) => void;
   /** Whether the wiki is to be seen, if any of it is open. Beside the work it takes the place of
    * the side panel, so what is meant for that one puts it away. */
   isWikiShown: boolean;
@@ -75,6 +78,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [trail, setTrail] = useState<Subject[]>([]);
   const [isAsideOpen, setAsideOpen] = useState(false);
   const [asidePanel, setAsidePanel] = useState<AsidePanel>("lookup");
+  const [isChatExpanded, setChatExpanded] = useState(false);
   const [isBrowsing, setBrowsing] = useState(false);
   const [questView, setQuestView] = useState(INITIAL_VIEW);
   const [selectedItem, setSelectedItem] = useState<string | null>(null);
@@ -103,6 +107,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const inspect = useCallback((subject: Subject) => {
     setTrail((all) => [...all.slice(-19), subject]);
     setAsidePanel("lookup");
+    setChatExpanded(false); // it would be in the way
     setAsideOpen(true);
     setWikiShown(false);
   }, []);
@@ -139,6 +144,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       setAsideOpen,
       asidePanel,
       setAsidePanel,
+      isChatExpanded,
+      setChatExpanded,
       isWikiShown,
       setWikiShown,
     }),
@@ -161,6 +168,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       isNarrow,
       isAsideOpen,
       asidePanel,
+      isChatExpanded,
       isWikiShown,
     ],
   );

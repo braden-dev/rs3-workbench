@@ -74,6 +74,14 @@ class WishlistStore:
             )
             return [WishlistItem(**dict(row)) for row in rows]
 
+    def wanted_by(self, ctx: AccountContext, item: str) -> set[OwnerType]:
+        """Which of these lists an item is still open on."""
+        return {
+            entry.owner_type
+            for entry in self.list_items(ctx)
+            if not entry.completed and entry.item_name.casefold() == item.casefold()
+        }
+
     def add(self, ctx: AccountContext, draft: WishlistDraft) -> WishlistItem:
         with self._db.write() as conn:
             return add_item_in(conn, load_context(conn, ctx.account.id), draft, iso(self._clock()))

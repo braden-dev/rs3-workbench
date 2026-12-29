@@ -10,9 +10,14 @@ from rs3_workbench.core.acquisition import AcquisitionResolver, AcquisitionResul
 from rs3_workbench.core.entities import EntityMatch, EntityResolver
 from rs3_workbench.core.policy import GePolicy
 from rs3_workbench.core.prices import PriceService
-from rs3_workbench.llm.tool_registry import Tool, ToolRegistry
+from rs3_workbench.llm.tool_registry import EvidenceCard, Tool, ToolContext, ToolRegistry
 from rs3_workbench.modules.base import PulseCard, RequestContext
-from rs3_workbench.modules.items.tools import AddWishlistProposal, ItemArgs, find_item
+from rs3_workbench.modules.items.tools import (
+    AddWishlistProposal,
+    ItemArgs,
+    find_item,
+    lookup_item,
+)
 from rs3_workbench.modules.items.wishlist import (
     WishlistChanges,
     WishlistDraft,
@@ -102,11 +107,21 @@ class ItemsModule:
                 "local data yet.",
                 ItemArgs,
                 lambda ctx, args: find_item(
-                    ctx, args, self._entities, self._acquisition, self._sync
+                    ctx,
+                    args,
+                    self._entities,
+                    self._acquisition,
+                    self._wishlist.wanted_by,
+                    self._sync,
                 ),
+                progress="Finding sources of {item}",
             )
         )
         registry.add_proposal(AddWishlistProposal(self._entities))
+
+    def lookup_item(self, ctx: ToolContext, args: ItemArgs) -> list[EvidenceCard]:
+        """Saved data only."""
+        return lookup_item(ctx, args, self._entities, self._acquisition, self._wishlist.wanted_by)
 
     async def refresh(self) -> None:
         return None

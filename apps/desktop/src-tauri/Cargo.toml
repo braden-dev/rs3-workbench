@@ -1,6 +1,6 @@
 [package]
 name = "rs3-workbench-desktop"
-version = "0.3.2"
+version = "0.4.0"
 description = "RS3 Workbench as a desktop app"
 edition = "2021"
 rust-version = "1.92"
@@ -19,6 +19,7 @@ tauri-plugin-opener = "2"
 tauri-plugin-process = "2"
 tauri-plugin-single-instance = "2"
 tauri-plugin-updater = "2"
+tokio = { version = "1", features = ["macros", "sync", "time"] } # the one that Tauri runs on
 url = "2"
 
 [target.'cfg(unix)'.dependencies]

@@ -6,6 +6,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
+import httpx
 import pytest
 
 from rs3_workbench.adapters.wiki_bucket import load_snapshot
@@ -65,9 +66,9 @@ def test_a_missing_item_is_fetched_once_and_then_known(
     fetched = []
     fetch = WikiSync.fetch_item
 
-    async def counting(self: WikiSync, name: str) -> dict[str, int]:
+    async def counting(self: WikiSync, name: str, **how: Any) -> dict[str, int]:
         fetched.append(name)
-        return await fetch(self, name)
+        return await fetch(self, name, **how)
 
     monkeypatch.setattr(WikiSync, "fetch_item", counting)
     player = empty.add_account("Iron A", "ironman")
@@ -156,7 +157,7 @@ def test_a_wiki_in_trouble_is_only_a_gap_in_the_facts(
         wiki.buckets.clear()  # an error inside an HTTP 200
     else:
 
-        async def crash(self: WikiSync, name: str) -> dict[str, int]:
+        async def crash(self: WikiSync, name: str, **_: Any) -> dict[str, int]:
             raise KeyError(name)
 
         monkeypatch.setattr(WikiSync, "fetch_item", crash)
@@ -171,7 +172,7 @@ def test_a_wiki_in_trouble_is_only_a_gap_in_the_facts(
 def test_a_slow_wiki_is_not_waited_for(
     empty: Client, model: ScriptedModel, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    async def hang(self: WikiSync, name: str) -> dict[str, int]:
+    async def hang(self: WikiSync, name: str, **_: Any) -> dict[str, int]:
         await asyncio.sleep(60)
         raise AssertionError("still waiting")
 
@@ -180,13 +181,87 @@ def test_a_slow_wiki_is_not_waited_for(
     assert NOTHING in ask(empty.add_account("Main A"), model, "Rune bar")[0]
 
 
-def test_one_answer_asks_the_wiki_about_two_items_at_most(
-    empty: Client, model: ScriptedModel
+def test_one_answer_gets_one_item_from_the_wiki(
+    empty: Client, model: ScriptedModel, wiki: FakeWiki
 ) -> None:
     player = empty.add_account("Main A")
-    told = ask(player, model, "Rune bar", "Steel bar", "Cheesecake")
-    assert [NOTHING in card for card in told] == [False, False, True]
-    assert NOTHING not in ask(player, model, "Cheesecake")[0]  # a new question, a new allowance
+    wiki.queries.clear()
+    told = ask(player, model, "Rune bar", "Steel bar")
+    assert [NOTHING in card for card in told] == [False, True]
+    # Two to find out that there is one, four for all there is to know about it.
+    assert len(wiki.queries) == 6
+    assert NOTHING not in ask(player, model, "Steel bar")[0]  # a new question, a new allowance
+
+
+@pytest.mark.parametrize(
+    ("failures", "is_found", "requests"),
+    [
+        ({"infobox_item": 1}, False, 2),  # it took both to hear about its name
+        ({"infobox_item": 9}, False, 2),
+        ({"recipe": 1}, False, 6),  # so there is none left for its drops
+        ({"dropsline": 9}, False, 6),
+        ({}, True, 6),
+    ],
+)
+def test_an_item_that_takes_too_many_requests_is_not_saved_in_part(
+    boot: Callable[..., Client],
+    model: ScriptedModel,
+    upstream: FakeUpstream,
+    wiki: FakeWiki,
+    failures: dict[str, int],
+    is_found: bool,
+    requests: int,
+) -> None:
+    def answer(request: httpx.Request) -> httpx.Response:
+        for bucket, left in failures.items():
+            if left and f"bucket('{bucket}')" in request.url.params["query"]:
+                failures[bucket] -= 1
+                return httpx.Response(503, headers={"Retry-After": "0"})
+        return wiki.answer(request)
+
+    upstream.handlers["runescape.wiki"] = answer
+    server = boot(llm=model, upstream_max_retries=3)
+    server.post("/llm/profiles/env/default")
+    # Whatever comes of the first, nothing is left for the second.
+    told = ask(server.add_account("Main A"), model, "Rune bar", "Steel bar")
+    assert [NOTHING not in card for card in told] == [is_found, False]
+    assert sum(r.url.host == "runescape.wiki" for r in upstream.requests) == requests
+    buckets = server.get("/sync/status")["buckets"].values()
+    assert any(bucket["rows"] for bucket in buckets) is is_found
+
+
+@pytest.mark.parametrize(
+    ("moved", "requests"),
+    [
+        ("infobox_item", 1),  # after which it isn't asked again
+        ("recipe", 3),
+        ("dropsline", 6),
+    ],
+)
+def test_an_item_is_not_fetched_by_way_of_redirects(
+    empty: Client,
+    model: ScriptedModel,
+    upstream: FakeUpstream,
+    wiki: FakeWiki,
+    moved: str,
+    requests: int,
+) -> None:
+    def answer(request: httpx.Request) -> httpx.Response:
+        is_there = request.url.path == "/current/api.php"
+        if is_there or f"bucket('{moved}')" not in request.url.params["query"]:
+            return wiki.answer(request)
+        there = request.url.copy_with(path="/current/api.php")
+        return httpx.Response(301, headers={"Location": str(there)})
+
+    upstream.handlers["runescape.wiki"] = answer
+    player = empty.add_account("Main A")
+    assert all(NOTHING in card for card in ask(player, model, "Rune bar", "Steel bar"))
+    assert sum(r.url.host == "runescape.wiki" for r in upstream.requests) == requests
+    buckets = empty.get("/sync/status")["buckets"].values()
+    assert not any(bucket["rows"] for bucket in buckets)
+    # An administrator who fetches it isn't counted, and gets there.
+    empty.post("/items/fetch", params={"item": "Rune bar"})
+    assert any(b["rows"] for b in empty.get("/sync/status")["buckets"].values())
 
 
 @pytest.mark.parametrize(

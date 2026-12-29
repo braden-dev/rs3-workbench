@@ -294,7 +294,8 @@
               "add_wishlist_item",
               "push_detour",
               "add_pin",
-              "set_step_checked"
+              "set_step_checked",
+              "launch_quest"
             ],
             "title": "Proposal Type",
             "type": "string"
@@ -330,6 +331,47 @@
           "step_id"
         ],
         "title": "ActivateStep",
+        "type": "object"
+      },
+      "AnswerDone": {
+        "description": "Always last: the answer as it was stored, whatever was sent of it before.",
+        "properties": {
+          "message": {
+            "$ref": "#/components/schemas/ThreadMessage"
+          },
+          "type": {
+            "const": "done",
+            "default": "done",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "message"
+        ],
+        "title": "AnswerDone",
+        "type": "object"
+      },
+      "AnswerFailed": {
+        "description": "What went wrong. The facts that were found still follow, with ``done``.",
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "const": "error",
+            "default": "error",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "message"
+        ],
+        "title": "AnswerFailed",
         "type": "object"
       },
       "AskRequest": {
@@ -533,6 +575,165 @@
           "rows"
         ],
         "title": "BucketStatus",
+        "type": "object"
+      },
+      "CardFound": {
+        "properties": {
+          "card": {
+            "$ref": "#/components/schemas/EvidenceCard"
+          },
+          "type": {
+            "const": "card",
+            "default": "card",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "card"
+        ],
+        "title": "CardFound",
+        "type": "object"
+      },
+      "ChatRequest": {
+        "properties": {
+          "lookup_subject": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LookupSubject"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Message",
+            "type": "string"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "thread_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thread Id"
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "title": "ChatRequest",
+        "type": "object"
+      },
+      "ChatStreamEvent": {
+        "description": "The data of one server-sent event. Its ``type`` is also the event's name.",
+        "discriminator": {
+          "mapping": {
+            "card": "#/components/schemas/CardFound",
+            "done": "#/components/schemas/AnswerDone",
+            "error": "#/components/schemas/AnswerFailed",
+            "proposal": "#/components/schemas/ProposalMade",
+            "replace_text": "#/components/schemas/TextReplaced",
+            "text_delta": "#/components/schemas/TextDelta",
+            "thread": "#/components/schemas/ThreadOpened",
+            "tool_done": "#/components/schemas/ToolFinished",
+            "tool_start": "#/components/schemas/ToolStarted"
+          },
+          "propertyName": "type"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/ThreadOpened"
+          },
+          {
+            "$ref": "#/components/schemas/ToolStarted"
+          },
+          {
+            "$ref": "#/components/schemas/ToolFinished"
+          },
+          {
+            "$ref": "#/components/schemas/CardFound"
+          },
+          {
+            "$ref": "#/components/schemas/ProposalMade"
+          },
+          {
+            "$ref": "#/components/schemas/TextDelta"
+          },
+          {
+            "$ref": "#/components/schemas/TextReplaced"
+          },
+          {
+            "$ref": "#/components/schemas/AnswerFailed"
+          },
+          {
+            "$ref": "#/components/schemas/AnswerDone"
+          }
+        ],
+        "title": "ChatStreamEvent"
+      },
+      "ChatThread": {
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "account_id",
+          "run_id",
+          "title",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "ChatThread",
         "type": "object"
       },
       "CheckStep": {
@@ -862,7 +1063,9 @@
               "run",
               "routine",
               "page",
-              "search"
+              "search",
+              "place",
+              "wiki"
             ],
             "title": "Kind",
             "type": "string"
@@ -881,6 +1084,35 @@
           "title": {
             "title": "Title",
             "type": "string"
+          },
+          "ui_data": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "item": "#/components/schemas/ItemData",
+                    "place": "#/components/schemas/PlaceData",
+                    "wiki": "#/components/schemas/WikiData"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/PlaceData"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ItemData"
+                  },
+                  {
+                    "$ref": "#/components/schemas/WikiData"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ui Data"
           },
           "url": {
             "anyOf": [
@@ -1116,6 +1348,75 @@
         "title": "Health",
         "type": "object"
       },
+      "ItemData": {
+        "properties": {
+          "best_route": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ItemRoute"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "is_on_group_wishlist": {
+            "default": false,
+            "title": "Is On Group Wishlist",
+            "type": "boolean"
+          },
+          "is_on_wishlist": {
+            "default": false,
+            "title": "Is On Wishlist",
+            "type": "boolean"
+          },
+          "item": {
+            "title": "Item",
+            "type": "string"
+          },
+          "kind": {
+            "const": "item",
+            "default": "item",
+            "title": "Kind",
+            "type": "string"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity"
+          },
+          "teammate_can_craft": {
+            "default": false,
+            "title": "Teammate Can Craft",
+            "type": "boolean"
+          },
+          "teammates": {
+            "items": {
+              "$ref": "#/components/schemas/TeammateCapability"
+            },
+            "title": "Teammates",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "item",
+          "quantity",
+          "best_route",
+          "teammates",
+          "teammate_can_craft",
+          "is_on_wishlist",
+          "is_on_group_wishlist"
+        ],
+        "title": "ItemData",
+        "type": "object"
+      },
       "ItemNeed": {
         "properties": {
           "is_entity": {
@@ -1311,6 +1612,68 @@
         "title": "ItemPrice",
         "type": "object"
       },
+      "ItemRoute": {
+        "properties": {
+          "locations": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Locations",
+            "type": "array"
+          },
+          "method": {
+            "enum": [
+              "ge",
+              "shop",
+              "craft",
+              "gather",
+              "disassembly",
+              "drop"
+            ],
+            "title": "Method",
+            "type": "string"
+          },
+          "price_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Text"
+          },
+          "status": {
+            "$ref": "#/components/schemas/Status"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "total_cost_gp": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Cost Gp"
+          }
+        },
+        "required": [
+          "method",
+          "title",
+          "status",
+          "price_text",
+          "total_cost_gp",
+          "locations"
+        ],
+        "title": "ItemRoute",
+        "type": "object"
+      },
       "LaunchRequest": {
         "additionalProperties": false,
         "properties": {
@@ -1412,6 +1775,31 @@
           "id"
         ],
         "title": "LlmProfile",
+        "type": "object"
+      },
+      "LookupSubject": {
+        "description": "What the player has open beside the chat.",
+        "properties": {
+          "kind": {
+            "enum": [
+              "item",
+              "place"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "name"
+        ],
+        "title": "LookupSubject",
         "type": "object"
       },
       "MapSpot": {
@@ -1756,6 +2144,105 @@
         "title": "PlaceChoice",
         "type": "object"
       },
+      "PlaceData": {
+        "properties": {
+          "image_alt": {
+            "default": "",
+            "title": "Image Alt",
+            "type": "string"
+          },
+          "image_large_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Large Url"
+          },
+          "image_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Url"
+          },
+          "kind": {
+            "const": "place",
+            "default": "place",
+            "title": "Kind",
+            "type": "string"
+          },
+          "location_text": {
+            "default": "",
+            "title": "Location Text",
+            "type": "string"
+          },
+          "map_version": {
+            "title": "Map Version",
+            "type": "string"
+          },
+          "page": {
+            "title": "Page",
+            "type": "string"
+          },
+          "spot": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MapSpot"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "summary": {
+            "default": "",
+            "title": "Summary",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "travel": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TravelOption"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "title",
+          "page",
+          "url",
+          "summary",
+          "location_text",
+          "image_url",
+          "image_large_url",
+          "image_alt",
+          "map_version",
+          "spot",
+          "travel"
+        ],
+        "title": "PlaceData",
+        "type": "object"
+      },
       "PrepReport": {
         "properties": {
           "difficulty": {
@@ -2015,6 +2502,26 @@
           "reset_key"
         ],
         "title": "ProgressRequest",
+        "type": "object"
+      },
+      "ProposalMade": {
+        "description": "Only once the answer is there to explain it.",
+        "properties": {
+          "proposal": {
+            "$ref": "#/components/schemas/ActionProposal"
+          },
+          "type": {
+            "const": "proposal",
+            "default": "proposal",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "proposal"
+        ],
+        "title": "ProposalMade",
         "type": "object"
       },
       "ProviderHealth": {
@@ -3927,6 +4434,265 @@
         "title": "TeammateCapability",
         "type": "object"
       },
+      "TextDelta": {
+        "description": "More of the answer, just as the model wrote it. Nothing in it has been checked yet.",
+        "properties": {
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "type": {
+            "const": "text_delta",
+            "default": "text_delta",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "text"
+        ],
+        "title": "TextDelta",
+        "type": "object"
+      },
+      "TextReplaced": {
+        "description": "All that was sent of the text so far makes way for this, which may be nothing.",
+        "properties": {
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "type": {
+            "const": "replace_text",
+            "default": "replace_text",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "text"
+        ],
+        "title": "TextReplaced",
+        "type": "object"
+      },
+      "ThreadDetail": {
+        "properties": {
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/ThreadMessage"
+            },
+            "title": "Messages",
+            "type": "array"
+          },
+          "outcomes": {
+            "items": {
+              "$ref": "#/components/schemas/ExecutionResult"
+            },
+            "title": "Outcomes",
+            "type": "array"
+          },
+          "thread": {
+            "$ref": "#/components/schemas/ChatThread"
+          }
+        },
+        "required": [
+          "thread",
+          "messages",
+          "outcomes"
+        ],
+        "title": "ThreadDetail",
+        "type": "object"
+      },
+      "ThreadMessage": {
+        "properties": {
+          "cards": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceCard"
+            },
+            "title": "Cards",
+            "type": "array"
+          },
+          "cited": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Cited",
+            "type": "array"
+          },
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "is_pending": {
+            "default": false,
+            "title": "Is Pending",
+            "type": "boolean"
+          },
+          "proposals": {
+            "items": {
+              "$ref": "#/components/schemas/ActionProposal"
+            },
+            "title": "Proposals",
+            "type": "array"
+          },
+          "reply_to_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reply To Id"
+          },
+          "role": {
+            "enum": [
+              "user",
+              "assistant"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "tool_events": {
+            "items": {
+              "$ref": "#/components/schemas/ToolFinished"
+            },
+            "title": "Tool Events",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "role",
+          "content",
+          "reply_to_id",
+          "is_pending",
+          "tool_events",
+          "cards",
+          "proposals",
+          "cited",
+          "error",
+          "created_at"
+        ],
+        "title": "ThreadMessage",
+        "type": "object"
+      },
+      "ThreadOpened": {
+        "description": "Always first: where the question was stored, and under which id its answer will be.",
+        "properties": {
+          "answer_id": {
+            "title": "Answer Id",
+            "type": "string"
+          },
+          "question": {
+            "$ref": "#/components/schemas/ThreadMessage"
+          },
+          "thread": {
+            "$ref": "#/components/schemas/ChatThread"
+          },
+          "type": {
+            "const": "thread",
+            "default": "thread",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "thread",
+          "question",
+          "answer_id"
+        ],
+        "title": "ThreadOpened",
+        "type": "object"
+      },
+      "ToolFinished": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "is_error": {
+            "default": false,
+            "title": "Is Error",
+            "type": "boolean"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "type": {
+            "const": "tool_done",
+            "default": "tool_done",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "name",
+          "label",
+          "is_error"
+        ],
+        "title": "ToolFinished",
+        "type": "object"
+      },
+      "ToolStarted": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "type": {
+            "const": "tool_start",
+            "default": "tool_start",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "name",
+          "label"
+        ],
+        "title": "ToolStarted",
+        "type": "object"
+      },
       "TravelOption": {
         "properties": {
           "areas": {
@@ -4355,6 +5121,49 @@
         "title": "WikiArticle",
         "type": "object"
       },
+      "WikiData": {
+        "properties": {
+          "kind": {
+            "const": "wiki",
+            "default": "wiki",
+            "title": "Kind",
+            "type": "string"
+          },
+          "page": {
+            "title": "Page",
+            "type": "string"
+          },
+          "sections": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sections",
+            "type": "array"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "title",
+          "page",
+          "url",
+          "summary",
+          "sections"
+        ],
+        "title": "WikiData",
+        "type": "object"
+      },
       "WikiSection": {
         "properties": {
           "anchor": {
@@ -4582,7 +5391,7 @@
   },
   "info": {
     "title": "RS3 Workbench",
-    "version": "0.3.2"
+    "version": "0.4.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -4946,6 +5755,207 @@
         "summary": "Ask",
         "tags": [
           "ai"
+        ]
+      }
+    },
+    "/api/chat/stream": {
+      "post": {
+        "description": "Ask something. The answer is told as it comes: first ``thread``, last ``done``.\n\nWhatever is wrong with the request itself is answered with an ordinary error instead.\nClosing the connection stops the model; what there was of the answer is kept.",
+        "operationId": "stream_api_chat_stream_post",
+        "parameters": [
+          {
+            "description": "The character this client is showing",
+            "in": "query",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "description": "The character this client is showing",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatStreamEvent",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Server-sent events"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stream",
+        "tags": [
+          "chat"
+        ]
+      }
+    },
+    "/api/chat/threads": {
+      "get": {
+        "operationId": "list_threads_api_chat_threads_get",
+        "parameters": [
+          {
+            "description": "The character this client is showing",
+            "in": "query",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "description": "The character this client is showing",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ChatThread"
+                  },
+                  "title": "Response List Threads Api Chat Threads Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Threads",
+        "tags": [
+          "chat"
+        ]
+      }
+    },
+    "/api/chat/threads/{thread_id}": {
+      "delete": {
+        "operationId": "delete_thread_api_chat_threads__thread_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "title": "Thread Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The character this client is showing",
+            "in": "query",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "description": "The character this client is showing",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Thread",
+        "tags": [
+          "chat"
+        ]
+      },
+      "get": {
+        "operationId": "read_thread_api_chat_threads__thread_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "title": "Thread Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The character this client is showing",
+            "in": "query",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "description": "The character this client is showing",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThreadDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Thread",
+        "tags": [
+          "chat"
         ]
       }
     },

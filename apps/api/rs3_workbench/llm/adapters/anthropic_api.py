@@ -1,5 +1,6 @@
 """Anthropic's Messages API through the official SDK."""
 
+from collections.abc import AsyncIterator
 from typing import Any
 
 import anthropic
@@ -25,6 +26,8 @@ _STOP_REASONS: dict[str, StopReason] = {
     "max_tokens": "max_tokens",
     "refusal": "refusal",
 }
+_NO_KEY = "ANTHROPIC_API_KEY is not set on the server"
+_CUT_SHORT = "Anthropic stopped halfway through its answer"
 # Predate the effort parameter and reject it.
 _WITHOUT_EFFORT = ("claude-haiku-4-5", "claude-sonnet-4-5")
 
@@ -57,44 +60,34 @@ class AnthropicAPIAdapter:
 
     async def complete_turn(self, request: TurnRequest) -> TurnResponse:
         if self._client is None:
-            return TurnResponse.failure("ANTHROPIC_API_KEY is not set on the server")
-        system, messages = to_wire(request.messages)
-        body: dict[str, Any] = {
-            "model": request.model or DEFAULT_MODEL,
-            "messages": messages,
-            # Reasoning counts towards this limit, so leave room for it.
-            "max_tokens": max(request.max_output_tokens, 16000),
-        }
-        if system:
-            body["system"] = system
-        if request.tools:
-            body["tools"] = [
-                {
-                    "name": tool.name,
-                    "description": tool.description,
-                    "input_schema": tool.parameters,
-                }
-                for tool in request.tools
-            ]
-            body["tool_choice"] = {"type": request.tool_choice}
-        # Current models reject an explicit "disabled", so lower effort is the way to say it.
-        if not body["model"].startswith(_WITHOUT_EFFORT):
-            body["output_config"] = {"effort": "medium" if request.enable_thinking else "low"}
-            if request.enable_thinking:
-                body["thinking"] = {"type": "adaptive"}
+            return TurnResponse.failure(_NO_KEY)
         try:
-            message = await self._client.messages.create(**body, timeout=request.deadline_s)
-        except anthropic.APITimeoutError:
-            return TurnResponse.failure("Anthropic did not answer in time")
-        except anthropic.APIConnectionError:
-            return TurnResponse.failure("Could not reach Anthropic")
-        except anthropic.AuthenticationError:
-            return TurnResponse.failure("Anthropic rejected the API key")
-        except anthropic.RateLimitError:
-            return TurnResponse.failure("Anthropic's rate limit was reached; try again shortly")
-        except anthropic.APIStatusError as exc:
-            return TurnResponse.failure(f"Anthropic answered HTTP {exc.status_code}: {exc.message}")
-        return from_wire(message)
+            return from_wire(
+                await self._client.messages.create(**_body(request), timeout=request.deadline_s)
+            )
+        except anthropic.APIError as exc:
+            return _failure(exc)
+
+    async def complete_stream(self, request: TurnRequest) -> AsyncIterator[str | TurnResponse]:
+        if self._client is None:
+            yield TurnResponse.failure(_NO_KEY)
+            return
+        try:
+            async with self._client.messages.stream(
+                **_body(request), timeout=request.deadline_s
+            ) as stream:
+                async for text in stream.text_stream:
+                    yield text
+                message = await stream.get_final_message()
+            if message.stop_reason is None:
+                yield TurnResponse.failure(_CUT_SHORT)
+            else:
+                yield from_wire(message)
+        except anthropic.APIError as exc:
+            yield _failure(exc)
+        except (AssertionError, ValueError):
+            # What the SDK makes of a stream that ends too soon, or of arguments that aren't JSON.
+            yield TurnResponse.failure(_CUT_SHORT)
 
     async def list_models(self) -> list[ModelInfo]:
         if self._client is None:
@@ -104,12 +97,57 @@ class AnthropicAPIAdapter:
 
     async def health(self) -> ProviderHealth:
         if self._client is None:
-            return ProviderHealth(ok=False, detail="ANTHROPIC_API_KEY is not set on the server")
+            return ProviderHealth(ok=False, detail=_NO_KEY)
         try:
             models = await self.list_models()
         except anthropic.APIError as exc:
             return ProviderHealth(ok=False, detail=type(exc).__name__)
         return ProviderHealth(ok=True, detail=f"{len(models)} models available")
+
+
+def _body(request: TurnRequest) -> dict[str, Any]:
+    system, messages = to_wire(request.messages)
+    body: dict[str, Any] = {
+        "model": request.model or DEFAULT_MODEL,
+        "messages": messages,
+        # Reasoning counts towards this limit, so leave room for it.
+        "max_tokens": max(request.max_output_tokens, 16000),
+    }
+    if system:
+        body["system"] = system
+    if request.tools:
+        body["tools"] = [
+            {
+                "name": tool.name,
+                "description": tool.description,
+                "input_schema": tool.parameters,
+            }
+            for tool in request.tools
+        ]
+        body["tool_choice"] = {"type": request.tool_choice}
+    # Current models reject an explicit "disabled", so lower effort is the way to say it.
+    if not body["model"].startswith(_WITHOUT_EFFORT):
+        body["output_config"] = {"effort": "medium" if request.enable_thinking else "low"}
+        if request.enable_thinking:
+            body["thinking"] = {"type": "adaptive"}
+    return body
+
+
+def _failure(error: anthropic.APIError) -> TurnResponse:
+    match error:
+        case anthropic.APITimeoutError():
+            message = "Anthropic did not answer in time"
+        case anthropic.APIConnectionError():
+            message = "Could not reach Anthropic"
+        case anthropic.AuthenticationError():
+            message = "Anthropic rejected the API key"
+        case anthropic.RateLimitError():
+            message = "Anthropic's rate limit was reached; try again shortly"
+        case anthropic.APIStatusError():
+            message = f"Anthropic answered HTTP {error.status_code}: {error.message}"
+        case _:
+            message = "Anthropic sent a response that makes no sense"
+    return TurnResponse.failure(message)
 
 
 def to_wire(messages: list[ChatMessage]) -> tuple[str, list[dict[str, Any]]]:

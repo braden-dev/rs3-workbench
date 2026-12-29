@@ -18,16 +18,24 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from rs3_workbench.adapters.wiki_http import counting_wiki_requests
 from rs3_workbench.core.accounts import AccountContext
-from rs3_workbench.errors import WorkbenchError
+from rs3_workbench.errors import UpstreamError, WorkbenchError
 from rs3_workbench.llm.schemas import ActionProposal, ProposalType, ToolCall, ToolResult, ToolSpec
+from rs3_workbench.llm.ui_data import UiData
 
 log = logging.getLogger(__name__)
 
-EvidenceKind = Literal["item", "travel", "quest", "run", "routine", "page", "search"]
+EvidenceKind = Literal[
+    "item", "travel", "quest", "run", "routine", "page", "search", "place", "wiki"
+]
 PROPOSE_TOOL = "propose_action"
 MAX_PROPOSALS = 4
-MAX_WIKI_LOOKUPS = 2
+MAX_WIKI_REQUESTS = 2
+# To get the rest of an item, once those have shown that there is one: its recipes, shops,
+# disassembly and drops.
+MAX_ITEM_REQUESTS = 4
+MAX_PROGRESS_CHARS = 60
 
 
 class ToolArgs(BaseModel):
@@ -47,6 +55,8 @@ class EvidenceCard(BaseModel):
     # Item, quest or place name, for opening the matching inspector.
     subject: str | None = None
     url: str | None = None
+    # For drawing it. Not shown to the model, so nothing in here backs what it says.
+    ui_data: UiData | None = None
 
 
 @dataclass
@@ -57,9 +67,26 @@ class ToolContext:
     now: datetime
     run_id: str | None = None
     # Slow and a burden on the wiki, so there are only so many in one answer.
-    wiki_lookups_left: int = MAX_WIKI_LOOKUPS
+    wiki_requests_left: int = MAX_WIKI_REQUESTS
+    item_requests_left: int = 0
+    has_found_item: bool = False
     evidence: list[EvidenceCard] = field(default_factory=list)
     proposals: list[ActionProposal] = field(default_factory=list)
+
+    def count_wiki_request(self) -> None:
+        """Before each of them, since the wiki is just as busy when nothing comes of it."""
+        if self.item_requests_left > 0:
+            self.item_requests_left -= 1
+            return
+        if self.wiki_requests_left <= 0:
+            raise UpstreamError("That is enough looking up for one answer")
+        self.wiki_requests_left -= 1
+
+    def allow_rest_of_item(self) -> None:
+        """The wiki has the item that is being fetched. Only the first in an answer gets more."""
+        if not self.has_found_item:
+            self.has_found_item = True
+            self.item_requests_left = MAX_ITEM_REQUESTS
 
     def cite(self, card: EvidenceCard) -> EvidenceCard:
         """Number a card for citation, reusing the number if it was already shown."""
@@ -82,6 +109,8 @@ class Tool:
     description: str
     args: type[ToolArgs]
     handler: ToolHandler
+    # What the player reads while it runs, with the arguments' names in braces.
+    progress: str = "Looking something up"
 
 
 class AppliedAction(BaseModel):
@@ -164,6 +193,22 @@ class ToolRegistry:
             specs.append(self._propose_spec())
         return specs
 
+    def progress(self, call: ToolCall) -> str:
+        """What a call is about to do, for the player to read."""
+        if call.name == PROPOSE_TOOL:
+            return "Preparing a suggestion"
+        if (tool := self._tools.get(call.name)) is None:
+            return "Looking something up"
+        # Whatever the model has put there, on one line and not too much of it.
+        shown = {
+            name: " ".join(str(value).split())[:MAX_PROGRESS_CHARS]
+            for name, value in call.arguments.items()
+        }
+        try:
+            return tool.progress.format_map(shown)
+        except KeyError:
+            return Tool.progress
+
     async def execute(self, ctx: ToolContext, call: ToolCall) -> ToolResult:
         """Run one call. Every failure becomes an error result the model can react to."""
         try:
@@ -192,8 +237,10 @@ class ToolRegistry:
             raise _BadCallError(f"There is no tool called '{call.name}'")
         args = tool.args.model_validate(call.arguments)
         found = await asyncio.to_thread(tool.handler, ctx, args)
-        cards = await found if inspect.isawaitable(found) else found
-        return render_cards([ctx.cite(card) for card in cards])
+        if inspect.isawaitable(found):
+            with counting_wiki_requests(ctx.count_wiki_request):
+                found = await found
+        return render_cards([ctx.cite(card) for card in found])
 
     def _propose(self, ctx: ToolContext, arguments: dict[str, Any]) -> str:
         args = _ProposeArgs.model_validate(arguments)

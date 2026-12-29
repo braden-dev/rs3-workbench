@@ -1,0 +1,519 @@
+/* The chat: its messages scroll, and all around them stays where it is. */
+
+.ask {
+  container-type: inline-size;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 0.6rem;
+  min-height: 0;
+}
+
+.ask[data-active] {
+  flex: 1 1 0;
+  /* On a low window the side panel scrolls instead. */
+  min-height: min(20rem, 100%);
+}
+
+/* What was looked up and what is said about it get about as much room. */
+@media (width >= 54rem) {
+  .aside:has(> .ask[data-active]) > .inspector {
+    max-height: 45%;
+  }
+}
+
+.ask > * {
+  flex: none;
+}
+
+.chat-tools {
+  display: flex;
+  gap: 0.1rem;
+  margin-inline-start: auto;
+}
+
+.chat-tools .icon-button {
+  min-width: 2rem;
+  min-height: 1.9rem;
+  padding: 0;
+}
+
+.ask > .panel-head {
+  justify-content: flex-start;
+}
+
+/* Before there is anything to read. */
+
+.starters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.starters .filter {
+  padding-block: 0.2rem;
+  color: var(--text);
+  text-align: start;
+}
+
+.chat-context {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.1rem 0.8rem;
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.chat-context li {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+.chat-context span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-context .icon {
+  width: 0.8rem;
+  height: 0.8rem;
+}
+
+/* Asking. */
+
+.ask-form {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.5rem;
+}
+
+.ask-form textarea {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.4;
+  resize: none;
+}
+
+.ask-form .icon-button {
+  min-width: 2.4rem;
+  min-height: 2.4rem;
+}
+
+/* What was said. */
+
+.chat-messages {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 0.9rem;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-inline-end: 0.3rem;
+}
+
+.chat-messages:focus-visible {
+  outline-offset: -2px;
+}
+
+.chat-message-user {
+  align-self: flex-end;
+  max-width: 88%;
+  padding: 0.4rem 0.75rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius) var(--radius) 3px var(--radius);
+  background: var(--bg-elevated);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.chat-answer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.6rem;
+}
+
+.chat-text {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.chat-text :is(ul, ol) {
+  display: grid;
+  gap: 0.2rem;
+  padding-inline-start: 1.3rem;
+}
+
+.chat-text ul {
+  list-style: disc;
+}
+
+.chat-text ol {
+  list-style: decimal;
+}
+
+.chat-text h4,
+.found h4 {
+  margin: 0;
+}
+
+.chat-text h4 {
+  font-size: 1rem;
+}
+
+.chat-text code {
+  padding: 0.05rem 0.3rem;
+  border-radius: 4px;
+  background: var(--bg-input);
+  font-size: 0.88em;
+}
+
+.chat-text pre,
+.chat-table {
+  overflow-x: auto;
+}
+
+.chat-text pre {
+  padding: 0.5rem 0.7rem;
+  border-radius: var(--radius-small);
+  background: var(--bg-input);
+}
+
+.chat-text pre code {
+  padding: 0;
+}
+
+.chat-text blockquote {
+  margin: 0;
+  padding-inline-start: 0.7rem;
+  border-inline-start: 3px solid var(--line-strong);
+  color: var(--muted);
+}
+
+.chat-text :is(th, td) {
+  padding: 0.2rem 0.55rem;
+  border: 1px solid var(--line-strong);
+  text-align: start;
+}
+
+.chat-text table {
+  border-collapse: collapse;
+  font-size: 0.92rem;
+}
+
+.citation {
+  padding: 0 0.25rem;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--indigo) 16%, transparent);
+  color: var(--indigo);
+  font-size: 0.76rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.chat-text .citation {
+  margin-inline: 0.1rem;
+}
+
+.chat-thinking {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--muted);
+}
+
+.chat-thinking .dot {
+  color: var(--indigo);
+  animation: pulse 2s ease-in-out infinite;
+}
+
+.chat-answer .notice > button {
+  justify-self: start;
+}
+
+/* What it did to find out. */
+
+.chat-steps {
+  justify-self: start;
+  max-width: 100%;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.chat-steps ul {
+  display: grid;
+  gap: 0.15rem;
+  margin-top: 0.25rem;
+  padding-inline-start: 1.15rem;
+}
+
+.chat-step {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.chat-step .icon {
+  width: 0.85rem;
+  height: 0.85rem;
+}
+
+.chat-step-running {
+  color: var(--text);
+}
+
+.chat-step-done .icon {
+  color: var(--emerald);
+}
+
+.chat-step-failed .icon {
+  color: var(--rose);
+}
+
+/* One icon, and for a moment the other. */
+.chat-copy {
+  justify-self: start;
+  min-width: 1.9rem;
+  min-height: 1.7rem;
+  padding: 0;
+}
+
+.chat-copy:not([data-copied]) .icon-check,
+.chat-copy[data-copied] .icon-copy {
+  display: none;
+}
+
+.chat-copy[data-copied] {
+  color: var(--emerald);
+}
+
+.chat-to-end {
+  position: sticky;
+  bottom: 0.3rem;
+  flex: none;
+  align-self: flex-end;
+  min-width: 2rem;
+  min-height: 2rem;
+  border-radius: 50%;
+  background-color: var(--bg-elevated);
+}
+
+.chat-to-end:disabled {
+  display: none;
+}
+
+/* What it found. */
+
+.found {
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.55rem;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-small);
+  background: var(--bg-elevated);
+  font-size: 0.92rem;
+}
+
+.found h4 {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.found h4 .icon {
+  color: var(--gold);
+}
+
+.found .actions {
+  align-items: center;
+}
+
+.found .actions button,
+.found-read a {
+  min-height: 1.9rem;
+  padding-block: 0.15rem;
+  font-size: 0.86rem;
+}
+
+.found-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.7rem;
+}
+
+.found-head:not(:has(p, img)) {
+  display: none;
+}
+
+.found-head img {
+  flex: none;
+  width: 4rem;
+  height: 4rem;
+  padding: 0.2rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-small);
+  background: var(--bg-input);
+  object-fit: contain;
+}
+
+/* All of it is a click away. */
+.found-summary {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--muted);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+
+.found .map {
+  height: clamp(180px, 56cqi, 20rem);
+}
+
+.found-sections {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15rem 0.8rem;
+  font-size: 0.86rem;
+}
+
+.found-read a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding-inline: 0.7rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-small);
+  text-decoration: none;
+}
+
+.found-read a:hover {
+  border-color: rgb(255 255 255 / 0.22);
+  background-color: var(--bg-hover);
+}
+
+.evidence {
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-small);
+  background: var(--bg-elevated);
+  font-size: 0.92rem;
+}
+
+.evidence summary {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.evidence summary::before {
+  margin-inline-end: 0;
+}
+
+.evidence footer {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+}
+
+.evidence ul {
+  margin-block: 0.35rem 0.25rem;
+  padding-inline-start: 1.1rem;
+  color: var(--muted);
+  list-style: disc;
+}
+
+.chat-sources > summary {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.chat-sources > :not(summary) {
+  margin-top: 0.5rem;
+}
+
+.proposal {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid color-mix(in srgb, var(--gold) 55%, transparent);
+  border-radius: var(--radius-small);
+  background: color-mix(in srgb, var(--gold) 9%, var(--bg-elevated));
+}
+
+.proposal > span {
+  flex: 1;
+}
+
+.proposal > .icon {
+  color: var(--gold);
+}
+
+/* Earlier ones. */
+
+.chat-history {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-small);
+  background: var(--bg-elevated);
+}
+
+.chat-history:focus {
+  outline: none;
+}
+
+.chat-history > :not(ul) {
+  margin: 0.6rem 0.75rem;
+}
+
+.chat-history li {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding-inline-end: 0.3rem;
+}
+
+.chat-history li + li {
+  border-top: 1px solid var(--line);
+}
+
+.chat-history li > button:first-child {
+  flex: 1;
+  justify-content: space-between;
+  min-width: 0;
+  color: var(--text);
+  text-align: start;
+}
+
+.chat-history li > button[aria-current] {
+  color: var(--gold);
+}
+
+.chat-history span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-history small {
+  flex: none;
+}
+
+.chat-delete {
+  flex: none;
+  min-height: 1.8rem;
+  border-color: color-mix(in srgb, var(--rose) 55%, transparent);
+  color: var(--rose);
+}

@@ -103,7 +103,8 @@ class PageCache[P: Page]:
     async def read(self, title: str) -> tuple[Saved[P], bool]:
         """A page, and whether it was here already. That is so if it was fetched lately enough.
 
-        Old is better than nothing: if the wiki can't be reached, any saved copy will do.
+        Old is better than nothing: if the wiki can't be reached, or has been asked enough,
+        any saved copy will do.
         """
         saved = await asyncio.to_thread(self.load, title)
         if saved and self._clock() - saved.fetched_at < self._max_age:

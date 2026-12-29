@@ -255,8 +255,10 @@ mod tests {
         };
         let own = if cfg!(windows) { "http://tauri.localhost/" } else { "tauri://localhost/" };
         for command in [
+            "cancel_desktop_api_stream",
             "check_for_update",
             "desktop_api_request",
+            "desktop_api_stream",
             "get_desktop_state",
             "install_update_and_restart",
             "open_web_app",

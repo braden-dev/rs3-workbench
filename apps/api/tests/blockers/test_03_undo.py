@@ -138,8 +138,9 @@ def test_undo_refuses_an_item_that_was_edited(player: Client, model: ScriptedMod
 
 
 def test_the_client_sends_the_version_it_was_given() -> None:
-    source = (REPO_ROOT / "apps/web/src/features/aside/AskBar.tsx").read_text()
-    assert "applied?.post_apply_version" in source
+    source = (REPO_ROOT / "apps/web/src/features/chat/Proposal.tsx").read_text()
+    assert "undoVersion = last?.post_apply_version" in source
+    assert "undo.mutate(undoVersion)" in source
     # Nothing looks up the latest version first.
     assert "fetchQuery" not in source
     assert "expected_version" not in source

@@ -1,6 +1,7 @@
 """Quest runs from the wiki's quick guides."""
 
-from typing import Annotated, Literal
+import sqlite3
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Query
 from fastapi.responses import JSONResponse
@@ -10,8 +11,22 @@ from rs3_workbench.adapters.quest_order import OPTIMAL_ORDER_PAGE
 from rs3_workbench.adapters.wiki_pages import QuickGuide, wiki_url
 from rs3_workbench.api.deps import AccountDep
 from rs3_workbench.core.accounts import AccountContext
-from rs3_workbench.core.runs import PreviewApproval, ReconcileReport, Run
-from rs3_workbench.llm.tool_registry import EvidenceCard, Tool, ToolArgs, ToolContext, ToolRegistry
+from rs3_workbench.core.runs import (
+    PreviewApproval,
+    ReconcileReport,
+    Run,
+    unstart_in,
+)
+from rs3_workbench.errors import ValidationFailedError
+from rs3_workbench.llm.schemas import ProposalType
+from rs3_workbench.llm.tool_registry import (
+    AppliedAction,
+    EvidenceCard,
+    Tool,
+    ToolArgs,
+    ToolContext,
+    ToolRegistry,
+)
 from rs3_workbench.modules.base import PulseCard, RequestContext
 from rs3_workbench.modules.quests.catalogue import QuestSummary, QuestType, Sort
 from rs3_workbench.modules.quests.service import (
@@ -19,6 +34,7 @@ from rs3_workbench.modules.quests.service import (
     PrepReport,
     QuestHub,
     QuestService,
+    start_anew_in,
 )
 
 QuestName = Annotated[str, Query(min_length=1, max_length=150)]
@@ -116,6 +132,7 @@ class QuestsModule:
                 "What a quest needs (skills, items, fights) and what this character meets.",
                 QuestArgs,
                 self.lookup_quest,
+                progress="Checking what {quest} needs",
             )
         )
         registry.add_tool(
@@ -125,15 +142,14 @@ class QuestsModule:
                 " wiki's optimal order.",
                 NextQuestsArgs,
                 self.suggest_next,
+                progress="Going through your quests",
             )
         )
+        registry.add_proposal(LaunchQuestProposal(self._service))
 
     def lookup_quest(self, ctx: ToolContext, args: QuestArgs) -> list[EvidenceCard]:
         """Saved guides only: a tool call must not wait on the wiki."""
-        guide = self._service.cached_guide(args.quest)
-        if guide is None:
-            found = self._service.find(ctx.account, args.quest, limit=1)
-            guide = self._service.cached_guide(found[0].page) if found else None
+        guide = self._service.find_saved_guide(ctx.account, args.quest)
         return [quest_card(self._service.prep(ctx.account, guide))] if guide else []
 
     def suggest_next(self, ctx: ToolContext, args: NextQuestsArgs) -> list[EvidenceCard]:
@@ -145,6 +161,53 @@ class QuestsModule:
 
     def get_pulse_cards(self, ctx: RequestContext) -> list[PulseCard]:
         return []
+
+
+class LaunchQuestProposal:
+    proposal_type: ProposalType = "launch_quest"
+    description = "Start following a quest's guide. Any run in progress is paused, not lost."
+    payload = QuestArgs
+
+    def __init__(self, service: QuestService) -> None:
+        self._service = service
+
+    def prepare(self, ctx: ToolContext, payload: QuestArgs) -> tuple[str, None]:
+        guide = self._service.saved_guide(ctx.account, payload.quest)
+        payload.quest = guide.quest_page
+        if self._service.has_open_run(ctx.account, guide.quest_page):
+            raise ValidationFailedError(f"There already is an open run of {guide.quest_page}")
+        return f"Start {guide.quest_page}", None
+
+    def apply(
+        self,
+        conn: sqlite3.Connection,
+        account: AccountContext,
+        payload: QuestArgs,
+        expected_version: int | None,
+        now: str,
+    ) -> AppliedAction:
+        guide = self._service.saved_guide(account, payload.quest)
+        # It may have been started by hand since this was suggested.
+        run, paused_id = start_anew_in(conn, account, guide, now)
+        return AppliedAction(
+            message=f"Started {run.title}",
+            run_id=run.id,
+            undo={"run_id": run.id, "paused_run_id": paused_id},
+            post_apply_version=run.version,
+        )
+
+    def undo(
+        self,
+        conn: sqlite3.Connection,
+        account: AccountContext,
+        undo: dict[str, Any],
+        post_apply_version: int,
+        now: str,
+    ) -> AppliedAction:
+        run, resumed_id = unstart_in(
+            conn, account, undo["run_id"], undo["paused_run_id"], post_apply_version, now
+        )
+        return AppliedAction(message=f"{run.title} put away", run_id=resumed_id)
 
 
 def next_quests_card(

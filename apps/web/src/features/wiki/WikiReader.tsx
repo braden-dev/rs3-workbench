@@ -22,6 +22,7 @@ import { useWorkspace } from "../../state/workspace";
 import { Pending } from "../../ui/bits";
 import { formatAgo, useNow } from "../../ui/format";
 import { Icon } from "../../ui/icons";
+import { useAssistant } from "../chat/enabled";
 import {
   isOnWiki,
   isPlainClick,
@@ -163,6 +164,7 @@ export function WikiReader({ isModal = false }: { isModal?: boolean }) {
 
 function Reader({ tab, isModal }: { tab: WikiTab; isModal: boolean }) {
   const { tabs, activeId, change, read, hide, showAside, panel, hadFocus, scrolledTo } = useWiki();
+  const [isAssistantOn] = useAssistant();
   const place = placeOf(tab);
   const { data: article, error, refetch } = useWikiArticle(place.page);
   const panelId = useId();
@@ -320,7 +322,7 @@ function Reader({ tab, isModal }: { tab: WikiTab; isModal: boolean }) {
           onClick={showAside}
         >
           <Icon name="search" />
-          <span className="wiki-bar-label">Lookup &amp; AI</span>
+          <span className="wiki-bar-label">{isAssistantOn ? "Lookup & AI" : "Lookup"}</span>
         </button>
         <button
           type="button"

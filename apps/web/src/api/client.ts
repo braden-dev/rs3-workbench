@@ -10,15 +10,22 @@ export type AccountMode = Schemas["AccountMode"];
 export type AcquisitionResult = Schemas["AcquisitionResult"];
 export type ActionProposal = Schemas["ActionProposal"];
 export type AskResult = Schemas["AskResult"];
+export type ChatRequest = Schemas["ChatRequest"];
+/** What one event of an answer that is being written says. */
+export type ChatStreamEvent = Schemas["ChatStreamEvent"];
+export type ChatThread = Schemas["ChatThread"];
 export type EvidenceCard = Schemas["EvidenceCard"];
+export type ExecutionResult = Schemas["ExecutionResult"];
 export type Group = Schemas["Group"];
 export type GroupMode = Schemas["GroupMode"];
+export type ItemData = Schemas["ItemData"];
 export type ItemNeed = Schemas["ItemNeed"];
 export type ItemNode = Schemas["ItemNode"];
 export type LlmProfile = Schemas["LlmProfile"];
 export type MapSpot = Schemas["MapSpot"];
 export type PlaceCard = Schemas["PlaceCard"];
 export type PlaceChoice = Schemas["PlaceChoice"];
+export type PlaceData = Schemas["PlaceData"];
 export type PreviewApproval = Schemas["PreviewApproval"];
 export type PrepReport = Schemas["PrepReport"];
 export type ProfileDraft = Schemas["ProfileDraft"];
@@ -36,11 +43,14 @@ export type Session = Schemas["Session"];
 export type Status = Schemas["Status"];
 export type SyncStatus = Schemas["SyncStatus"];
 export type ServerHealth = Schemas["Health"];
+export type ThreadDetail = Schemas["ThreadDetail"];
+export type ThreadMessage = Schemas["ThreadMessage"];
 export type TravelOption = Schemas["TravelOption"];
 export type TravelUnlock = Schemas["TravelUnlock"];
 /** By key. Null is "nobody has said". */
 export type UnlockAnswers = Record<string, boolean | null>;
 export type WikiArticle = Schemas["WikiArticle"];
+export type WikiData = Schemas["WikiData"];
 export type WishlistItem = Schemas["WishlistItem"];
 
 /** A failed request, carrying the server's own explanation. */
@@ -61,6 +71,12 @@ export class ApiError extends Error {
 
   get isSignedOut(): boolean {
     return this.status === 401; // whoever sent it: this server, or a sign-in proxy before it
+  }
+
+  /** The server is from before there was such a request, going by it not having said why. 405 is
+   * from where the web client is served, which answers to all the rest. */
+  get isUnknownRequest(): boolean {
+    return this.code === "unknown" && [404, 405].includes(this.status);
   }
 }
 

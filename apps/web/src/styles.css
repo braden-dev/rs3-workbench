@@ -29,6 +29,8 @@
   --gap: 0.75rem;
   /* The top bar on wide screens, which the side panel starts below. */
   --bar: 46px;
+  /* And the World Pulse below that, on one line. It scrolls away. */
+  --pulse: 2.2rem;
   font: 15px/1.5 system-ui, "Segoe UI", sans-serif;
   color: var(--text);
   background: var(--bg-canvas);
@@ -738,6 +740,23 @@ summary > * {
   .aside[data-panel="ask"] .inspector {
     display: none;
   }
+
+  /* As tall whatever is in it, or it would jump about while an answer comes in. */
+  .aside-open[data-panel="ask"] {
+    display: flex;
+    flex-direction: column;
+    height: 82dvh;
+  }
+
+  .aside-open[data-panel="ask"][data-expanded] {
+    height: 100dvh;
+    max-height: none;
+    border-radius: 0;
+  }
+
+  .aside-bar .icon-button {
+    margin-inline-start: auto;
+  }
 }
 
 @media (width >= 54rem) {
@@ -817,7 +836,9 @@ summary > * {
     display: flex;
     flex-direction: column;
     gap: var(--gap);
-    max-height: calc(100dvh - var(--bar));
+    /* Down to the end of the window from the start, where the question is asked. */
+    height: calc(100dvh - var(--bar) - var(--pulse));
+    max-height: none;
     padding: 0.85rem;
     background: var(--aside-bg);
     border-top: 0;
@@ -830,8 +851,21 @@ summary > * {
     display: none;
   }
 
-  .aside > .panel {
-    flex: none;
+  /* Not where there is no line to drag before it. */
+  .aside {
+    grid-column: 3;
+  }
+
+  /* It scrolls by itself, so that there always is a question to be asked below it. */
+  .aside > .inspector {
+    flex: 0 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .aside[data-expanded] > .inspector {
+    display: none;
   }
 
   .scrim,
@@ -2383,8 +2417,7 @@ h3 > .wiki-link-icon,
   color: var(--emerald);
 }
 
-.add-row,
-.ask-form {
+.add-row {
   display: flex;
   gap: 0.5rem;
 }
@@ -2441,86 +2474,6 @@ h3 > .wiki-link-icon,
 
 .ai-ready .dot {
   color: var(--emerald);
-}
-
-.answer {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 0.6rem;
-}
-
-.answer:empty {
-  display: none;
-}
-
-.answer-text {
-  white-space: pre-wrap;
-}
-
-.citation {
-  padding: 0 0.25rem;
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--indigo) 16%, transparent);
-  color: var(--indigo);
-  font-size: 0.76rem;
-  font-variant-numeric: tabular-nums;
-}
-
-.answer-text .citation {
-  margin-inline: 0.1rem;
-}
-
-.evidence {
-  padding: 0.5rem 0.7rem;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-small);
-  background: var(--bg-elevated);
-  font-size: 0.92rem;
-}
-
-.evidence summary {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.evidence summary::before {
-  margin-inline-end: 0;
-}
-
-.evidence footer {
-  display: flex;
-  align-items: baseline;
-  gap: 0.6rem;
-}
-
-.evidence ul {
-  margin-block: 0.35rem 0.25rem;
-  padding-inline-start: 1.1rem;
-  color: var(--muted);
-  list-style: disc;
-}
-
-.answer details .evidence {
-  margin-top: 0.5rem;
-}
-
-.proposal {
-  display: flex;
-  align-items: center;
-  gap: 0.65rem;
-  padding: 0.6rem 0.75rem;
-  border: 1px solid color-mix(in srgb, var(--gold) 55%, transparent);
-  border-radius: var(--radius-small);
-  background: color-mix(in srgb, var(--gold) 9%, var(--bg-elevated));
-}
-
-.proposal > span {
-  flex: 1;
-}
-
-.proposal > .icon {
-  color: var(--gold);
 }
 
 /* Last, so that it wins. */

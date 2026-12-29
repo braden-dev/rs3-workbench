@@ -7,6 +7,7 @@ This errs towards leaving things out: the evidence cards are always shown and ho
 that is actually known.
 """
 
+import html
 import re
 import unicodedata
 from collections.abc import Iterable
@@ -164,7 +165,8 @@ _GAME_NAME = re.compile(r"\bRuneScape 3\b|\bRS3\b", re.IGNORECASE)
 
 def find_claims(text: str) -> list[Claim]:
     """Every number in the text, spelled out or not, with what it seems to measure."""
-    text = unicodedata.normalize("NFKC", _CITATION.sub(" ", text))
+    # The answer is shown as Markdown, where "&#49;4" reads as "14".
+    text = unicodedata.normalize("NFKC", html.unescape(_CITATION.sub(" ", text)))
     text = text.replace("\N{FRACTION SLASH}", "/")  # what NFKC makes of "½"
     text = _GAME_NAME.sub("", re.sub(r"[*_`~]", "", text))
     text = _spelled_as_digits(text)

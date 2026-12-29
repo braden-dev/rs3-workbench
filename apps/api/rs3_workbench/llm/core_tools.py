@@ -67,7 +67,13 @@ def register_core_tools(
         return [run_card(run)] if run else []
 
     registry.add_tool(
-        Tool("search_names", "Find items, quests, monsters or shops by name.", SearchArgs, search)
+        Tool(
+            "search_names",
+            "Find items, quests, monsters or shops by name.",
+            SearchArgs,
+            search,
+            progress="Searching for {query}",
+        )
     )
     registry.add_tool(
         Tool(
@@ -75,6 +81,7 @@ def register_core_tools(
             "List this character's teleports near a place, with whether each is unlocked.",
             TravelArgs,
             find_travel,
+            progress="Finding ways to {destination}",
         )
     )
     registry.add_tool(
@@ -83,6 +90,7 @@ def register_core_tools(
             "Read the player's current run: the active step, what comes next, and step ids.",
             NoArgs,
             current_run,
+            progress="Reading your run",
         )
     )
     registry.add_proposal(PushDetourProposal(runs))
@@ -99,17 +107,18 @@ def open_run(ctx: ToolContext, runs: RunEngine) -> Run | None:
 
 
 def travel_card(destination: str, options: list[TravelOption]) -> EvidenceCard:
-    def describe(option: TravelOption) -> str:
-        blockers = [r.label for r in option.requirements if r.status != "met"]
-        suffix = f" (needs: {', '.join(blockers)})" if blockers else ""
-        return f"{option.name} → {option.destination}: {option.availability}{suffix}"
-
     return EvidenceCard(
         kind="travel",
         title=f"Travel: {destination}",
         subject=destination,
-        facts=[describe(option) for option in options],
+        facts=[describe_travel(option) for option in options],
     )
+
+
+def describe_travel(option: TravelOption) -> str:
+    blockers = [r.label for r in option.requirements if r.status != "met"]
+    suffix = f" (needs: {', '.join(blockers)})" if blockers else ""
+    return f"{option.name} → {option.destination}: {option.availability}{suffix}"
 
 
 def run_card(run: Run) -> EvidenceCard:

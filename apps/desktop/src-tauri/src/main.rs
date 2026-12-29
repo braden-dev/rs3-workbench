@@ -1,9 +1,10 @@
 //! RS3 Workbench as a desktop app: a window with the web client in it, talking either to a
 //! workbench that this program runs, or to one on a server.
 //!
-//! The page can't reach the network. It hands its API requests to `desktop_api_request`, and Rust
-//! alone decides where they go. See `target` for that, `http` for how they are sent, `state` for
-//! switching and `sidecar` for the local workbench. `wiki` is a second window, for the live wiki,
+//! The page can't reach the network. It hands its API requests to `desktop_api_request`, or to
+//! `desktop_api_stream` for an answer that comes in pieces, and Rust alone decides where they go.
+//! See `target` for that, `http` for how they are sent, `streams` for ending one early, `state`
+//! for switching and `sidecar` for the local workbench. `wiki` is a second window, for the live wiki,
 //! that can ask for nothing at all, and `updates` replaces the app with a newer one.
 
 // No console window next to the app on Windows.
@@ -15,19 +16,21 @@ mod http;
 mod scrolling;
 mod sidecar;
 mod state;
+mod streams;
 mod target;
 mod updates;
 mod wiki;
 
 use std::collections::HashMap;
 
+use tauri::ipc::Channel;
 use tauri::plugin::TauriPlugin;
 use tauri::{AppHandle, Manager, RunEvent, State, Url, WindowEvent, Wry};
 use tauri_plugin_opener::OpenerExt;
 
 use config::Mode;
 use error::{DesktopError, Result};
-use http::{ApiRequest, ApiResponse, ServerInfo};
+use http::{ApiRequest, ApiResponse, ServerInfo, StreamChunk};
 use sidecar::Launch;
 use state::{Connection, DesktopState, StateView};
 use updates::{Installing, UpdateInfo};
@@ -43,6 +46,31 @@ async fn desktop_api_request(
     body: Option<String>,
 ) -> Result<ApiResponse> {
     state.request(&expected_target, ApiRequest { method, path_and_query, headers, body }).await
+}
+
+/// The same, for an answer that is passed on as it comes. It is complete with `StreamChunk::End`;
+/// if it won't be, this fails. `stream_id` is for `cancel_desktop_api_stream`.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)] // each is a field of what the page sends
+async fn desktop_api_stream(
+    state: State<'_, DesktopState>,
+    expected_target: String,
+    stream_id: String,
+    method: String,
+    path_and_query: String,
+    headers: HashMap<String, String>,
+    body: Option<String>,
+    on_chunk: Channel<StreamChunk>,
+) -> Result<()> {
+    let request = ApiRequest { method, path_and_query, headers, body };
+    // It can only fail if the page is gone, and nobody else wants to know.
+    let pass_on = |chunk| on_chunk.send(chunk).map_err(|_| DesktopError::new("cancelled", "Stopped"));
+    state.stream(&expected_target, stream_id, request, pass_on).await
+}
+
+#[tauri::command]
+fn cancel_desktop_api_stream(state: State<'_, DesktopState>, stream_id: String) {
+    state.cancel_stream(&stream_id);
 }
 
 #[tauri::command]
@@ -151,8 +179,10 @@ fn main() {
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
+            cancel_desktop_api_stream,
             check_for_update,
             desktop_api_request,
+            desktop_api_stream,
             get_desktop_state,
             install_update_and_restart,
             open_web_app,

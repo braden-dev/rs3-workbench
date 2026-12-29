@@ -2,23 +2,27 @@ import { useEffect, useRef } from "react";
 import { useIsDrawerOpen, useWorkspace } from "../../state/workspace";
 import { Segmented } from "../../ui/bits";
 import { Icon } from "../../ui/icons";
+import { ChatPanel } from "../chat/ChatPanel";
+import { useAssistant } from "../chat/enabled";
 import { useWiki } from "../wiki/WikiReader";
-import { AskBar } from "./AskBar";
 import { Inspector } from "./Inspector";
 
 /**
  * Lookup and Ask AI: beside the work on wide screens, a drawer on narrow ones. While the
  * wiki has its place it is only hidden, so that a question or a search is still there after it.
+ * Without the AI assistant Lookup has all of it.
  */
 export function Aside() {
-  const { isAsideOpen, setAsideOpen, asidePanel, setAsidePanel } = useWorkspace();
+  const { isAsideOpen, setAsideOpen, asidePanel, setAsidePanel, isChatExpanded } = useWorkspace();
+  const [isAssistantOn] = useAssistant();
   const isDrawer = useIsDrawerOpen();
   const { tabs, isDocked, show } = useWiki();
   const panel = useRef<HTMLElement>(null);
   useEffect(() => {
     if (!isAsideOpen) return;
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setAsideOpen(false);
+      // Not when it was for something in here, such as stopping an answer.
+      if (event.key === "Escape" && !event.defaultPrevented) setAsideOpen(false);
     };
     document.addEventListener("keydown", closeOnEscape);
     return () => document.removeEventListener("keydown", closeOnEscape);
@@ -46,19 +50,22 @@ export function Aside() {
         role={isDrawer ? "dialog" : undefined}
         aria-modal={isDrawer || undefined}
         className={isAsideOpen ? "aside aside-open" : "aside"}
-        data-panel={asidePanel}
-        aria-label="Lookup and Ask AI"
+        data-panel={isAssistantOn ? asidePanel : "lookup"}
+        data-expanded={isChatExpanded || undefined}
+        aria-label={isAssistantOn ? "Lookup and Ask AI" : "Lookup"}
       >
         <div className="aside-bar">
-          <Segmented
-            label="Side panel"
-            value={asidePanel}
-            onChange={setAsidePanel}
-            options={[
-              { id: "lookup", label: "Lookup", icon: "search" },
-              { id: "ask", label: "Ask AI", icon: "sparkles" },
-            ]}
-          />
+          {isAssistantOn && (
+            <Segmented
+              label="Side panel"
+              value={asidePanel}
+              onChange={setAsidePanel}
+              options={[
+                { id: "lookup", label: "Lookup", icon: "search" },
+                { id: "ask", label: "Ask AI", icon: "sparkles" },
+              ]}
+            />
+          )}
           <button
             type="button"
             className="icon-button"
@@ -75,7 +82,7 @@ export function Aside() {
           </button>
         )}
         <Inspector />
-        <AskBar />
+        {isAssistantOn && <ChatPanel />}
       </aside>
     </>
   );

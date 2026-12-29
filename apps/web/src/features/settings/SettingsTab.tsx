@@ -1,6 +1,7 @@
 import { ConnectionSettings } from "../../desktop/ConnectionSettings";
 import { useSession } from "../../state/session";
 import { AccountSettings } from "./AccountSettings";
+import { AssistantSettings } from "./AssistantSettings";
 import { ProviderSettings } from "./ProviderSettings";
 import { TravelUnlocks } from "./TravelUnlocks";
 import { WikiSettings } from "./WikiSettings";
@@ -12,6 +13,7 @@ export function SettingsTab() {
       <ConnectionSettings />
       <AccountSettings />
       <TravelUnlocks />
+      <AssistantSettings />
       {is_admin && <ProviderSettings />}
       <WikiSettings />
     </>

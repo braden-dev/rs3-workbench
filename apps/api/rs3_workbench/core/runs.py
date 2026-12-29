@@ -154,15 +154,18 @@ class RunEngine:
         with self._db.read() as conn:
             return get_run(conn, ctx, run_id)
 
+    def find_open(self, ctx: AccountContext, module_id: str, target_entity: str) -> str | None:
+        with self._db.read() as conn:
+            return find_open_in(conn, ctx, module_id, target_entity)
+
     # -- lifecycle
 
     def start(self, ctx: AccountContext, draft: RunDraft) -> Run:
         """Begin a top-level run. The character's current run is paused, never discarded."""
         with self._db.write() as conn:
             ctx = load_context(conn, ctx.account.id)
-            _pause_active_run(conn, ctx, self.now)
-            run_id = _insert_run(conn, ctx, draft, parent_id=None, now=self.now)
-            return get_run(conn, ctx, run_id)
+            run, _ = start_in(conn, ctx, draft, self.now)
+            return run
 
     def push_detour(
         self, ctx: AccountContext, parent_id: str, draft: RunDraft, expected_version: int
@@ -377,6 +380,50 @@ def get_run(conn: sqlite3.Connection, ctx: AccountContext, run_id: str) -> Run:
     )
 
 
+def find_open_in(
+    conn: sqlite3.Connection, ctx: AccountContext, module_id: str, target_entity: str
+) -> str | None:
+    """The id of a run of this that is active or paused, the active one first."""
+    row = conn.execute(
+        f"SELECT r.id FROM runs r WHERE {_IS_OWN_RUN} AND r.module_id = ? AND r.target_entity = ?"
+        " AND r.status IN ('active', 'paused') ORDER BY r.status = 'active' DESC, r.rowid DESC",
+        (ctx.account.id, module_id, target_entity),
+    ).fetchone()
+    return row["id"] if row else None
+
+
+def start_in(
+    conn: sqlite3.Connection, ctx: AccountContext, draft: RunDraft, now: str
+) -> tuple[Run, str | None]:
+    """The new run, and the id of the one that was paused for it."""
+    paused_id = _pause_active_run(conn, ctx, now)
+    run_id = _insert_run(conn, ctx, draft, parent_id=None, now=now)
+    return get_run(conn, ctx, run_id), paused_id
+
+
+def unstart_in(
+    conn: sqlite3.Connection,
+    ctx: AccountContext,
+    run_id: str,
+    paused_id: str | None,
+    expected_version: int,
+    now: str,
+) -> tuple[Run, str | None]:
+    """Puts away a run that nothing has been done in yet, and goes on with the one that was
+    paused for it, if that still can. Returns both; the second is an id."""
+    run = finish_in(conn, ctx, run_id, expected_version, "archived", now)
+    if paused_id is None:
+        return run, None
+    try:
+        paused = get_run(conn, ctx, paused_id)
+    except NotFoundError:
+        return run, None
+    if paused.status != "paused" or paused.open_detour_id:
+        return run, None  # it was closed meanwhile, or has a detour to come back from
+    _touch(conn, paused_id, now, status="active")
+    return run, paused_id
+
+
 def push_detour_in(
     conn: sqlite3.Connection,
     ctx: AccountContext,
@@ -569,13 +616,15 @@ def _touch(conn: sqlite3.Connection, run_id: str, now: str, **columns: Any) -> N
     )
 
 
-def _pause_active_run(conn: sqlite3.Connection, ctx: AccountContext, now: str) -> None:
+def _pause_active_run(conn: sqlite3.Connection, ctx: AccountContext, now: str) -> str | None:
     row = conn.execute(
         "SELECT id FROM runs WHERE owner_type = 'account' AND owner_id = ? AND status = 'active'",
         (ctx.account.id,),
     ).fetchone()
-    if row:
-        _touch(conn, row["id"], now, status="paused")
+    if row is None:
+        return None
+    _touch(conn, row["id"], now, status="paused")
+    return row["id"]
 
 
 def _insert_run(

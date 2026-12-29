@@ -23,6 +23,7 @@ import tempfile
 from pathlib import Path
 from typing import Any, Literal
 
+from rs3_workbench.llm.ports import LLMPort
 from rs3_workbench.llm.schemas import (
     ModelInfo,
     ProviderHealth,
@@ -84,7 +85,7 @@ class _OutputTooLargeError(Exception):
     pass
 
 
-class CLISubscriptionAdapter:
+class CLISubscriptionAdapter(LLMPort):
     provider_id = "cli_subscription"
     supports_tools = False
 

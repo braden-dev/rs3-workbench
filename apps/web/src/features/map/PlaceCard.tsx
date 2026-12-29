@@ -267,7 +267,7 @@ function Hidden({ option }: { option: TravelOption | undefined }) {
   );
 }
 
-function Recommended({ option, isBest }: { option: TravelOption; isBest: boolean }) {
+export function Recommended({ option, isBest }: { option: TravelOption; isBest: boolean }) {
   return (
     <p className="place-route">
       <span className="method">{isBest ? "Best route" : "Your pick"}</span>

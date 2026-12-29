@@ -11,6 +11,7 @@ import re
 from collections import Counter
 from collections.abc import Iterable, Iterator
 from copy import deepcopy
+from itertools import islice
 from typing import Any, Literal
 from urllib.parse import unquote, urlsplit, urlunsplit
 
@@ -260,11 +261,27 @@ def _clip(text: str, length: int) -> str:
 
 def _summary(root: etree._Element) -> str:
     body = next(iter(_find(root, "div", "mw-parser-output")), root)
+    if text := next(_paragraphs(body), ""):
+        end = _SENTENCE_END.search(text)
+        return _clip(text[: end.end()] if end else text, MAX_SUMMARY_CHARS)
+    return ""
+
+
+def _paragraphs(body: etree._Element) -> Iterator[str]:
     for paragraph in body.iterchildren("p"):
         if _WORD.search(text := _text(paragraph)):
-            end = _SENTENCE_END.search(text)
-            return _clip(text[: end.end()] if end else text, MAX_SUMMARY_CHARS)
-    return ""
+            yield text
+
+
+def introduction(source: str, *, paragraphs: int, length: int) -> list[str]:
+    """How a sanitised article begins, as plain text: its first few paragraphs, each cut to a
+    length."""
+    if (root := parse_html(source)) is None:
+        return []
+    _clear(root)
+    # What is around all of it has no name any more, but is the first with paragraphs in it.
+    body = next((node for node in root.iter() if node.find("p") is not None), root)
+    return [_clip(text, length) for text in islice(_paragraphs(body), paragraphs)]
 
 
 def _location(root: etree._Element) -> str:

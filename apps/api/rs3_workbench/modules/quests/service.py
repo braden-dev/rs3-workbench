@@ -15,12 +15,25 @@ from rs3_workbench.adapters.wiki_pages import (
 from rs3_workbench.core import requirements as req
 from rs3_workbench.core.accounts import AccountContext
 from rs3_workbench.core.requirements import Requirement, Status
-from rs3_workbench.core.runs import PreviewApproval, ReconcileReport, Run, RunDraft, RunEngine
+from rs3_workbench.core.runs import (
+    PreviewApproval,
+    ReconcileReport,
+    Run,
+    RunDraft,
+    RunEngine,
+    find_open_in,
+    start_in,
+)
 from rs3_workbench.core.steps import ItemNeed
 from rs3_workbench.db.connection import Database
 from rs3_workbench.db.guides import load_guide, removed_title
 from rs3_workbench.db.knowledge import is_removed_quest, normalise_name
-from rs3_workbench.errors import NotFoundError, UpstreamError, ValidationFailedError
+from rs3_workbench.errors import (
+    InvalidStateError,
+    NotFoundError,
+    UpstreamError,
+    ValidationFailedError,
+)
 from rs3_workbench.modules.quests.catalogue import (
     QuestSummary,
     QuestType,
@@ -157,6 +170,30 @@ class QuestService:
                 return None
             return _without_removed(conn, found[0])
 
+    def find_saved_guide(self, ctx: AccountContext, name: str) -> QuickGuide | None:
+        """Also for a name that isn't quite right."""
+        if guide := self.cached_guide(name):
+            return guide
+        found = self.find(ctx, name, limit=1)
+        return self.cached_guide(found[0].page) if found else None
+
+    def saved_guide(self, ctx: AccountContext, name: str) -> QuickGuide:
+        """One that a run can be made of right away, without asking the wiki."""
+        guide = self.find_saved_guide(ctx, name)
+        if guide is None:
+            raise NotFoundError(f"There is no saved guide for {name}. Open it under Quests first")
+        if not guide.is_usable:
+            parts = ", ".join(part.page for part in guide.subquests)
+            raise ValidationFailedError(
+                f"{guide.quest_page} has no steps of its own. Start one of its parts: {parts}"
+                if parts
+                else f"Nothing of {guide.quest_page} is left in the game"
+            )
+        return guide
+
+    def has_open_run(self, ctx: AccountContext, quest_page: str) -> bool:
+        return self._runs.find_open(ctx, MODULE_ID, quest_page) is not None
+
     async def guide(self, quest: str) -> QuickGuide:
         """The cached guide, or a live copy the first time a quest is opened.
 
@@ -207,7 +244,7 @@ class QuestService:
                 raise NotFoundError(f"Nothing of {guide.quest_page} is left in the game")
             url = wiki_url(guide.quest_page)
             return QuestHub(quest_page=guide.quest_page, url=url, subquests=guide.subquests)
-        draft = _draft(guide)
+        draft = draft_of(guide)
         if request.parent_run_id is None:
             return self._runs.start(ctx, draft)
         if request.expected_version is None:
@@ -231,7 +268,7 @@ class QuestService:
         guide = await self._sync.fetch_guide(state.quest_page)
         if not guide.is_usable:
             raise NotFoundError(f"The quick guide for {guide.quest_page} has no checklist any more")
-        return self._runs.reconcile(ctx, run_id, _draft(guide), expected_version, approval)
+        return self._runs.reconcile(ctx, run_id, draft_of(guide), expected_version, approval)
 
     def _quest_run(self, ctx: AccountContext, run_id: str) -> Run:
         return _require_quest(self._runs.get(ctx, run_id))
@@ -258,7 +295,18 @@ def _state_of(guide: QuickGuide) -> QuestRunState:
     )
 
 
-def _draft(guide: QuickGuide) -> RunDraft:
+def start_anew_in(
+    conn: sqlite3.Connection, ctx: AccountContext, guide: QuickGuide, now: str
+) -> tuple[Run, str | None]:
+    """Like ``start_in``, but only if the character has no open run of this quest."""
+    if run_id := find_open_in(conn, ctx, MODULE_ID, guide.quest_page):
+        raise InvalidStateError(
+            f"You have already started {guide.quest_page}. It is among your runs", run_id=run_id
+        )
+    return start_in(conn, ctx, draft_of(guide), now)
+
+
+def draft_of(guide: QuickGuide) -> RunDraft:
     state: dict[str, Any] = _state_of(guide).model_dump(mode="json")
     return RunDraft(
         module_id=MODULE_ID,

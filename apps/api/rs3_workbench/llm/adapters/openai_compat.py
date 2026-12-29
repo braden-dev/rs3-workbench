@@ -1,7 +1,7 @@
 """Any server speaking OpenAI's chat completions API: llama-swap, Ollama, vLLM, OpenRouter…"""
 
 import json
-import re
+from collections.abc import AsyncIterator
 from typing import Any
 
 import httpx
@@ -25,7 +25,7 @@ _STOP_REASONS: dict[str, StopReason] = {
     "content_filter": "refusal",
 }
 # Some local servers leave reasoning inline instead of in `reasoning_content`.
-_INLINE_REASONING = re.compile(r"^\s*<think>.*?</think>\s*", re.DOTALL)
+_REASONING_STARTS, _REASONING_ENDS = "<think>", "</think>"
 
 
 class OpenAICompatibleAdapter:
@@ -57,7 +57,51 @@ class OpenAICompatibleAdapter:
         )
 
     async def complete_turn(self, request: TurnRequest) -> TurnResponse:
+        try:
+            body = await self._body(request)
+            async with self._client(request.deadline_s) as client:
+                response = await client.post(self._completions_url, json=body)
+            if response.status_code != 200:
+                return TurnResponse.failure(_describe_error(response))
+            return _from_wire(response.json())
+        except (httpx.HTTPError, *_NOT_OPENAI_SHAPED) as exc:
+            return _failure(exc)
+
+    async def complete_stream(self, request: TurnRequest) -> AsyncIterator[str | TurnResponse]:
+        try:
+            # Not asking for the usage: `stream_options` is one more thing a server may refuse.
+            body = {**await self._body(request), "stream": True}
+            async with (
+                self._client(request.deadline_s) as client,
+                client.stream("POST", self._completions_url, json=body) as response,
+            ):
+                if response.status_code != 200:
+                    await response.aread()
+                    yield TurnResponse.failure(_describe_error(response))
+                    return
+                if "text/event-stream" not in response.headers.get("content-type", ""):
+                    # A server that doesn't stream answers as if it hadn't been asked to.
+                    await response.aread()
+                    whole = _from_wire(response.json())
+                    if whole.text:
+                        yield whole.text
+                    yield whole
+                    return
+                turn = _StreamedTurn()
+                async for data in _events(response):
+                    if text := turn.add(json.loads(data)):
+                        yield text
+                yield turn.response()
+        except (httpx.HTTPError, *_NOT_OPENAI_SHAPED) as exc:
+            yield _failure(exc)
+
+    @property
+    def _completions_url(self) -> str:
+        return f"{self._base_url}/chat/completions"
+
+    async def _body(self, request: TurnRequest) -> dict[str, Any]:
         body: dict[str, Any] = {
+            "model": request.model or (await self.list_models())[0].id,
             "messages": [m for message in request.messages for m in _to_wire(message)],
             self._token_limit_field: request.max_output_tokens,
         }
@@ -77,19 +121,7 @@ class OpenAICompatibleAdapter:
         if self._send_thinking_flag:
             # Qwen-style templates default to thinking on, so "off" has to be explicit too.
             body["chat_template_kwargs"] = {"enable_thinking": request.enable_thinking}
-        try:
-            body["model"] = request.model or (await self.list_models())[0].id
-            async with self._client(request.deadline_s) as client:
-                response = await client.post(f"{self._base_url}/chat/completions", json=body)
-            if response.status_code != 200:
-                return TurnResponse.failure(_describe_error(response))
-            return _from_wire(response.json())
-        except httpx.TimeoutException:
-            return TurnResponse.failure("The model server did not answer in time")
-        except httpx.HTTPError as exc:
-            return TurnResponse.failure(f"Could not reach the model server ({type(exc).__name__})")
-        except (KeyError, IndexError, TypeError, ValueError, AttributeError):
-            return TurnResponse.failure("The model server sent a response that isn't OpenAI-shaped")
+        return body
 
     # The first listed model doubles as the default when a profile names none.
     async def list_models(self) -> list[ModelInfo]:
@@ -107,6 +139,17 @@ class OpenAICompatibleAdapter:
         except (httpx.HTTPError, httpx.InvalidURL, KeyError, TypeError, ValueError) as exc:
             return ProviderHealth(ok=False, detail=f"{self._base_url}: {type(exc).__name__}")
         return ProviderHealth(ok=True, detail=f"{len(models)} models available")
+
+
+_NOT_OPENAI_SHAPED = (KeyError, IndexError, TypeError, ValueError, AttributeError)
+
+
+def _failure(error: Exception) -> TurnResponse:
+    if isinstance(error, httpx.TimeoutException):
+        return TurnResponse.failure("The model server did not answer in time")
+    if isinstance(error, httpx.HTTPError):
+        return TurnResponse.failure(f"Could not reach the model server ({type(error).__name__})")
+    return TurnResponse.failure("The model server sent a response that isn't OpenAI-shaped")
 
 
 def _to_wire(message: ChatMessage) -> list[dict[str, Any]]:
@@ -140,7 +183,8 @@ def _from_wire(payload: dict[str, Any]) -> TurnResponse:
     usage = payload.get("usage") or {}
     stop = _STOP_REASONS.get(choice.get("finish_reason") or "stop", "end_turn")
     return TurnResponse(
-        text=_INLINE_REASONING.sub("", message.get("content") or "").strip(),
+        # Exactly what is let through of a stream. If it ended before the reasoning did, nothing.
+        text=_WithoutReasoning().add(message.get("content") or "").strip(),
         tool_calls=calls,
         # Several local servers report "stop" alongside tool calls.
         stop_reason="tool_use" if calls and stop == "end_turn" else stop,
@@ -149,6 +193,116 @@ def _from_wire(payload: dict[str, Any]) -> TurnResponse:
             output_tokens=usage.get("completion_tokens") or 0,
         ),
     )
+
+
+async def _events(response: httpx.Response) -> AsyncIterator[str]:
+    """The data of each event up to the one that says it's over.
+
+    Not with ``aiter_lines``: that also ends a line at characters which JSON may have as they are.
+    """
+    rest = b""
+    async for chunk in response.aiter_bytes():
+        *lines, rest = (rest + chunk).split(b"\n")
+        for line in lines:
+            if (data := _data(line)) == _DONE:
+                yield data
+                return
+            if data:
+                yield data
+    if data := _data(rest):
+        yield data
+
+
+_DONE = '"[DONE]"'
+
+
+def _data(line: bytes) -> str:
+    field, _, value = line.decode().rstrip("\r").partition(":")
+    value = value.strip() if field == "data" else ""
+    return _DONE if value == "[DONE]" else value
+
+
+class _StreamedTurn:
+    """Puts the pieces of a turn back together, into what it would have been in one."""
+
+    def __init__(self) -> None:
+        self._content = ""
+        self._visible = _WithoutReasoning()
+        self._calls: dict[int, dict[str, Any]] = {}
+        self._finish_reason: str | None = None
+        self._usage: dict[str, Any] | None = None
+        self._is_done = False
+        self._error: str | None = None
+
+    def add(self, chunk: Any) -> str:
+        """Returns what it adds to the text that the player may see."""
+        if chunk == "[DONE]":
+            self._is_done = True
+            return ""
+        if error := chunk.get("error"):
+            detail = error.get("message", "") if isinstance(error, dict) else str(error)
+            self._error = f"The model server gave up: {detail[:300]}"
+            return ""
+        self._usage = chunk.get("usage") or self._usage
+        if not (choices := chunk.get("choices")):
+            return ""
+        self._finish_reason = choices[0].get("finish_reason") or self._finish_reason
+        delta = choices[0].get("delta") or {}
+        for raw in delta.get("tool_calls") or []:
+            self._add_call(raw)
+        content = delta.get("content") or ""
+        self._content += content
+        return self._visible.add(content)
+
+    def _add_call(self, raw: dict[str, Any]) -> None:
+        index = raw.get("index")
+        if index is None:  # then each comes in one piece
+            index = len(self._calls)
+        call = self._calls.setdefault(
+            index, {"id": None, "function": {"name": "", "arguments": ""}}
+        )
+        call["id"] = raw.get("id") or call["id"]
+        function = raw.get("function") or {}
+        call["function"]["name"] = function.get("name") or call["function"]["name"]
+        if arguments := function.get("arguments"):
+            is_text = isinstance(arguments, str)
+            call["function"]["arguments"] = (
+                call["function"]["arguments"] + arguments if is_text else arguments
+            )
+
+    def response(self) -> TurnResponse:
+        if self._error:
+            return TurnResponse.failure(self._error)
+        if not self._is_done and self._finish_reason is None:
+            return TurnResponse.failure("The model server stopped halfway through its answer")
+        message = {
+            "content": self._content,
+            "tool_calls": [self._calls[index] for index in sorted(self._calls)],
+        }
+        choice = {"message": message, "finish_reason": self._finish_reason}
+        return _from_wire({"choices": [choice], "usage": self._usage})
+
+
+class _WithoutReasoning:
+    """Holds text back for as long as it is, or could still turn out to be, inline reasoning."""
+
+    def __init__(self) -> None:
+        self._held = ""
+        self._is_answer = False
+
+    def add(self, text: str) -> str:
+        if self._is_answer:
+            return text
+        self._held = (self._held + text).lstrip()
+        while self._held.startswith(_REASONING_STARTS):
+            _, ends, rest = self._held.partition(_REASONING_ENDS)
+            if not ends:
+                return ""
+            self._held = rest.lstrip()
+        if _REASONING_STARTS.startswith(self._held):
+            return ""
+        self._is_answer = True
+        return self._held
 
 
 def _parse_call(raw: dict[str, Any], index: int) -> ToolCall:

@@ -39,7 +39,7 @@ const readWidth = () => window.innerWidth / remPx();
  */
 export function WikiSplit({ children, aside }: { children: ReactNode; aside?: ReactNode }) {
   const { isDocked } = useWiki();
-  const { isNarrow } = useWorkspace();
+  const { isNarrow, isChatExpanded } = useWorkspace();
   const [share, setShare] = useState(() => saved(WIKI.key));
   const [asideWidth, setAsideWidth] = useState(() => saved(ASIDE.key));
   const windowWidth = useSyncExternalStore(watchSize, readWidth);
@@ -47,7 +47,8 @@ export function WikiSplit({ children, aside }: { children: ReactNode; aside?: Re
 
   const limits = { ...ASIDE, max: Math.max(ASIDE.min, toTenth(windowWidth * ASIDE_MAX_SHARE)) };
   // What was chosen on a larger screen is kept for when it is back there.
-  const width = toTenth(clamp(asideWidth ?? Math.min(windowWidth * 0.34, 23.5), limits));
+  const usual = toTenth(clamp(asideWidth ?? Math.min(windowWidth * 0.34, 23.5), limits));
+  const width = isChatExpanded ? limits.max : usual;
   const wikiShare = Math.round(clamp(share ?? WIKI.usual, WIKI));
 
   const resizeWiki = (next: number | null) => {
@@ -83,7 +84,8 @@ export function WikiSplit({ children, aside }: { children: ReactNode; aside?: Re
         />
       ) : (
         aside &&
-        !isNarrow && (
+        !isNarrow &&
+        !isChatExpanded && (
           <Handle
             key="aside"
             label="Width of the side panel"

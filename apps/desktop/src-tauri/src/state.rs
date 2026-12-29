@@ -10,14 +10,17 @@ use tauri::async_runtime::{self, spawn_blocking};
 
 use crate::config::{Config, Mode};
 use crate::error::{DesktopError, Result};
-use crate::http::{self, ApiRequest, ApiResponse, ServerInfo};
+use crate::http::{self, ApiRequest, ApiResponse, ServerInfo, StreamChunk};
 use crate::sidecar::{Launch, Sidecar};
+use crate::streams::Streams;
 use crate::target::{normalize_llm_url, Target, LOCAL_KEY};
 
 pub struct DesktopState {
     config_file: PathBuf,
     launch: Launch,
     http: Client,
+    /// None outlives the workbench that it comes from: see `replace_local` and `commit`.
+    streams: Streams,
     /// Held for all of a switch, so that there is one at a time. Requests don't wait for it.
     switching: async_runtime::Mutex<()>,
     /// Set while the app is being replaced. From then on no local workbench may start.
@@ -88,6 +91,14 @@ impl Current {
         }
     }
 
+    /// Where to send something that the page meant for the workbench of this name.
+    fn target_if(&mut self, expected: &str) -> Result<Target> {
+        if self.target_key() != expected {
+            return Err(switched());
+        }
+        self.target()
+    }
+
     fn notice_death(&mut self) {
         if let Local::Running(sidecar) = &mut self.local {
             if !sidecar.is_running() {
@@ -106,6 +117,7 @@ impl DesktopState {
             config_file,
             launch,
             http: http::client(),
+            streams: Streams::default(),
             switching: async_runtime::Mutex::new(()),
             is_updating: AtomicBool::new(false),
             current: Mutex::new(Current { config, local }),
@@ -231,6 +243,7 @@ impl DesktopState {
             match self.save_connection(&mut current, next) {
                 Ok(()) => {
                     current.local = Local::Running(sidecar);
+                    self.streams.stop_all(&switched());
                     return Ok(());
                 }
                 Err(error) => error,
@@ -249,17 +262,28 @@ impl DesktopState {
     /// Sends a request to the workbench in use, if that is still the one the page means. Its
     /// access token is in the headers, and mustn't go anywhere else if a switch got in between.
     pub async fn request(&self, expected: &str, request: ApiRequest) -> Result<ApiResponse> {
-        let target = {
-            let mut current = self.current();
-            if current.target_key() != expected {
-                return Err(DesktopError::new(
-                    "target_changed",
-                    "The workbench was switched before this was sent",
-                ));
-            }
-            current.target()?
-        };
+        let target = self.current().target_if(expected)?;
         http::send(&self.http, &target, request).await
+    }
+
+    /// The same, for an answer that is passed on as it comes. A switch ends it.
+    pub async fn stream(
+        &self,
+        expected: &str,
+        id: String,
+        request: ApiRequest,
+        pass_on: impl Fn(StreamChunk) -> Result<()>,
+    ) -> Result<()> {
+        let (target, running) = {
+            // Together, so that no switch gets in between and misses this one.
+            let mut current = self.current();
+            (current.target_if(expected)?, self.streams.start(id)?)
+        };
+        running.run(http::stream(&self.http, &target, request, pass_on)).await
+    }
+
+    pub fn cancel_stream(&self, id: &str) {
+        self.streams.cancel(id);
     }
 
     pub async fn check_server(&self, address: &str) -> Result<ServerInfo> {
@@ -277,6 +301,7 @@ impl DesktopState {
 
     /// For when the app exits.
     pub fn stop(&self) {
+        self.streams.stop_all(&switched());
         let local = std::mem::replace(&mut self.current().local, Local::Stopped);
         drop(local);
     }
@@ -297,13 +322,23 @@ impl DesktopState {
 
     /// Waits until the previous one is gone, without holding up requests or the interface.
     async fn replace_local(&self, local: Local) {
-        let previous = std::mem::replace(&mut self.current().local, local);
+        let previous = {
+            let mut current = self.current();
+            // It would wait for them before it stops. With a server in use, they come from the
+            // one that was in use until now.
+            self.streams.stop_all(&switched());
+            std::mem::replace(&mut current.local, local)
+        };
         let _ = spawn_blocking(move || drop(previous)).await;
     }
 
     fn current(&self) -> MutexGuard<'_, Current> {
         self.current.lock().unwrap_or_else(PoisonError::into_inner)
     }
+}
+
+fn switched() -> DesktopError {
+    DesktopError::new("target_changed", "The workbench was switched before this was done")
 }
 
 /// Wayland leaves stacking to the player and gives apps no way to ask. See
@@ -324,6 +359,7 @@ mod tests {
     use std::net::TcpListener;
     use std::path::Path;
     use std::sync::atomic::AtomicUsize;
+    use std::sync::mpsc::{channel, Receiver};
     use std::sync::Arc;
     use std::thread;
     use std::time::{Duration, Instant};
@@ -448,6 +484,94 @@ mod tests {
         block_on(state.switch(local(None))).unwrap();
         assert_eq!(block_on(state.request(&b, request())).unwrap_err().code, "target_changed");
         assert_eq!(visits_b.load(Ordering::SeqCst), 1);
+    }
+
+    /// A server that begins to answer and never gets to the end. Reports when it is hung up on.
+    fn talkative_server() -> (String, Receiver<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        let (sender, hung_up) = channel();
+        thread::spawn(move || {
+            for stream in listener.incoming() {
+                let (mut stream, sender) = (stream.unwrap(), sender.clone());
+                thread::spawn(move || {
+                    let _ = stream.read(&mut [0; 4096]);
+                    let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nconnection: close\r\n\r\nhi\n");
+                    while stream.read(&mut [0; 64]).is_ok_and(|count| count > 0) {}
+                    let _ = sender.send(());
+                });
+            }
+        });
+        (address, hung_up)
+    }
+
+    /// Streams from `target` and does something else as soon as the first words are there.
+    fn stream_until(
+        state: &DesktopState,
+        target: &str,
+        id: &str,
+        interrupt: impl FnOnce(),
+    ) -> DesktopError {
+        let (sender, chunks) = channel();
+        thread::scope(|scope| {
+            let stream = scope.spawn(move || {
+                let pass_on = |chunk| {
+                    let _ = sender.send(chunk);
+                    Ok(())
+                };
+                block_on(state.stream(target, id.into(), request(), pass_on))
+            });
+            while chunks.recv().unwrap() != (StreamChunk::Data { text: "hi\n".into() }) {}
+            interrupt();
+            stream.join().unwrap().unwrap_err()
+        })
+    }
+
+    const SOON: Duration = Duration::from_secs(5);
+
+    #[test]
+    fn a_stream_is_only_opened_to_the_target_it_was_meant_for() {
+        let folder = tempfile::tempdir().unwrap();
+        let state = state(folder.path(), &recording());
+        let (a, visits) = server();
+        block_on(state.switch(remote(&a))).unwrap();
+        for stale in ["http://192.168.1.20:8000", LOCAL_KEY, "", "null"] {
+            let refused = state.stream(stale, "x".into(), request(), |_| panic!("it was sent"));
+            assert_eq!(block_on(refused).unwrap_err().code, "target_changed");
+        }
+        assert_eq!(visits.load(Ordering::SeqCst), 0);
+        block_on(state.stream(&a, "x".into(), request(), |_| Ok(()))).unwrap();
+        assert_eq!(visits.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn cancelling_a_stream_hangs_up_on_the_server() {
+        let folder = tempfile::tempdir().unwrap();
+        let state = state(folder.path(), &recording());
+        let (address, hung_up) = talkative_server();
+        block_on(state.switch(remote(&address))).unwrap();
+        let error = stream_until(&state, &address, "a", || {
+            state.cancel_stream("another");
+            assert!(hung_up.recv_timeout(Duration::from_millis(100)).is_err());
+            state.cancel_stream("a");
+        });
+        assert_eq!(error.code, "cancelled");
+        hung_up.recv_timeout(SOON).expect("the connection was left open");
+    }
+
+    #[test]
+    fn a_switch_ends_the_streams_of_the_workbench_before_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let state = state(folder.path(), &recording());
+        let (address, hung_up) = talkative_server();
+        for next in [remote("https://rs3.example"), local(None)] {
+            block_on(state.switch(remote(&address))).unwrap();
+            let error = stream_until(&state, &address, "a", || {
+                block_on(state.switch(next)).unwrap();
+            });
+            assert_eq!(error.code, "target_changed");
+            hung_up.recv_timeout(SOON).expect("the connection was left open");
+        }
     }
 
     #[test]

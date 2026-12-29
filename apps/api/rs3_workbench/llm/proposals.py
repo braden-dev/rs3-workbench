@@ -21,6 +21,7 @@ from rs3_workbench.llm.schemas import ActionProposal
 from rs3_workbench.llm.tool_registry import AppliedAction, ToolRegistry
 
 Operation = Literal["apply", "undo"]
+_LATEST_FIRST: tuple[Operation, ...] = ("undo", "apply")
 
 
 class ExecutionResult(BaseModel):
@@ -73,6 +74,19 @@ class ProposalExecutor:
             )
             _store(conn, actor_id, proposal.id, "apply", record, now)
         return _result(proposal.id, "apply", action)
+
+    def outcomes(self, actor_id: str, proposal_ids: list[str]) -> list[ExecutionResult]:
+        """What became of those that something was done with: the last thing."""
+        results = []
+        with self._db.read() as conn:
+            for proposal_id in proposal_ids:
+                for operation in _LATEST_FIRST:
+                    if stored := _load(conn, actor_id, proposal_id, operation):
+                        results.append(
+                            _result(proposal_id, operation, stored.action, replayed=True)
+                        )
+                        break
+        return results
 
     def undo(self, actor_id: str, proposal_id: str, post_apply_version: int) -> ExecutionResult:
         """Put back what applying a proposal replaced, unless it has changed since."""

@@ -25,11 +25,14 @@ from rs3_workbench.core.travel import TravelResolver
 from rs3_workbench.curated import load_curated, load_maps
 from rs3_workbench.db.connection import Database, open_knowledge, open_workspace
 from rs3_workbench.db.knowledge import QuestIds, quest_ids
+from rs3_workbench.llm.chat import ChatService
 from rs3_workbench.llm.core_tools import register_core_tools
 from rs3_workbench.llm.orchestrator import AgentOrchestrator
 from rs3_workbench.llm.proposals import ProposalExecutor
 from rs3_workbench.llm.registry import ProviderRegistry
+from rs3_workbench.llm.threads import ThreadStore
 from rs3_workbench.llm.tool_registry import ToolRegistry
+from rs3_workbench.llm.wiki_tools import register_wiki_tools
 from rs3_workbench.modules.ask_evidence import EvidenceFinder
 from rs3_workbench.modules.base import ActivityModule
 from rs3_workbench.modules.items.module import ItemsModule
@@ -64,6 +67,8 @@ class Services:
     tools: ToolRegistry
     providers: ProviderRegistry
     orchestrator: AgentOrchestrator
+    threads: ThreadStore
+    chat: ChatService
     proposals: ProposalExecutor
 
     _background: set[asyncio.Task[Any]] = field(default_factory=set)
@@ -115,6 +120,7 @@ def build_services(
     runs = RunEngine(workspace, clock)
     entities = EntityResolver(knowledge)
     travel = TravelResolver(knowledge, maps)
+    places = PlaceResolver(knowledge, sync, travel, maps, clock)
     acquisition = AcquisitionResolver(knowledge, clock)
     tracker = RoutineTracker(workspace, clock)
     tracker.publish_built_ins()
@@ -133,6 +139,7 @@ def build_services(
 
     tools = ToolRegistry()
     register_core_tools(tools, entities, travel, runs)
+    register_wiki_tools(tools, places, sync)
     for module in modules:
         module.register_tools(tools)
 
@@ -140,7 +147,12 @@ def build_services(
         with knowledge.read() as conn:
             return quest_ids(conn)
 
-    evidence = EvidenceFinder(entities, acquisition, travel, runs, quests)
+    evidence = EvidenceFinder(entities, travel, runs, items, quests)
+    orchestrator = AgentOrchestrator(
+        tools, evidence.gather, deadline_s=settings.llm_deadline_s, clock=clock
+    )
+    threads = ThreadStore(workspace, clock)
+    threads.give_up_pending()
     return Services(
         settings=settings,
         clock=clock,
@@ -151,15 +163,15 @@ def build_services(
         runs=runs,
         entities=entities,
         travel=travel,
-        places=PlaceResolver(knowledge, sync, travel, maps, clock),
+        places=places,
         jagex=JagexPlatformClient(upstream),
         sync=sync,
         auto_sync=AutoSync(sync, settings.auto_sync_hours, clock),
         modules=modules,
         tools=tools,
         providers=ProviderRegistry(workspace, settings, clock, transport=llm_transport),
-        orchestrator=AgentOrchestrator(
-            tools, evidence.gather, deadline_s=settings.llm_deadline_s, clock=clock
-        ),
+        orchestrator=orchestrator,
+        threads=threads,
+        chat=ChatService(threads, orchestrator, runs, clock),
         proposals=ProposalExecutor(workspace, tools, clock),
     )

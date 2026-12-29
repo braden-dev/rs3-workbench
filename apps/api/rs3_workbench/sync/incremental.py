@@ -16,7 +16,7 @@ import asyncio
 import contextlib
 import logging
 import sqlite3
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from functools import partial
@@ -613,10 +613,14 @@ class WikiSync:
 
     # ----------------------------------------------------------------- on demand
 
-    async def fetch_item(self, name: str) -> dict[str, int]:
+    async def fetch_item(
+        self, name: str, *, when_found: Callable[[], None] = lambda: None
+    ) -> dict[str, int]:
         """Pull everything the wiki has about one item that the catalogues here may lack.
 
-        Raises ``InvalidStateError`` if a sync is running, or begins before this is done.
+        ``when_found`` is called once the wiki is known to have such an item, before asking for the
+        rest. Nothing is saved unless all of it could be had. Raises ``InvalidStateError`` if a
+        sync is running, or begins before this is done.
         """
         self._refuse_if_running()
         generation = self._generation
@@ -624,6 +628,8 @@ class WikiSync:
         variants = await self._buckets.fetch_where("infobox_item", "item_name", [name])
         pages = {row["page_name"] for row in variants} or {name}
         items = await self._buckets.fetch_where("infobox_item", "page_name", pages)
+        if items:
+            when_found()
         # Recipes and disassembly go by page, shops and drops by item. All the page's variants
         # are wanted: from now on they count as known, and nobody will ask about them again.
         names = pages | {name} | {row["item_name"] for row in items if row.get("item_name")}

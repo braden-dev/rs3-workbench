@@ -39,6 +39,8 @@ export default defineConfig(({ command }) => {
   process.env.VITE_APP_VERSION = version;
   return {
     plugins: [react()],
+    // The chat is that large, which is why it is loaded apart from the rest.
+    build: { chunkSizeWarningLimit: 600 },
     test: { setupFiles: "./test-setup.ts" },
     server: {
       // Host is passed through unchanged, so the API sees same-origin requests in development.

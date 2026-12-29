@@ -7,6 +7,7 @@ use std::time::Duration;
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue, ACCEPT, AUTHORIZATION, CONTENT_TYPE};
 use reqwest::{Client, Method, Response, StatusCode};
 use serde::{Deserialize, Serialize};
+use tokio::time::timeout;
 
 use crate::error::{DesktopError, Result};
 use crate::target::Target;
@@ -21,9 +22,12 @@ const METHODS: [Method; 5] =
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 /// A slow model gets 90 seconds from the server, and a wiki check fetches a page a second.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(300);
+/// How long a stream may be silent. The server gives a sign of life every 10 seconds.
+const IDLE_TIMEOUT: Duration = Duration::from_secs(45);
 const HEALTH_TIMEOUT: Duration = Duration::from_secs(8);
 const MAX_REQUEST_BYTES: usize = 4 * 1024 * 1024;
 const MAX_RESPONSE_BYTES: usize = 32 * 1024 * 1024;
+const MAX_STREAM_BYTES: usize = 8 * 1024 * 1024;
 const MAX_HEALTH_BYTES: usize = 64 * 1024;
 
 pub struct ApiRequest {
@@ -38,6 +42,17 @@ pub struct ApiResponse {
     status: u16,
     content_type: Option<String>,
     body: String,
+}
+
+/// A piece of an answer that is passed on as it comes, in this order.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum StreamChunk {
+    Head { status: u16, content_type: Option<String> },
+    /// Whole lines, except perhaps for the last.
+    Data { text: String },
+    /// The page hears of the command's own end by another way, which can be quicker than this one.
+    End,
 }
 
 /// What `/api/health` answers. All of it is required, to tell a workbench from anything else.
@@ -71,6 +86,59 @@ pub fn client() -> Client {
 }
 
 pub async fn send(client: &Client, target: &Target, request: ApiRequest) -> Result<ApiResponse> {
+    let response = open(client, target, request).await?;
+    let (status, content_type) = (response.status().as_u16(), content_type(&response));
+    let body = read(response, MAX_RESPONSE_BYTES).await?;
+    Ok(ApiResponse { status, content_type, body: String::from_utf8_lossy(&body).into_owned() })
+}
+
+/// Hands on the answer as it comes, whatever its status is. Dropping this closes the connection.
+pub async fn stream(
+    client: &Client,
+    target: &Target,
+    request: ApiRequest,
+    pass_on: impl Fn(StreamChunk) -> Result<()>,
+) -> Result<()> {
+    stream_within(client, target, request, pass_on, IDLE_TIMEOUT).await
+}
+
+async fn stream_within(
+    client: &Client,
+    target: &Target,
+    request: ApiRequest,
+    pass_on: impl Fn(StreamChunk) -> Result<()>,
+    idle: Duration,
+) -> Result<()> {
+    let silent = |_| DesktopError::new("timeout", "The workbench server stopped answering");
+    let mut response = timeout(idle, open(client, target, request)).await.map_err(silent)??;
+    pass_on(StreamChunk::Head {
+        status: response.status().as_u16(),
+        content_type: content_type(&response),
+    })?;
+    let mut total = 0;
+    // What came after the last line break. A character can be cut in two there, but not before.
+    let mut rest = Vec::new();
+    while let Some(chunk) =
+        timeout(idle, response.chunk()).await.map_err(silent)?.map_err(unreachable)?
+    {
+        total += chunk.len();
+        if total > MAX_STREAM_BYTES {
+            return Err(too_large());
+        }
+        rest.extend_from_slice(&chunk);
+        if let Some(position) = rest.iter().rposition(|byte| *byte == b'\n') {
+            let lines: Vec<u8> = rest.drain(..=position).collect();
+            pass_on(StreamChunk::Data { text: String::from_utf8_lossy(&lines).into_owned() })?;
+        }
+    }
+    if !rest.is_empty() {
+        pass_on(StreamChunk::Data { text: String::from_utf8_lossy(&rest).into_owned() })?;
+    }
+    pass_on(StreamChunk::End)
+}
+
+/// Sends a request to the target, if it is one that the page may make. All of them go through here.
+async fn open(client: &Client, target: &Target, request: ApiRequest) -> Result<Response> {
     let url = target.api_url(&request.path_and_query)?;
     let method = METHODS
         .into_iter()
@@ -85,14 +153,12 @@ pub async fn send(client: &Client, target: &Target, request: ApiRequest) -> Resu
     }
     let response = outgoing.send().await.map_err(unreachable)?;
     refuse_redirect(&response)?;
-    let status = response.status().as_u16();
-    let content_type = response
-        .headers()
-        .get(CONTENT_TYPE)
-        .and_then(|value| value.to_str().ok())
-        .map(str::to_owned);
-    let body = read(response, MAX_RESPONSE_BYTES).await?;
-    Ok(ApiResponse { status, content_type, body: String::from_utf8_lossy(&body).into_owned() })
+    Ok(response)
+}
+
+fn content_type(response: &Response) -> Option<String> {
+    let value = response.headers().get(CONTENT_TYPE)?;
+    value.to_str().ok().map(str::to_owned)
 }
 
 /// Whether an RS3 Workbench answers there. Sends nothing that identifies anybody.
@@ -165,7 +231,6 @@ fn refuse_redirect(response: &Response) -> Result<()> {
 }
 
 async fn read(mut response: Response, limit: usize) -> Result<Vec<u8>> {
-    let too_large = || DesktopError::new("too_large", "The server's answer is too large");
     if response.content_length().is_some_and(|length| length > limit as u64) {
         return Err(too_large());
     }
@@ -177,6 +242,10 @@ async fn read(mut response: Response, limit: usize) -> Result<Vec<u8>> {
         body.extend_from_slice(&chunk);
     }
     Ok(body)
+}
+
+fn too_large() -> DesktopError {
+    DesktopError::new("too_large", "The server's answer is too large")
 }
 
 fn unreachable(error: reqwest::Error) -> DesktopError {
@@ -194,6 +263,7 @@ fn unreachable(error: reqwest::Error) -> DesktopError {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
     use std::io::{Read, Write};
     use std::net::{TcpListener, TcpStream};
     use std::sync::mpsc::{channel, Receiver};
@@ -318,6 +388,137 @@ mod tests {
             }
         }
         assert!(stolen.try_recv().is_err(), "a redirect was followed");
+    }
+
+    /// Everything that was passed on, and how it ended.
+    fn streamed(target: &Target, request: ApiRequest) -> (Vec<StreamChunk>, Result<()>) {
+        let chunks = RefCell::new(Vec::new());
+        let pass_on = |chunk| {
+            chunks.borrow_mut().push(chunk);
+            Ok(())
+        };
+        let idle = Duration::from_millis(300);
+        let result = block_on(stream_within(&client(), target, request, pass_on, idle));
+        (chunks.into_inner(), result)
+    }
+
+    fn text(chunks: &[StreamChunk]) -> String {
+        let texts = chunks.iter().filter_map(|chunk| match chunk {
+            StreamChunk::Data { text } => Some(text.as_str()),
+            _ => None,
+        });
+        texts.collect()
+    }
+
+    /// A server that says each of these a moment after the last, and then says nothing more
+    /// until the other side hangs up, which it reports.
+    fn serve_slowly(pieces: Vec<Vec<u8>>) -> (Target, Receiver<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let target = Target::local(listener.local_addr().unwrap().port());
+        let (sender, hung_up) = channel();
+        thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            receive(&mut stream);
+            for piece in pieces {
+                let _ = stream.write_all(&piece); // it may have hung up already
+                thread::sleep(Duration::from_millis(50));
+            }
+            // An orderly end or a reset, depending on the system.
+            while stream.read(&mut [0; 64]).is_ok_and(|count| count > 0) {}
+            let _ = sender.send(());
+        });
+        (target, hung_up)
+    }
+
+    const STREAM_HEAD: &[u8] =
+        b"HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n";
+
+    #[test]
+    fn a_stream_is_passed_on_as_it_comes_and_says_when_it_is_over() {
+        let body = "event: text_delta\ndata: {\"text\":\"Zürich\"}\n\n";
+        let (target, requests) =
+            serve(answer("200 OK", "content-type: text/event-stream\r\n", body));
+        let headers = [("Authorization", "Bearer secret"), ("X-Forwarded-For", "127.0.0.1")];
+        let (chunks, result) = streamed(&target, request("POST", &headers, Some("{}")));
+        assert_eq!(result, Ok(()));
+        let content_type = Some("text/event-stream".into());
+        assert_eq!(chunks[0], StreamChunk::Head { status: 200, content_type });
+        assert_eq!(text(&chunks), body);
+        assert_eq!(chunks.last(), Some(&StreamChunk::End));
+        let received = requests.recv().unwrap();
+        assert!(received.contains("authorization: bearer secret"));
+        assert!(!received.contains("x-forwarded-for"));
+    }
+
+    #[test]
+    fn a_character_that_is_cut_in_two_arrives_whole() {
+        let line = "data: é\n".as_bytes();
+        let (target, _hung_up) =
+            serve_slowly(vec![STREAM_HEAD.to_vec(), line[..7].to_vec(), line[7..].to_vec()]);
+        let (chunks, result) = streamed(&target, request("POST", &[], None));
+        assert_eq!(text(&chunks), "data: é\n");
+        // And then it was silent for too long.
+        assert_eq!(result.unwrap_err().code, "timeout");
+        assert_ne!(chunks.last(), Some(&StreamChunk::End));
+    }
+
+    #[test]
+    fn a_server_that_never_answers_a_stream_is_given_up_on() {
+        let (target, hung_up) = serve_slowly(vec![]);
+        let (chunks, result) = streamed(&target, request("POST", &[], None));
+        assert_eq!((chunks, result.unwrap_err().code), (vec![], "timeout"));
+        hung_up.recv_timeout(Duration::from_secs(5)).expect("the connection was left open");
+    }
+
+    #[test]
+    fn streams_that_fail_say_so() {
+        let cut_short = format!("{}data: half", answer("200 OK", "", "").replace(": 0", ": 99"));
+        let mut endless = STREAM_HEAD.to_vec();
+        endless.resize(endless.len() + MAX_STREAM_BYTES + 1, b'\n');
+        for (raw, code) in [(cut_short.into_bytes(), "offline"), (endless, "too_large")] {
+            let (target, _requests) = serve(raw);
+            let (chunks, result) = streamed(&target, request("POST", &[], None));
+            assert_eq!(result.unwrap_err().code, code);
+            assert_ne!(chunks.last(), Some(&StreamChunk::End));
+            assert!(text(&chunks).len() <= MAX_STREAM_BYTES);
+        }
+        // An error of the server's own is an answer like any other.
+        let (target, _requests) = serve(answer("404 Not Found", "", r#"{"detail":"Not Found"}"#));
+        let (chunks, result) = streamed(&target, request("POST", &[], None));
+        assert_eq!(chunks[0], StreamChunk::Head { status: 404, content_type: None });
+        assert_eq!((text(&chunks).as_str(), result), (r#"{"detail":"Not Found"}"#, Ok(())));
+    }
+
+    #[test]
+    fn a_stream_goes_where_a_request_would_and_nowhere_else() {
+        let (elsewhere, stolen) = serve(answer("200 OK", "", "{}"));
+        let location = format!("location: {}/api/chat/stream\r\n", elsewhere.origin());
+        let (target, _requests) = serve(answer("307 Temporary Redirect", &location, ""));
+        let token = [("authorization", "Bearer secret")];
+        let (chunks, result) = streamed(&target, request("POST", &token, Some("{}")));
+        assert_eq!((chunks, result.unwrap_err().code), (vec![], "redirected"));
+
+        let huge = "x".repeat(MAX_REQUEST_BYTES + 1);
+        for bad in [
+            request("CONNECT", &[], None),
+            request("POST", &[], Some(&huge)),
+            ApiRequest { path_and_query: "/docs".into(), ..request("GET", &[], None) },
+            ApiRequest { path_and_query: "/api/../docs".into(), ..request("GET", &[], None) },
+            ApiRequest { path_and_query: "//evil.example/api/".into(), ..request("GET", &[], None) },
+        ] {
+            let (chunks, result) = streamed(&elsewhere, bad);
+            assert!(chunks.is_empty() && result.is_err());
+        }
+        assert!(stolen.try_recv().is_err(), "something was sent there");
+    }
+
+    #[test]
+    fn a_page_that_is_gone_ends_the_stream() {
+        let (target, hung_up) = serve_slowly(vec![STREAM_HEAD.to_vec(), b"data: 1\n\n".to_vec()]);
+        let gone = |_| Err(DesktopError::new("cancelled", "Stopped"));
+        let result = block_on(stream(&client(), &target, request("POST", &[], None), gone));
+        assert_eq!(result.unwrap_err().code, "cancelled");
+        hung_up.recv_timeout(Duration::from_secs(5)).expect("the connection was left open");
     }
 
     #[test]

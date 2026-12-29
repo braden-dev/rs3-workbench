@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from "react";
 import { useWorkspace, type Tab } from "../../state/workspace";
 import { Icon, type IconName } from "../../ui/icons";
+import { useAssistant } from "../chat/enabled";
 
 const TABS: { id: Tab; label: string; icon: IconName }[] = [
   { id: "run", label: "Quests & Run", icon: "scroll" },
@@ -12,6 +13,7 @@ const TABS: { id: Tab; label: string; icon: IconName }[] = [
 /** Part of the top bar on wide screens, a row of its own that stays in view on narrow ones. */
 export function Tabs() {
   const { tab, setTab, tabFocus, isAsideOpen, setAsideOpen } = useWorkspace();
+  const [isAssistantOn] = useAssistant();
   const nav = useRef<HTMLElement>(null);
   // Moving from one place to the other makes new buttons. Whoever was on one of the old ones
   // goes on from the same one. The old ones' cleanup runs first, while they still have the focus.
@@ -50,7 +52,7 @@ export function Tabs() {
         onClick={() => setAsideOpen(!isAsideOpen)}
       >
         <Icon name="search" size={18} />
-        Lookup &amp; AI
+        {isAssistantOn ? "Lookup & AI" : "Lookup"}
       </button>
     </nav>
   );

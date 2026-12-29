@@ -5,13 +5,13 @@ This is all of the answer when AI is off, and the starting point when it is on.
 
 import re
 
-from rs3_workbench.core.acquisition import AcquisitionResolver
 from rs3_workbench.core.entities import EntityRef, EntityResolver
 from rs3_workbench.core.runs import RunEngine
 from rs3_workbench.core.travel import TravelResolver
 from rs3_workbench.llm.core_tools import open_run, run_card, travel_card
 from rs3_workbench.llm.tool_registry import EvidenceCard, ToolContext
-from rs3_workbench.modules.items.tools import ItemArgs, lookup_item
+from rs3_workbench.modules.items.module import ItemsModule
+from rs3_workbench.modules.items.tools import ItemArgs
 from rs3_workbench.modules.quests.module import NextQuestsArgs, QuestArgs, QuestsModule
 
 MAX_NAME_WORDS = 6
@@ -28,15 +28,15 @@ class EvidenceFinder:
     def __init__(
         self,
         entities: EntityResolver,
-        acquisition: AcquisitionResolver,
         travel: TravelResolver,
         runs: RunEngine,
+        items: ItemsModule,
         quests: QuestsModule,
     ) -> None:
         self._entities = entities
-        self._acquisition = acquisition
         self._travel = travel
         self._runs = runs
+        self._items = items
         self._quests = quests
 
     def gather(self, ctx: ToolContext, question: str) -> list[EvidenceCard]:
@@ -44,8 +44,7 @@ class EvidenceFinder:
         mentions = self._mentions(question)
         for ref in mentions:
             if ref.kind in ("item", "material"):
-                args = ItemArgs(item=ref.name)
-                cards += lookup_item(ctx, args, self._entities, self._acquisition)
+                cards += self._items.lookup_item(ctx, ItemArgs(item=ref.name))
             elif ref.kind in ("quest", "guide"):
                 cards += self._quests.lookup_quest(ctx, QuestArgs(quest=ref.page_name))
         if _WHICH_QUEST.match(question) and not any(r.kind in ("quest", "guide") for r in mentions):

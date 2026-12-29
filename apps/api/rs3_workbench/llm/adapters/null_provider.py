@@ -1,9 +1,10 @@
 """AI off. Every deterministic feature keeps working without it."""
 
+from rs3_workbench.llm.ports import LLMPort
 from rs3_workbench.llm.schemas import ModelInfo, ProviderHealth, TurnRequest, TurnResponse
 
 
-class NullLLMAdapter:
+class NullLLMAdapter(LLMPort):
     provider_id = "null"
     supports_tools = False
 

@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import sqlite3
+from collections.abc import Callable
 from typing import Any
 
 from pydantic import Field
@@ -14,6 +15,7 @@ from rs3_workbench.core.entities import EntityResolver
 from rs3_workbench.errors import ValidationFailedError, WorkbenchError
 from rs3_workbench.llm.schemas import ProposalType
 from rs3_workbench.llm.tool_registry import AppliedAction, EvidenceCard, ToolArgs, ToolContext
+from rs3_workbench.llm.ui_data import ItemData, ItemRoute
 from rs3_workbench.modules.items.wishlist import WishlistDraft, add_item_in, delete_item_in
 from rs3_workbench.sync.incremental import WikiSync
 
@@ -24,6 +26,10 @@ ROUTES_SHOWN = 4
 WIKI_TIMEOUT_S = 20.0
 # What no page title can contain, and the backslash.
 _NEVER_IN_A_NAME = frozenset("#<>[]{}|\\")
+
+
+# Whose wishlists an item is on, of those that the character asking can see.
+WantedBy = Callable[[AccountContext, str], set[OwnerType]]
 
 
 class ItemArgs(ToolArgs):
@@ -41,10 +47,15 @@ class AddWishlistPayload(ToolArgs):
 
 
 def lookup_item(
-    ctx: ToolContext, args: ItemArgs, entities: EntityResolver, resolver: AcquisitionResolver
+    ctx: ToolContext,
+    args: ItemArgs,
+    entities: EntityResolver,
+    resolver: AcquisitionResolver,
+    wanted_by: WantedBy,
 ) -> list[EvidenceCard]:
     """From the local data alone."""
-    return [item_card(_resolve(ctx, args, entities, resolver)[0])]
+    result, _ = _resolve(ctx, args, entities, resolver)
+    return [item_card(result, wanted_by(ctx.account, result.root.item))]
 
 
 async def find_item(
@@ -52,6 +63,7 @@ async def find_item(
     args: ItemArgs,
     entities: EntityResolver,
     resolver: AcquisitionResolver,
+    wanted_by: WantedBy,
     sync: WikiSync,
 ) -> list[EvidenceCard]:
     """From the local data, which is first brought up to date if it has never heard of the item.
@@ -62,7 +74,8 @@ async def find_item(
     result, is_known = await asyncio.to_thread(_resolve, ctx, args, entities, resolver)
     if not is_known and await _ask_wiki(ctx, args.item, sync):
         result, _ = await asyncio.to_thread(_resolve, ctx, args, entities, resolver)
-    return [item_card(result)]
+    lists = await asyncio.to_thread(wanted_by, ctx.account, result.root.item)
+    return [item_card(result, lists)]
 
 
 def _resolve(
@@ -80,17 +93,18 @@ async def _ask_wiki(ctx: ToolContext, item: str, sync: WikiSync) -> bool:
     """Whether the local data is worth another look. Failing is no reason not to answer."""
     name = item.strip()
     # A running sync has the wiki to itself, and may be about to bring the item in anyway.
-    if ctx.wiki_lookups_left <= 0 or sync.is_running or not is_plain_name(name):
+    if ctx.wiki_requests_left <= 0 or sync.is_running or not is_plain_name(name):
         return False
-    ctx.wiki_lookups_left -= 1
     try:
         async with asyncio.timeout(WIKI_TIMEOUT_S):
-            await sync.fetch_item(name)
+            await sync.fetch_item(name, when_found=ctx.allow_rest_of_item)
     except Exception as exc:
-        ctx.wiki_lookups_left = 0  # don't keep the player waiting for the same thing twice
+        ctx.wiki_requests_left = 0  # don't keep the player waiting for the same thing twice
         is_expected = isinstance(exc, WorkbenchError | TimeoutError)
         reason = str(exc) or type(exc).__name__
         log.warning("Couldn't ask the wiki about %r: %s", name, reason, exc_info=not is_expected)
+    finally:
+        ctx.item_requests_left = 0  # they were for this one alone
     # Even then: what gets in the way may be a sync that has brought the item in.
     return True
 
@@ -106,7 +120,7 @@ def is_plain_name(name: str) -> bool:
     )
 
 
-def item_card(result: AcquisitionResult) -> EvidenceCard:
+def item_card(result: AcquisitionResult, lists: set[OwnerType]) -> EvidenceCard:
     root = result.root
     facts = [_describe(route) for route in root.routes[:ROUTES_SHOWN]]
     facts += [
@@ -118,6 +132,10 @@ def item_card(result: AcquisitionResult) -> EvidenceCard:
         facts.append(f"Buying costs {versus.buy_gp:,} gp, making it {versus.craft_gp:,} gp")
     if not facts:
         facts.append("No source on record. The local wiki data may not cover this item yet")
+    if "group" in lists:
+        facts.append("On the group's wishlist")
+    if "account" in lists:
+        facts.append("On this character's own wishlist")
     quantity = f" × {root.quantity}" if root.quantity and root.quantity > 1 else ""
     return EvidenceCard(
         kind="item",
@@ -125,6 +143,28 @@ def item_card(result: AcquisitionResult) -> EvidenceCard:
         subject=root.item,
         facts=facts,
         url=wiki_url(root.page or root.item),
+        ui_data=_item_data(result, lists),
+    )
+
+
+def _item_data(result: AcquisitionResult, lists: set[OwnerType]) -> ItemData:
+    root = result.root
+    best = next(iter(root.routes), None)
+    able = {
+        mate.account_id: mate
+        for route in [*root.routes, *root.blocked_routes]
+        for mate in route.teammates
+        if mate.status == "met"
+    }
+    return ItemData(
+        item=root.item,
+        quantity=root.quantity,
+        best_route=best
+        and ItemRoute(**{name: getattr(best, name) for name in ItemRoute.model_fields}),
+        teammates=list(able.values()),
+        teammate_can_craft=result.teammate_can_craft,
+        is_on_wishlist="account" in lists,
+        is_on_group_wishlist="group" in lists,
     )
 
 

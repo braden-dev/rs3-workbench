@@ -10,6 +10,7 @@ A cross-platform (Linux Wayland, Windows, mobile PWA) companion workbench for **
 - **The wiki, inside the app:** Links to the RuneScape Wiki open the article next to what you are doing, with Back, Forward and a table of contents. Drag the line between them to resize. A middle click, or `Ctrl`+click, opens a tab of its own, up to eight. **Lookup & AI** or `Esc` puts the wiki aside, **Wiki (2)** brings its tabs back, and **Live wiki** opens the real page.
 - **Where it is, and the way there:** People, buildings, shops, quest starts and rocks open in **Lookup** with their picture and a map of the game to drag and zoom: **Building** shows the very spot, **Route** the way from the best teleport this character has. `Ctrl`+scroll zooms at the pointer, `Ctrl`+click and `Shift`+click zoom in and out there. `⤢` makes it large, with every teleport nearby to compare. **Directions** switches the way there off and on again, for when you are in town already. Drag the edge of the side panel to make it and its map wider; a double-click resets it.
 - **What you have unlocked:** Jagex doesn't publish which lodestones are active or which travel items you own. **Settings → Lodestones & Travel Unlocks** marks every lodestone this character can have in one click, and **I have this** next to any unconfirmed teleport does it for that one. Until then they are still suggested if they are close, marked **Unconfirmed**.
+- **An AI copilot, if you want one:** Ask about anything on screen. The answer appears while it is being written, with what it looked up below it: a map and the way there, the best source of an item, a wiki page that opens in the app. **Stop** ends it, and earlier chats are kept for each character. What it suggests, such as starting a quest or adding to the wishlist, happens only when you click **Apply**, and **Undo** takes it back. Figures are checked against the facts it was given once the answer is complete, so it can still change then. The button in the top bar, or **Settings → AI Assistant → Show AI Assistant**, puts it away, on this device only: **Lookup** then has the whole side panel, and the app asks nothing of the AI. All else works the same without it.
 - **Pluggable activity modules:** Shared core primitives (`Entity`, `Run`, `AcquisitionResolver`, `TravelResolver`) extended by self-contained modules (`quests`, `items`, `routines`, and later `skilling`, `minigames`, `pvm`).
 - **Hexagonal LLM architecture:** Clean `LLMPort` boundary supporting local OpenAI-compatible servers (`llama-swap` / Qwen 4 35B-A3B, `llama.cpp`, Ollama, LM Studio), cloud APIs (Anthropic, OpenAI, OpenRouter), an optional, fail-closed local `claude` CLI adapter, and a `NullLLMAdapter` fallback so every deterministic feature works with AI off.
 - **Incremental wiki freshness:** Structured Bucket API sync + on-demand page caching updated via MediaWiki `recentchanges` watermarks and batched revision-ID checks—never blindly re-downloading the entire wiki.
@@ -23,11 +24,11 @@ terminal. Get a package from the [newest release](https://github.com/braden-dev/
 [build it](#building-the-desktop-app).
 
 ```sh
-sudo dnf install ./RS3-Workbench-0.3.2-1.x86_64.rpm                            # Fedora
-chmod +x RS3*.AppImage && ./RS3-Workbench_0.3.2_amd64.AppImage                 # any other Linux
+sudo dnf install ./RS3-Workbench-0.4.0-1.x86_64.rpm                            # Fedora
+chmod +x RS3*.AppImage && ./RS3-Workbench_0.4.0_amd64.AppImage                 # any other Linux
 ```
 
-On Windows, run `RS3-Workbench_0.3.2_x64-setup.exe`. It has no certificate that Windows knows, so
+On Windows, run `RS3-Workbench_0.4.0_x64-setup.exe`. It has no certificate that Windows knows, so
 SmartScreen warns you the first time: **More info**, then **Run anyway**.
 
 It has two modes. Switch under **Settings › Desktop & Connection**, or with the connection
@@ -293,8 +294,8 @@ them and `latest.json`. Nobody else sees a draft. Look at it, then publish it, w
 copies hear of it:
 
 ```sh
-git tag v0.3.2 && git push origin v0.3.2
-gh release edit v0.3.2 --draft=false --latest   # once the workflow is done
+git tag v0.4.0 && git push origin v0.4.0
+gh release edit v0.4.0 --draft=false --latest   # once the workflow is done
 ```
 
 The workflow needs the secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. It
@@ -314,8 +315,8 @@ TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$(cat ~/.tauri/rs3-workbench.key.pass)" \
   pnpm tauri bundle --bundles rpm,appimage --config "$signed"
 cd ../..
 uv run --project apps/api python apps/desktop/scripts/collect_release.py --allow-partial \
-  v0.3.2 apps/desktop/src-tauri/target/release/bundle release
-gh release create v0.3.2 release/* --verify-tag --title "RS3 Workbench v0.3.2"
+  v0.4.0 apps/desktop/src-tauri/target/release/bundle release
+gh release create v0.4.0 release/* --verify-tag --title "RS3 Workbench v0.4.0"
 ```
 
 Such a release has nothing for Windows: copies there say so until there is one that does. And an AppImage
@@ -349,15 +350,15 @@ On the server, next to `docker-compose.yml`:
 4. `docker compose up -d --build`
 
 `/releases/` needs no sign-in, because the updater can't sign in: **whoever can reach the server can
-download the app.** Only `latest.json` and the packages in folders such as `v0.3.2` are handed out,
+download the app.** Only `latest.json` and the packages in folders such as `v0.4.0` are handed out,
 whatever else is in there. If a proxy in front of the server signs people in, it has to let `/releases/`
 through, and `RS3WB_ALLOWED_HOSTS` has to list the name the app uses, such as `rs3.bradenk.dev`.
 
 Then, for each release, once it is published on GitHub:
 
 ```sh
-gh release download v0.3.2 --dir release
-uv run --project apps/api python apps/desktop/scripts/publish_homelab.py v0.3.2 release
+gh release download v0.4.0 --dir release
+uv run --project apps/api python apps/desktop/scripts/publish_homelab.py v0.4.0 release
 ```
 
 The server then has the packages too, but its `latest.json` still names those on GitHub. For one that

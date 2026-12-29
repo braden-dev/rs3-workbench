@@ -4,6 +4,7 @@ import { api, data, type LlmProfile, type ProfileDraft } from "../../api/client"
 import { useWorkbenchMutation } from "../../state/identity";
 import { useNotify } from "../../state/toasts";
 import { Field, Pending, StatusChip } from "../../ui/bits";
+import { useAssistant } from "../chat/enabled";
 
 type Adapter = ProfileDraft["adapter_type"];
 
@@ -33,6 +34,7 @@ const NEW_PROFILE: ProfileDraft = {
 export function ProviderSettings() {
   const client = useQueryClient();
   const notify = useNotify();
+  const [isAssistantOn] = useAssistant();
   const [editing, setEditing] = useState<LlmProfile | "new" | null>(null);
   const profiles = useQuery({
     queryKey: ["llm-profiles"],
@@ -41,6 +43,7 @@ export function ProviderSettings() {
   const status = useQuery({
     queryKey: ["llm-status"],
     queryFn: () => data(api.GET("/api/llm/status")),
+    enabled: isAssistantOn,
   });
   const refresh = () => {
     void client.invalidateQueries({ queryKey: ["llm-profiles"] });

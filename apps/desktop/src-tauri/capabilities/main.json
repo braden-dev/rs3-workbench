@@ -4,8 +4,10 @@
   "description": "What the workbench's own page may ask of the desktop app. The only capability there is: the wiki window has none, and must never be listed here",
   "windows": ["main"],
   "permissions": [
+    "allow-cancel-desktop-api-stream",
     "allow-check-for-update",
     "allow-desktop-api-request",
+    "allow-desktop-api-stream",
     "allow-get-desktop-state",
     "allow-install-update-and-restart",
     "allow-open-web-app",

@@ -87,7 +87,9 @@ class ProviderHealth(BaseModel):
     detail: str = ""
 
 
-ProposalType = Literal["add_wishlist_item", "push_detour", "add_pin", "set_step_checked"]
+ProposalType = Literal[
+    "add_wishlist_item", "push_detour", "add_pin", "set_step_checked", "launch_quest"
+]
 
 
 class ActionProposal(BaseModel):

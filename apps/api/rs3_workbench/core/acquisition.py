@@ -772,12 +772,17 @@ class _Search:
                 for r in requirements
                 if r.skill and mate.skill_level(r.skill) is not None
             ]
+            otherwise = (
+                "It takes nothing special"
+                if status is Status.MET
+                else "Not enough synced data to be sure"
+            )
             found.append(
                 TeammateCapability(
                     account_id=mate.id,
                     rsn=mate.rsn,
                     status=status,
-                    summary=", ".join(skills) or "Not enough synced data to be sure",
+                    summary=", ".join(skills) or otherwise,
                 )
             )
         return found

@@ -10,8 +10,9 @@ import { formatGp, formatNumber, useSettled } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { wikiPlace } from "../wiki/links";
 import { WikiLink } from "../wiki/WikiLink";
+import { useWish } from "./wish";
 
-const METHOD_LABELS: Record<Route["method"], string> = {
+export const METHOD_LABELS: Record<Route["method"], string> = {
   ge: "Exchange",
   shop: "Shop",
   craft: "Make",
@@ -196,28 +197,11 @@ function Result({ result, item, quantity, ancestors }: ResultProps) {
 function ItemActions({ item, quantity }: { item: string; quantity: number }) {
   const query = useAccountParam();
   const account = useAccount();
-  const notify = useNotify();
   const { openRun } = useWorkspace();
   const { run } = useDisplayedRun();
   const active = run?.status === "active" ? run : null;
 
-  const wish = useAction(
-    // The group is named, so that it can't land in another one joined in the meantime.
-    (group_id: string | null) =>
-      data(
-        api.POST("/api/wishlist", {
-          params: { query },
-          body: {
-            item_name: item,
-            quantity,
-            note: "",
-            owner_type: group_id ? "group" : "account",
-            group_id,
-          },
-        }),
-      ),
-    { onSuccess: (added) => notify(`Added ${added.item_name} to the wishlist`) },
-  );
+  const wish = useWish(item, quantity);
   const detour = useAction(
     ({ runId, version }: { runId: string; version: number }) =>
       data(

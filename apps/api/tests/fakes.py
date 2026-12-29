@@ -100,6 +100,8 @@ class ScriptedModel(httpx.AsyncBaseTransport):
     def __init__(self) -> None:
         self.turns: list[dict[str, Any]] = []
         self.requests: list[dict[str, Any]] = []
+        # There are servers that send all of it at once, whatever they are asked for.
+        self.can_stream = True
 
     def says(self, text: str) -> None:
         self.turns.append({"message": {"content": text}, "finish_reason": "stop"})
@@ -119,10 +121,35 @@ class ScriptedModel(httpx.AsyncBaseTransport):
         self.requests.append(json.loads(request.content))
         # Keep repeating the last turn, to catch a loop that never ends.
         reply = self.turns.pop(0) if len(self.turns) > 1 else self.turns[0]
+        if self.can_stream and self.requests[-1].get("stream") and "message" in reply:
+            return httpx.Response(200, headers=EVENT_STREAM, content=_in_pieces(reply))
         return httpx.Response(200, json={"choices": [reply]})
 
     def tool_results(self) -> list[str]:
         return [m["content"] for m in self.requests[-1]["messages"] if m["role"] == "tool"]
+
+
+EVENT_STREAM = {"Content-Type": "text/event-stream"}
+
+
+def _in_pieces(reply: dict[str, Any]) -> bytes:
+    """The same turn as a server streams it: a few characters at a time."""
+    text, calls = reply["message"]["content"] or "", reply["message"].get("tool_calls", [])
+    deltas: list[dict[str, Any]] = [
+        {"content": text[start : start + 7]} for start in range(0, len(text), 7)
+    ]
+    for index, call in enumerate(calls):
+        arguments = call["function"]["arguments"]
+        name = {"name": call["function"]["name"], "arguments": ""}
+        deltas.append({"tool_calls": [{"index": index, "id": call["id"], "function": name}]})
+        for part in (arguments[:5], arguments[5:]):
+            deltas.append({"tool_calls": [{"index": index, "function": {"arguments": part}}]})
+    chunks: list[dict[str, Any]] = [{"choices": [{"delta": delta}]} for delta in deltas]
+    chunks.append({"choices": [{"delta": {}, "finish_reason": reply["finish_reason"]}]})
+    return b"".join(f"data: {json.dumps(chunk)}\n\n".encode() for chunk in chunks) + DONE
+
+
+DONE = b"data: [DONE]\n\n"
 
 
 class FakeWiki(httpx.AsyncBaseTransport):
@@ -321,6 +348,26 @@ def propose(
     answer = player.post("/ask", question="Please do it")
     assert len(answer["proposals"]) == 1, model.tool_results()
     return answer["proposals"][0]
+
+
+def chat(player: Client, message: str, **body: Any) -> list[dict[str, Any]]:
+    """Everything that is told while a question is answered."""
+    response = player.http.post(
+        "/api/chat/stream",
+        params={"account_id": player.account_id},
+        headers=player.headers,
+        json={"message": message, **body},
+    )
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"].startswith("text/event-stream")
+    events = []
+    for frame in response.text.split("\n\n")[:-1]:
+        if frame.startswith(":"):
+            continue
+        name, data = frame.split("\n")
+        events.append(json.loads(data.removeprefix("data: ")))
+        assert name == f"event: {events[-1]['type']}"
+    return events
 
 
 def undo(player: Client, applied: dict[str, Any], status: int = 200) -> Any:

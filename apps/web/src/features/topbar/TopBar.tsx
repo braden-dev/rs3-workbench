@@ -4,6 +4,7 @@ import { useAccount, useAccounts } from "../../state/account";
 import { useIsDrawerOpen, useWorkspace } from "../../state/workspace";
 import { formatAgo, MODE_ABBREVIATIONS, MODE_LABELS, useNow } from "../../ui/format";
 import { Icon } from "../../ui/icons";
+import { useAssistant } from "../chat/enabled";
 import { useGroups } from "../settings/groups";
 import { PulseBar } from "./PulseBar";
 import { Tabs } from "./Tabs";
@@ -56,12 +57,30 @@ export function TopBar() {
         {!isNarrow && <Tabs />}
         <div className="topbar-end">
           <DesktopControls />
+          <AssistantToggle />
           <SyncStats />
         </div>
       </header>
       {/* Outside of it, because only the header stays in view on wide screens. */}
       <PulseBar isInert={isBehindDrawer} />
     </>
+  );
+}
+
+/** The quick way to what is in Settings as well. */
+function AssistantToggle() {
+  const [isOn, setOn] = useAssistant();
+  return (
+    <button
+      type="button"
+      className="icon-button assistant-toggle"
+      aria-label="AI Assistant"
+      aria-pressed={isOn}
+      title={isOn ? "Hide the AI assistant" : "Show the AI assistant"}
+      onClick={() => setOn(!isOn)}
+    >
+      <Icon name="sparkles" />
+    </button>
   );
 }
 

@@ -118,6 +118,64 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/chat/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stream
+         * @description Ask something. The answer is told as it comes: first ``thread``, last ``done``.
+         *
+         *     Whatever is wrong with the request itself is answered with an ordinary error instead.
+         *     Closing the connection stops the model; what there was of the answer is kept.
+         */
+        post: operations["stream_api_chat_stream_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/chat/threads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Threads */
+        get: operations["list_threads_api_chat_threads_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/chat/threads/{thread_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Thread */
+        get: operations["read_thread_api_chat_threads__thread_id__get"];
+        put?: never;
+        post?: never;
+        /** Delete Thread */
+        delete: operations["delete_thread_api_chat_threads__thread_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/groups": {
         parameters: {
             query?: never;
@@ -1130,7 +1188,7 @@ export interface components {
              * Proposal Type
              * @enum {string}
              */
-            proposal_type: "add_wishlist_item" | "push_detour" | "add_pin" | "set_step_checked";
+            proposal_type: "add_wishlist_item" | "push_detour" | "add_pin" | "set_step_checked" | "launch_quest";
             /** Summary */
             summary: string;
         };
@@ -1140,6 +1198,31 @@ export interface components {
             expected_version: number;
             /** Step Id */
             step_id: string;
+        };
+        /**
+         * AnswerDone
+         * @description Always last: the answer as it was stored, whatever was sent of it before.
+         */
+        AnswerDone: {
+            message: components["schemas"]["ThreadMessage"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "done";
+        };
+        /**
+         * AnswerFailed
+         * @description What went wrong. The facts that were found still follow, with ``done``.
+         */
+        AnswerFailed: {
+            /** Message */
+            message: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "error";
         };
         /** AskRequest */
         AskRequest: {
@@ -1210,6 +1293,45 @@ export interface components {
             rows: number;
             /** Synced At */
             synced_at: string | null;
+        };
+        /** CardFound */
+        CardFound: {
+            card: components["schemas"]["EvidenceCard"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "card";
+        };
+        /** ChatRequest */
+        ChatRequest: {
+            lookup_subject?: components["schemas"]["LookupSubject"] | null;
+            /** Message */
+            message: string;
+            /** Run Id */
+            run_id?: string | null;
+            /** Thread Id */
+            thread_id?: string | null;
+        };
+        /**
+         * ChatStreamEvent
+         * @description The data of one server-sent event. Its ``type`` is also the event's name.
+         */
+        ChatStreamEvent: components["schemas"]["ThreadOpened"] | components["schemas"]["ToolStarted"] | components["schemas"]["ToolFinished"] | components["schemas"]["CardFound"] | components["schemas"]["ProposalMade"] | components["schemas"]["TextDelta"] | components["schemas"]["TextReplaced"] | components["schemas"]["AnswerFailed"] | components["schemas"]["AnswerDone"];
+        /** ChatThread */
+        ChatThread: {
+            /** Account Id */
+            account_id: string;
+            /** Created At */
+            created_at: string;
+            /** Id */
+            id: string;
+            /** Run Id */
+            run_id: string | null;
+            /** Title */
+            title: string;
+            /** Updated At */
+            updated_at: string;
         };
         /** CheckStep */
         CheckStep: {
@@ -1345,11 +1467,13 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "item" | "travel" | "quest" | "run" | "routine" | "page" | "search";
+            kind: "item" | "travel" | "quest" | "run" | "routine" | "page" | "search" | "place" | "wiki";
             /** Subject */
             subject?: string | null;
             /** Title */
             title: string;
+            /** Ui Data */
+            ui_data?: (components["schemas"]["PlaceData"] | components["schemas"]["ItemData"] | components["schemas"]["WikiData"]) | null;
             /** Url */
             url?: string | null;
         };
@@ -1434,6 +1558,36 @@ export interface components {
             /** Web Build */
             web_build: string;
         };
+        /** ItemData */
+        ItemData: {
+            best_route: components["schemas"]["ItemRoute"] | null;
+            /**
+             * Is On Group Wishlist
+             * @default false
+             */
+            is_on_group_wishlist: boolean;
+            /**
+             * Is On Wishlist
+             * @default false
+             */
+            is_on_wishlist: boolean;
+            /** Item */
+            item: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "item";
+            /** Quantity */
+            quantity: number | null;
+            /**
+             * Teammate Can Craft
+             * @default false
+             */
+            teammate_can_craft: boolean;
+            /** Teammates */
+            teammates: components["schemas"]["TeammateCapability"][];
+        };
         /** ItemNeed */
         ItemNeed: {
             /**
@@ -1497,6 +1651,23 @@ export interface components {
             /** Is Stale */
             is_stale: boolean;
         };
+        /** ItemRoute */
+        ItemRoute: {
+            /** Locations */
+            locations: string[];
+            /**
+             * Method
+             * @enum {string}
+             */
+            method: "ge" | "shop" | "craft" | "gather" | "disassembly" | "drop";
+            /** Price Text */
+            price_text: string | null;
+            status: components["schemas"]["Status"];
+            /** Title */
+            title: string;
+            /** Total Cost Gp */
+            total_cost_gp: number | null;
+        };
         /** LaunchRequest */
         LaunchRequest: {
             /** Expected Version */
@@ -1540,6 +1711,19 @@ export interface components {
             /** Name */
             name: string;
             options?: components["schemas"]["ProfileOptions"];
+        };
+        /**
+         * LookupSubject
+         * @description What the player has open beside the chat.
+         */
+        LookupSubject: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "item" | "place";
+            /** Name */
+            name: string;
         };
         /** MapSpot */
         MapSpot: {
@@ -1677,6 +1861,43 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** PlaceData */
+        PlaceData: {
+            /**
+             * Image Alt
+             * @default
+             */
+            image_alt: string;
+            /** Image Large Url */
+            image_large_url: string | null;
+            /** Image Url */
+            image_url: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "place";
+            /**
+             * Location Text
+             * @default
+             */
+            location_text: string;
+            /** Map Version */
+            map_version: string;
+            /** Page */
+            page: string;
+            spot: components["schemas"]["MapSpot"] | null;
+            /**
+             * Summary
+             * @default
+             */
+            summary: string;
+            /** Title */
+            title: string;
+            travel: components["schemas"]["TravelOption"] | null;
+            /** Url */
+            url: string;
+        };
         /** PrepReport */
         PrepReport: {
             /** Difficulty */
@@ -1780,6 +2001,18 @@ export interface components {
             count: number;
             /** Reset Key */
             reset_key: string;
+        };
+        /**
+         * ProposalMade
+         * @description Only once the answer is there to explain it.
+         */
+        ProposalMade: {
+            proposal: components["schemas"]["ActionProposal"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "proposal";
         };
         /** ProviderHealth */
         ProviderHealth: {
@@ -2420,6 +2653,119 @@ export interface components {
             /** Summary */
             summary: string;
         };
+        /**
+         * TextDelta
+         * @description More of the answer, just as the model wrote it. Nothing in it has been checked yet.
+         */
+        TextDelta: {
+            /** Text */
+            text: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "text_delta";
+        };
+        /**
+         * TextReplaced
+         * @description All that was sent of the text so far makes way for this, which may be nothing.
+         */
+        TextReplaced: {
+            /** Text */
+            text: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "replace_text";
+        };
+        /** ThreadDetail */
+        ThreadDetail: {
+            /** Messages */
+            messages: components["schemas"]["ThreadMessage"][];
+            /** Outcomes */
+            outcomes: components["schemas"]["ExecutionResult"][];
+            thread: components["schemas"]["ChatThread"];
+        };
+        /** ThreadMessage */
+        ThreadMessage: {
+            /** Cards */
+            cards: components["schemas"]["EvidenceCard"][];
+            /** Cited */
+            cited: string[];
+            /** Content */
+            content: string;
+            /** Created At */
+            created_at: string;
+            /** Error */
+            error: string | null;
+            /** Id */
+            id: string;
+            /**
+             * Is Pending
+             * @default false
+             */
+            is_pending: boolean;
+            /** Proposals */
+            proposals: components["schemas"]["ActionProposal"][];
+            /** Reply To Id */
+            reply_to_id: string | null;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "user" | "assistant";
+            /** Tool Events */
+            tool_events: components["schemas"]["ToolFinished"][];
+        };
+        /**
+         * ThreadOpened
+         * @description Always first: where the question was stored, and under which id its answer will be.
+         */
+        ThreadOpened: {
+            /** Answer Id */
+            answer_id: string;
+            question: components["schemas"]["ThreadMessage"];
+            thread: components["schemas"]["ChatThread"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "thread";
+        };
+        /** ToolFinished */
+        ToolFinished: {
+            /** Id */
+            id: string;
+            /**
+             * Is Error
+             * @default false
+             */
+            is_error: boolean;
+            /** Label */
+            label: string;
+            /** Name */
+            name: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "tool_done";
+        };
+        /** ToolStarted */
+        ToolStarted: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Name */
+            name: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "tool_start";
+        };
         /** TravelOption */
         TravelOption: {
             /** Areas */
@@ -2563,6 +2909,24 @@ export interface components {
             revid: number | null;
             /** Sections */
             sections: components["schemas"]["WikiSection"][];
+            /** Title */
+            title: string;
+            /** Url */
+            url: string;
+        };
+        /** WikiData */
+        WikiData: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "wiki";
+            /** Page */
+            page: string;
+            /** Sections */
+            sections: string[];
+            /** Summary */
+            summary: string;
             /** Title */
             title: string;
             /** Url */
@@ -2896,6 +3260,140 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["AskResult"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stream_api_chat_stream_post: {
+        parameters: {
+            query: {
+                /** @description The character this client is showing */
+                account_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChatRequest"];
+            };
+        };
+        responses: {
+            /** @description Server-sent events */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": components["schemas"]["ChatStreamEvent"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_threads_api_chat_threads_get: {
+        parameters: {
+            query: {
+                /** @description The character this client is showing */
+                account_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatThread"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_thread_api_chat_threads__thread_id__get: {
+        parameters: {
+            query: {
+                /** @description The character this client is showing */
+                account_id: string;
+            };
+            header?: never;
+            path: {
+                thread_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThreadDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_thread_api_chat_threads__thread_id__delete: {
+        parameters: {
+            query: {
+                /** @description The character this client is showing */
+                account_id: string;
+            };
+            header?: never;
+            path: {
+                thread_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

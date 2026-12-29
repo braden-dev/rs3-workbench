@@ -8,7 +8,9 @@ import asyncio
 import logging
 import time
 from collections import defaultdict
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from typing import Any
@@ -24,6 +26,26 @@ WIKI_API_URL = "https://runescape.wiki/api.php"
 RETRYABLE_STATUS = frozenset({429, 500, 502, 503, 504})
 RETRYABLE_WIKI_ERRORS = frozenset({"maxlag", "ratelimited", "readonly"})
 MAX_BACKOFF_S = 60.0
+
+# Called before each request, retries included. It may refuse with an ``UpstreamError``, which
+# leaves everything as if the wiki hadn't answered.
+BeforeRequest = Callable[[], None]
+
+# None for those who may ask as often as they like.
+_before_wiki_request: ContextVar[BeforeRequest | None] = ContextVar(
+    "before_wiki_request", default=None
+)
+
+
+@contextmanager
+def counting_wiki_requests(before_request: BeforeRequest) -> Iterator[None]:
+    """Has this called before every request to the wiki that is made in here, however deep down.
+    Others who ask it at the same time are not concerned."""
+    token = _before_wiki_request.set(before_request)
+    try:
+        yield
+    finally:
+        _before_wiki_request.reset(token)
 
 
 class PoliteClient:
@@ -58,23 +80,31 @@ class PoliteClient:
         params: Mapping[str, Any] | None = None,
         *,
         retry_payload: Callable[[Any], str | None] = lambda _payload: None,
+        before_request: BeforeRequest | None = None,
     ) -> Any:
-        """GET and decode JSON. ``retry_payload`` may name a transient error found in a body."""
+        """GET and decode JSON. ``retry_payload`` may name a transient error found in a body.
+
+        With ``before_request`` a redirect is an error: following it would take another request.
+        """
         host = httpx.URL(url).host
         # Held across retries: backing off means the whole host backs off.
         async with self._locks[host]:
             for attempt in range(self._max_retries + 1):
+                if before_request:
+                    before_request()
                 await self._pace(host)
                 retry_after: float | None = None
                 try:
-                    response = await self._http.get(url, params=params)
+                    response = await self._http.get(
+                        url, params=params, follow_redirects=before_request is None
+                    )
                 except httpx.TransportError as exc:
                     reason = f"{type(exc).__name__} contacting {host}"
                     status = None
                 else:
                     status = response.status_code
                     retry_after = _retry_after_seconds(response.headers.get("Retry-After"))
-                    if status < 400:
+                    if status < 300:
                         payload = _decode(response, host)
                         transient = retry_payload(payload)
                         if transient is None:
@@ -111,6 +141,7 @@ class PoliteClient:
             WIKI_API_URL,
             {"format": "json", "formatversion": 2, "maxlag": 5, **params},
             retry_payload=_transient_wiki_error,
+            before_request=_before_wiki_request.get(),
         )
         if not isinstance(payload, dict):
             raise UpstreamError("The wiki returned an unexpected payload")
