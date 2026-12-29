@@ -1,0 +1,274 @@
+# Each wiki_page links to the source for the milestone. level_req is for the named skill.
+# skills lists additional levels. quest_req requires completion. other_req lists checks
+# the character sync cannot confirm, so they remain visible until recorded against a stable unlock_key.
+unlocks:
+  - skill: Farming
+    title: Player-Owned Farm
+    wiki_page: Player-owned farm
+    why: Raise animals at Manor Farm for XP between crop runs.
+    level_req: 17
+    skills: {Construction: 20}
+    members_only: true
+    ironman_priority: true
+  - skill: Farming
+    title: Magic secateurs
+    wiki_page: Magic secateurs
+    why: Increase harvest yields without using more seeds.
+    quest_req: [A Fairy Tale I - Growing Pains]
+    members_only: true
+    ironman_priority: true
+  - skill: Farming
+    title: Prifddinas
+    wiki_page: Crwys district
+    why: Add the Crwys elder tree patch to your tree runs.
+    level_req: 90
+    quest_req: ["Plague's End"]
+    members_only: true
+  - skill: Construction
+    title: Fort Forinthry Chapel
+    wiki_page: Chapel
+    why: Build a place to offer bones for Prayer XP.
+    level_req: 15
+    quest_req: [New Foundations]
+    members_only: true
+  - skill: Construction
+    title: Fort Forinthry Grove
+    wiki_page: Grove
+    why: Build the first tier to start improving the woodcutting area.
+    level_req: 50
+    quest_req: [New Foundations]
+    members_only: true
+  - skill: Prayer
+    title: Fort Forinthry Chapel
+    wiki_page: Chapel
+    why: Offer bones at the altar to get more experience from each one.
+    skills: {Construction: 15}
+    quest_req: [New Foundations]
+    members_only: true
+    ironman_priority: true
+  - skill: Woodcutting
+    title: Fort Forinthry Grove
+    wiki_page: Grove
+    why: Upgrade the grove to work towards an Imcando hatchet.
+    skills: {Construction: 50}
+    quest_req: [New Foundations]
+    members_only: true
+  - skill: Woodcutting
+    title: Menaphos acadia trees
+    wiki_page: Acadia tree
+    why: Cut acadia logs in the Imperial district while earning reputation.
+    level_req: 50
+    quest_req: [The Jack of Spades]
+    members_only: true
+  - skill: Mining
+    title: Ore box
+    wiki_page: Ore box
+    why: Carry more ore per trip by upgrading the box as you progress.
+    ironman_priority: true
+  - skill: Mining
+    title: Imcando pickaxe
+    unlock_key: skilling:imcando-pickaxe
+    wiki_page: Imcando pickaxe
+    why: Upgrade a gilded dragon pickaxe on the way to the pickaxe of earth and song.
+    level_req: 80
+    quest_req: [Birthright of the Dwarves]
+    other_req: [Bring four fragments and a gilded dragon pickaxe to Thurgo with a redberry pie and 1 million coins]
+    members_only: true
+  - skill: Mining
+    title: Prifddinas
+    wiki_page: Trahaearn district
+    why: Mine in the Trahaearn district during its Voice of Seren bonus.
+    quest_req: ["Plague's End"]
+    members_only: true
+  - skill: Smithing
+    title: Artisans' Workshop
+    wiki_page: Artisans' Workshop
+    why: Earn respect for workshop rewards while smithing in Falador.
+  - skill: Fishing
+    title: Menaphos
+    wiki_page: Raw desert sole
+    why: Catch desert sole in the Port district and earn city reputation.
+    level_req: 52
+    quest_req: [The Jack of Spades]
+    members_only: true
+  - skill: Fishing
+    title: Deep Sea Fishing Hub
+    wiki_page: Deep Sea Fishing
+    why: Travel from the Fishing Guild to the swarm for a mix of fish.
+    level_req: 68
+    members_only: true
+  - skill: Hunter
+    title: Big Chinchompa
+    wiki_page: Big Chinchompa
+    why: Catch moths for Hunter XP and points to spend on private hunting areas.
+    members_only: true
+  - skill: Hunter
+    title: Big Game Hunter
+    wiki_page: Anachronia Big Game Hunter
+    why: Hunt dinosaurs on Anachronia for a chance at a dragon mattock.
+    level_req: 75
+    skills: {Slayer: 55}
+    members_only: true
+    ironman_priority: true
+  - skill: Agility
+    title: Het's Oasis
+    wiki_page: Het's Oasis
+    why: Clear the rubble to open a lap course east of Al Kharid.
+    level_req: 65
+    members_only: true
+  - skill: Agility
+    title: Prifddinas
+    wiki_page: Hefin Agility Course
+    why: Run the Hefin course for scaling XP and a chance at shortcuts.
+    level_req: 77
+    quest_req: ["Plague's End"]
+    members_only: true
+  - skill: Herblore
+    title: Herby Werby
+    wiki_page: Herby Werby
+    why: Earn weekly Herblore XP on Anachronia without spending your herbs.
+    members_only: true
+    ironman_priority: true
+  - skill: Divination
+    title: Guthixian Cache
+    level_req: 35
+    wiki_page: Guthixian Cache
+    why: Deposit memories in a timed event for a burst of Divination XP.
+    members_only: true
+  - skill: Divination
+    title: Hall of Memories
+    wiki_page: Hall of Memories
+    why: Fill jars at the Memorial to Guthix for a more active training route.
+    level_req: 70
+    members_only: true
+  - skill: Archaeology
+    title: Auto-screener
+    unlock_key: skilling:auto-screener
+    wiki_page: Auto-screener v1.080
+    why: Turn soil into materials as you excavate instead of banking it.
+    level_req: 70
+    skills: {Invention: 67}
+    other_req: ["Earn Associate and buy the blueprint for 50,000 chronotes"]
+    members_only: true
+    ironman_priority: true
+  - skill: Archaeology
+    title: Research teams
+    unlock_key: skilling:research-teams
+    wiki_page: Research
+    why: Send researchers on expeditions for extra XP and materials between digs.
+    level_req: 40
+    other_req: [Earn the Assistant qualification]
+    members_only: true
+  - skill: Invention
+    title: Invention Guild
+    wiki_page: Invention Guild
+    why: Complete the tutorial in the guild to start augmenting equipment.
+    skills: {Crafting: 80, Divination: 80, Smithing: 80}
+    members_only: true
+  - skill: Slayer
+    title: Smoking Kills and the Slayer helmet
+    unlock_key: skilling:slayer-helmet
+    wiki_page: Slayer helmet
+    why: Combine protective gear and the black mask in a single helmet for tasks.
+    skills: {Crafting: 55}
+    quest_req: [Smoking Kills]
+    other_req: [Unlock helmet crafting for 400 Slayer points]
+    members_only: true
+  - skill: Thieving
+    title: Safecracking
+    wiki_page: Safecracking
+    why: Rotate between safes for XP and loot across several cities.
+    level_req: 62
+    members_only: true
+  - skill: Thieving
+    title: Safecracking tools
+    wiki_page: Thieves' Guild
+    why: Get a stethoscope and loot bag from the trainer to speed up safe runs.
+    level_req: 62
+    quest_req: [A Guild of Our Own]
+    members_only: true
+  - skill: Runecrafting
+    title: Runespan
+    wiki_page: Runespan
+    why: Siphon nodes for XP without supplying your own essence.
+  - skill: Runecrafting
+    title: Wicked hood
+    wiki_page: Wicked hood
+    why: Feed the hood talismans for direct trips to altars.
+    members_only: true
+    ironman_priority: true
+  - skill: Necromancy
+    title: City of Um rituals
+    wiki_page: Rituals
+    why: Perform communion rituals to gather souls for new talents.
+    quest_req: [Necromancy!]
+  - skill: Summoning
+    title: Wolf Whistle
+    wiki_page: Wolf Whistle
+    why: Collect the quest's gold charms for your first batches of pouches.
+    quest_req: [Wolf Whistle]
+  - skill: Cooking
+    title: Lumbridge Castle range
+    wiki_page: Lumbridge Castle
+    why: Cook early foods with a lower chance of burning them in Lumbridge Castle.
+    quest_req: ["Cook's Assistant"]
+  - skill: Crafting
+    title: Crafting Guild
+    wiki_page: Crafting Guild
+    why: Find clay, a pottery oven and a wheel in one place.
+    level_req: 40
+  - skill: Firemaking
+    title: Bonfires
+    wiki_page: Bonfire
+    why: Add logs to an existing fire for a full inventory of training in one spot.
+  - skill: Fletching
+    title: Broad arrows
+    unlock_key: skilling:broad-arrows
+    quest_req: ["Smoking Kills"]
+    wiki_page: Broad arrows
+    why: Turn stacks of headless arrows into quick Fletching XP.
+    level_req: 52
+    other_req: [Unlock broad arrow fletching with Slayer points]
+    members_only: true
+  - skill: Dungeoneering
+    title: Resource dungeons
+    wiki_page: Resource dungeons
+    why: Earn a one-time Dungeoneering XP reward at most new resource dungeons.
+    level_req: 10
+  - skill: Attack
+    title: Waterfall Quest
+    wiki_page: Waterfall Quest
+    why: Claim early Attack and Strength XP in the same quest.
+    quest_req: [Waterfall Quest]
+    members_only: true
+  - skill: Strength
+    title: Waterfall Quest
+    wiki_page: Waterfall Quest
+    why: Pick up Strength and Attack XP together before grinding melee levels.
+    quest_req: [Waterfall Quest]
+    members_only: true
+  - skill: Constitution
+    title: Constitution cape
+    wiki_page: Constitution cape
+    why: Regenerate life points in combat with the cape perk.
+    level_req: 99
+    members_only: true
+  - skill: Defence
+    title: Defence cape
+    wiki_page: Defence cape
+    why: Equip the cape for a chance to survive an otherwise fatal hit.
+    level_req: 99
+    members_only: true
+  - skill: Magic
+    title: High Level Alchemy
+    wiki_page: High Level Alchemy
+    why: Turn unwanted crafted items into coins while training Magic.
+    level_req: 55
+    ironman_priority: true
+  - skill: Ranged
+    title: Ava's accumulator
+    wiki_page: Ava's accumulator
+    why: Recover ammunition automatically while training with compatible projectiles.
+    level_req: 50
+    quest_req: [Animal Magnetism]
+    members_only: true

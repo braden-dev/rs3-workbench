@@ -107,16 +107,29 @@ class XpQuests:
 
 
 def quests_with_xp(
-    conn: sqlite3.Connection, quests: Iterable[QuestSummary], skill: str
+    conn: sqlite3.Connection,
+    quests: Iterable[QuestSummary],
+    skill: str,
+    *,
+    direct_only: bool = False,
 ) -> XpQuests:
     """Of ``quests``, which come from the catalogue: the wiki also has rewards for events and for
     quests that were removed."""
     direct: _Amounts = defaultdict(list)
     by_choice: _Amounts = defaultdict(list)
-    for row in conn.execute(
-        "SELECT * FROM quest_xp_rewards WHERE skill IN (?, ?, ?) ORDER BY xp DESC, id",
-        (skill, COMBAT, ANY_SKILL),
-    ):
+    # An overview of all skills only needs fixed rewards. Avoid checking every choice
+    # lamp against every skill when it cannot affect those totals.
+    rows = (
+        conn.execute(
+            "SELECT * FROM quest_xp_rewards WHERE skill = ? ORDER BY xp DESC, id", (skill,)
+        )
+        if direct_only
+        else conn.execute(
+            "SELECT * FROM quest_xp_rewards WHERE skill IN (?, ?, ?) ORDER BY xp DESC, id",
+            (skill, COMBAT, ANY_SKILL),
+        )
+    )
+    for row in rows:
         amount = XpAmount(row["skill"], row["xp"], bool(row["is_lamp"]), row["notes"] or "")
         if amount := amount_for(amount, skill):
             found = by_choice if amount.skill == ANY_SKILL else direct
@@ -126,7 +139,7 @@ def quests_with_xp(
     known = list(quests)
     return XpQuests(
         direct=_in_order(known, direct),
-        by_choice=_in_order(known, by_choice),
+        by_choice=_in_order(known, by_choice) if by_choice else [],
         is_missing=state.get("coverage", "missing") == "missing",
     )
 

@@ -23,7 +23,12 @@ from rs3_workbench.core.places import PlaceResolver
 from rs3_workbench.core.prices import PriceService
 from rs3_workbench.core.runs import RunEngine
 from rs3_workbench.core.travel import TravelResolver
-from rs3_workbench.curated import load_curated, load_maps
+from rs3_workbench.curated import (
+    load_curated,
+    load_known_unlock_keys,
+    load_maps,
+    load_skilling_unlocks,
+)
 from rs3_workbench.db.connection import Database, open_knowledge, open_workspace
 from rs3_workbench.db.knowledge import QuestIds, quest_ids
 from rs3_workbench.llm.chat import ChatService
@@ -43,6 +48,7 @@ from rs3_workbench.modules.quests.service import QuestService
 from rs3_workbench.modules.routines.module import RoutinesModule
 from rs3_workbench.modules.routines.tracker import RoutineTracker
 from rs3_workbench.modules.routines.voice_of_seren import VoiceOfSerenService
+from rs3_workbench.modules.skilling.module import SkillingModule
 from rs3_workbench.sync.incremental import WikiSync
 from rs3_workbench.sync.scheduler import AutoSync
 
@@ -136,8 +142,11 @@ def build_services(
     )
     quests = QuestsModule(QuestService(knowledge, sync, runs))
     routines = RoutinesModule(tracker, VoiceOfSerenService(knowledge, gloop, clock))
+    skilling_unlocks = load_skilling_unlocks(settings.docs_dir)
+    known_unlocks = load_known_unlock_keys(settings.docs_dir, skilling_unlocks)
+    skilling = SkillingModule(knowledge, travel, clock, skilling_unlocks)
     # New modules are added here; routes, tools, pulse cards and /api/modules follow.
-    modules: list[ActivityModule] = [quests, items, routines]
+    modules: list[ActivityModule] = [quests, skilling, items, routines]
 
     tools = ToolRegistry()
     register_core_tools(tools, entities, travel, runs)
@@ -161,7 +170,7 @@ def build_services(
         knowledge=knowledge,
         workspace=workspace,
         upstream=upstream,
-        accounts=AccountStore(workspace, clock, known_quest_ids),
+        accounts=AccountStore(workspace, clock, known_quest_ids, known_unlocks),
         feedback=FeedbackStore(workspace, settings.data_dir / "feedback", clock),
         runs=runs,
         entities=entities,

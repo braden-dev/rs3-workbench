@@ -353,7 +353,7 @@ def _needs(row: sqlite3.Row) -> list[Need]:
     return [Need.model_validate(need) for need in json.loads(row["needs_json"])]
 
 
-def _at(row: sqlite3.Row) -> Whereabouts:
+def whereabouts(row: sqlite3.Row) -> Whereabouts:
     """Of a spawn or a resource node."""
     return Whereabouts(
         row["location"],
@@ -363,6 +363,38 @@ def _at(row: sqlite3.Row) -> Whereabouts:
         plane=row["plane"],
         map_id=row["map_id"],
     )
+
+
+def node_access(
+    regions: Regions, row: sqlite3.Row, place: PlaceRef, account: Account
+) -> tuple[list[Requirement], list[str]]:
+    page = place.page if place.is_inside else None
+    access = regions.access(account, page, row["league_region"])
+    is_members_only = row["is_members_only"]
+    if is_members_only is None and place.page:
+        around = next(regions.around(place.page), None)
+        is_members_only = around["is_members_only"] if around else None
+    needs = [req.check(need, account) for need in _needs(row)]
+    if membership := req.membership(_bool(is_members_only), account):
+        needs.insert(0, membership)
+    return req.without_repeats([*needs, *access.requirements]), access.notes
+
+
+def is_wilderness(
+    regions: Regions, place: PlaceRef, league_region: str | None, name: str = ""
+) -> bool:
+    """What is only near a place in the Wilderness counts as well, unless the wiki gives the
+    region that it is in. When in doubt, a warning is the lesser harm."""
+    page = place.page if place.is_inside or not league_region else None
+    if regions.is_wilderness(page, league_region):
+        return True
+    said = "wilderness" in f"{place.text} {name}".casefold()
+    return said and not regions.is_listed_as_safe(page)
+
+
+def fishing_level(row: sqlite3.Row) -> int | None:
+    _, levels = _drop_kind(_json_dict(row["drop_json"]), row["source_page"])
+    return levels.get("Fishing")
 
 
 def _level_not_listed(skill: str) -> Requirement:
@@ -601,12 +633,12 @@ class _Search:
                 ),
                 locations=[row["location"]],
                 spawn_count=count,
-                coords=_at(row).coords,
+                coords=whereabouts(row).coords,
                 risk=self._place_risk(place, row["league_region"]),
                 notes=[note for note in notes if note],
                 evidence=_evidence("Item spawns", row["page_name"], "Spawns"),
             )
-            self._whereabouts[id(route)] = _at(row)
+            self._whereabouts[id(route)] = whereabouts(row)
             routes.append(route)
         return routes
 
@@ -684,7 +716,7 @@ class _Search:
             skills = {skill["name"] for skill in source["skills"]}
             listed: dict[bool, list[str]] = {False: [], True: []}
             for name in source.get("locations", []):
-                listed[self._is_wilderness(parse_place(name), None)].append(name)
+                listed[is_wilderness(self.regions, parse_place(name), None)].append(name)
             for is_wild, locations in listed.items():
                 if not locations and (is_wild or listed[True]):
                     continue  # nothing by hand, so what the wiki has gets a route below
@@ -734,34 +766,19 @@ class _Search:
                 " WHERE d.item_name = ? ORDER BY n.id",
                 name,
             ):
-                _, levels = _drop_kind(_json_dict(row["drop_json"]), row["source_page"])
-                self._add_node(found, row, levels.get("Fishing"))
+                self._add_node(found, row, fishing_level(row))
         return found
 
     def _add_node(
         self, found: dict[_NodeKind, list[_Node]], row: sqlite3.Row, level: int | None
     ) -> None:
         place = PlaceRef(row["location"], row["location_page"], bool(row["is_inside"]))
-        is_wild = self._is_wilderness(place, row["league_region"])
+        is_wild = is_wilderness(self.regions, place, row["league_region"])
         nodes = found.setdefault(_NodeKind(row["skill"], row["source_page"], is_wild), [])
         if any(node.place.text == place.text for node in nodes):
             return
-        needs, notes = self._node_access(row, place, self.account)
+        needs, notes = node_access(self.regions, row, place, self.account)
         nodes.append(_Node(row, place, level, needs, notes))
-
-    def _node_access(
-        self, row: sqlite3.Row, place: PlaceRef, account: Account
-    ) -> tuple[list[Requirement], list[str]]:
-        page = place.page if place.is_inside else None
-        access = self.regions.access(account, page, row["league_region"])
-        is_members_only = row["is_members_only"]
-        if is_members_only is None and place.page:
-            around = next(self.regions.around(place.page), None)
-            is_members_only = around["is_members_only"] if around else None
-        needs = [req.check(need, account) for need in _needs(row)]
-        if membership := req.membership(_bool(is_members_only), account):
-            needs.insert(0, membership)
-        return req.without_repeats([*needs, *access.requirements]), access.notes
 
     @staticmethod
     def _reachable(nodes: list[_Node]) -> list[_Node]:
@@ -781,7 +798,7 @@ class _Search:
         first = listed[0] if listed else ""
         known = next((n for n in nodes if _is_within(normalise_name(n.place.text), first)), None)
         if known or (open_to_all and not listed):
-            self._whereabouts[id(route)] = _at((known or open_to_all[0]).row)
+            self._whereabouts[id(route)] = whereabouts((known or open_to_all[0]).row)
         elif listed:
             self._whereabouts[id(route)] = Whereabouts(route.locations[0])
 
@@ -801,7 +818,7 @@ class _Search:
             access = (
                 best.requirements
                 if account is self.account
-                else self._node_access(best.row, best.place, account)[0]
+                else node_access(self.regions, best.row, best.place, account)[0]
             )
             check = req.skill(skill, level, account) if level else _level_not_listed(skill)
             return req.without_repeats([*access, check])
@@ -823,7 +840,7 @@ class _Search:
             evidence=_evidence("Resource locations", page),
         )
         if best.place.text:
-            self._whereabouts[id(route)] = _at(best.row)
+            self._whereabouts[id(route)] = whereabouts(best.row)
         return route
 
     def _farming_routes(
@@ -1117,16 +1134,7 @@ class _Search:
         return req.without_repeats([*membership, *own, *access.requirements])
 
     def _place_risk(self, place: PlaceRef, league_region: str | None, name: str = "") -> Risk:
-        return self._wilderness_risk(self._is_wilderness(place, league_region, name))
-
-    def _is_wilderness(self, place: PlaceRef, league_region: str | None, name: str = "") -> bool:
-        """What is only near a place in the Wilderness counts as well, unless the wiki gives the
-        region that it is in. When in doubt, a warning is the lesser harm."""
-        page = place.page if place.is_inside or not league_region else None
-        if self.regions.is_wilderness(page, league_region):
-            return True
-        said = "wilderness" in f"{place.text} {name}".casefold()
-        return said and not self.regions.is_listed_as_safe(page)
+        return self._wilderness_risk(is_wilderness(self.regions, place, league_region, name))
 
     def _wilderness_risk(self, is_wild: bool) -> Risk:
         return self._risk("dangerous", "In the Wilderness") if is_wild else Risk(level="none_known")

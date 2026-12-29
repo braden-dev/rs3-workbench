@@ -1399,6 +1399,29 @@
         "title": "GroupMode",
         "type": "string"
       },
+      "Guide": {
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "page": {
+            "title": "Page",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "page",
+          "url"
+        ],
+        "title": "Guide",
+        "type": "object"
+      },
       "GuideSection": {
         "properties": {
           "items": {
@@ -2036,6 +2059,79 @@
           "map_name"
         ],
         "title": "MapSpot",
+        "type": "object"
+      },
+      "Milestone": {
+        "properties": {
+          "ironman_priority": {
+            "title": "Ironman Priority",
+            "type": "boolean"
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "close",
+              "unlocked",
+              "later"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "unlock_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unlock Key"
+          },
+          "unlock_state": {
+            "enum": [
+              "yes",
+              "no",
+              "unknown"
+            ],
+            "title": "Unlock State",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          },
+          "why": {
+            "title": "Why",
+            "type": "string"
+          },
+          "wiki_page": {
+            "title": "Wiki Page",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "wiki_page",
+          "url",
+          "why",
+          "status",
+          "missing",
+          "ironman_priority",
+          "unlock_key",
+          "unlock_state"
+        ],
+        "title": "Milestone",
         "type": "object"
       },
       "ModelInfo": {
@@ -2947,6 +3043,62 @@
           }
         },
         "title": "QuestRequirements",
+        "type": "object"
+      },
+      "QuestReward": {
+        "properties": {
+          "is_lamp": {
+            "title": "Is Lamp",
+            "type": "boolean"
+          },
+          "missing_requirements": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Requirements",
+            "type": "array"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "page": {
+            "title": "Page",
+            "type": "string"
+          },
+          "quest": {
+            "title": "Quest",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "started",
+              "ready",
+              "locked"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          },
+          "xp": {
+            "title": "Xp",
+            "type": "number"
+          }
+        },
+        "required": [
+          "quest",
+          "page",
+          "url",
+          "xp",
+          "is_lamp",
+          "note",
+          "status",
+          "missing_requirements"
+        ],
+        "title": "QuestReward",
         "type": "object"
       },
       "QuestSummary": {
@@ -4461,6 +4613,55 @@
         "title": "Session",
         "type": "object"
       },
+      "SkillDetail": {
+        "properties": {
+          "guides": {
+            "items": {
+              "$ref": "#/components/schemas/Guide"
+            },
+            "title": "Guides",
+            "type": "array"
+          },
+          "key_unlocks": {
+            "items": {
+              "$ref": "#/components/schemas/Milestone"
+            },
+            "title": "Key Unlocks",
+            "type": "array"
+          },
+          "level": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level"
+          },
+          "methods": {
+            "$ref": "#/components/schemas/TrainingMethods"
+          },
+          "quest_xp": {
+            "$ref": "#/components/schemas/SkillRewards"
+          },
+          "skill": {
+            "title": "Skill",
+            "type": "string"
+          }
+        },
+        "required": [
+          "skill",
+          "level",
+          "guides",
+          "key_unlocks",
+          "quest_xp",
+          "methods"
+        ],
+        "title": "SkillDetail",
+        "type": "object"
+      },
       "SkillLevel": {
         "properties": {
           "level": {
@@ -4500,6 +4701,153 @@
           "level"
         ],
         "title": "SkillNeed",
+        "type": "object"
+      },
+      "SkillRewards": {
+        "properties": {
+          "choice_lamps": {
+            "items": {
+              "$ref": "#/components/schemas/QuestReward"
+            },
+            "title": "Choice Lamps",
+            "type": "array"
+          },
+          "close_to_unlock": {
+            "items": {
+              "$ref": "#/components/schemas/QuestReward"
+            },
+            "title": "Close To Unlock",
+            "type": "array"
+          },
+          "is_missing": {
+            "title": "Is Missing",
+            "type": "boolean"
+          },
+          "more_locked": {
+            "items": {
+              "$ref": "#/components/schemas/QuestReward"
+            },
+            "title": "More Locked",
+            "type": "array"
+          },
+          "ready_now": {
+            "items": {
+              "$ref": "#/components/schemas/QuestReward"
+            },
+            "title": "Ready Now",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ready_now",
+          "close_to_unlock",
+          "more_locked",
+          "choice_lamps",
+          "is_missing"
+        ],
+        "title": "SkillRewards",
+        "type": "object"
+      },
+      "SkillSummary": {
+        "properties": {
+          "close_unlocks_count": {
+            "title": "Close Unlocks Count",
+            "type": "integer"
+          },
+          "is_elite": {
+            "title": "Is Elite",
+            "type": "boolean"
+          },
+          "is_lowest": {
+            "title": "Is Lowest",
+            "type": "boolean"
+          },
+          "is_members_skill": {
+            "title": "Is Members Skill",
+            "type": "boolean"
+          },
+          "level": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level"
+          },
+          "primary_guide": {
+            "$ref": "#/components/schemas/Guide"
+          },
+          "ready_quest_xp_count": {
+            "title": "Ready Quest Xp Count",
+            "type": "integer"
+          },
+          "ready_quest_xp_total": {
+            "title": "Ready Quest Xp Total",
+            "type": "integer"
+          },
+          "skill": {
+            "title": "Skill",
+            "type": "string"
+          }
+        },
+        "required": [
+          "skill",
+          "level",
+          "is_members_skill",
+          "is_elite",
+          "is_lowest",
+          "ready_quest_xp_count",
+          "ready_quest_xp_total",
+          "close_unlocks_count",
+          "primary_guide"
+        ],
+        "title": "SkillSummary",
+        "type": "object"
+      },
+      "SkillingOverview": {
+        "properties": {
+          "account_mode": {
+            "$ref": "#/components/schemas/AccountMode"
+          },
+          "is_members": {
+            "title": "Is Members",
+            "type": "boolean"
+          },
+          "is_synced": {
+            "title": "Is Synced",
+            "type": "boolean"
+          },
+          "lowest_skills": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Lowest Skills",
+            "type": "array"
+          },
+          "skills": {
+            "items": {
+              "$ref": "#/components/schemas/SkillSummary"
+            },
+            "title": "Skills",
+            "type": "array"
+          },
+          "total_level": {
+            "title": "Total Level",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total_level",
+          "is_synced",
+          "account_mode",
+          "is_members",
+          "lowest_skills",
+          "skills"
+        ],
+        "title": "SkillingOverview",
         "type": "object"
       },
       "StartRun": {
@@ -5091,6 +5439,144 @@
           "label"
         ],
         "title": "ToolStarted",
+        "type": "object"
+      },
+      "TrainingMethod": {
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "level": {
+            "title": "Level",
+            "type": "integer"
+          },
+          "levels_away": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Levels Away"
+          },
+          "location": {
+            "title": "Location",
+            "type": "string"
+          },
+          "missing_requirements": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Requirements",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "nearest_travel": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RouteTravel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "other_places": {
+            "items": {
+              "$ref": "#/components/schemas/TrainingPlace"
+            },
+            "title": "Other Places",
+            "type": "array"
+          },
+          "place_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place Name"
+          },
+          "risk": {
+            "$ref": "#/components/schemas/Risk"
+          },
+          "wiki_url": {
+            "title": "Wiki Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "level",
+          "name",
+          "detail",
+          "location",
+          "nearest_travel",
+          "risk",
+          "wiki_url",
+          "place_name",
+          "other_places",
+          "levels_away",
+          "missing_requirements"
+        ],
+        "title": "TrainingMethod",
+        "type": "object"
+      },
+      "TrainingMethods": {
+        "properties": {
+          "available_now": {
+            "items": {
+              "$ref": "#/components/schemas/TrainingMethod"
+            },
+            "title": "Available Now",
+            "type": "array"
+          },
+          "upcoming_soon": {
+            "items": {
+              "$ref": "#/components/schemas/TrainingMethod"
+            },
+            "title": "Upcoming Soon",
+            "type": "array"
+          },
+          "worth_unlocking": {
+            "items": {
+              "$ref": "#/components/schemas/TrainingMethod"
+            },
+            "title": "Worth Unlocking",
+            "type": "array"
+          }
+        },
+        "required": [
+          "available_now",
+          "upcoming_soon",
+          "worth_unlocking"
+        ],
+        "title": "TrainingMethods",
+        "type": "object"
+      },
+      "TrainingPlace": {
+        "properties": {
+          "location": {
+            "title": "Location",
+            "type": "string"
+          },
+          "place_name": {
+            "title": "Place Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "location",
+          "place_name"
+        ],
+        "title": "TrainingPlace",
         "type": "object"
       },
       "TravelOption": {
@@ -5814,7 +6300,7 @@
   },
   "info": {
     "title": "RS3 Workbench",
-    "version": "0.6.2"
+    "version": "0.7.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -8871,6 +9357,103 @@
         "summary": "Session",
         "tags": [
           "session"
+        ]
+      }
+    },
+    "/api/skilling/overview": {
+      "get": {
+        "operationId": "skilling_overview_api_skilling_overview_get",
+        "parameters": [
+          {
+            "description": "The character this client is showing",
+            "in": "query",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "description": "The character this client is showing",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillingOverview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Skilling Overview",
+        "tags": [
+          "skilling"
+        ]
+      }
+    },
+    "/api/skilling/{skill}": {
+      "get": {
+        "operationId": "skill_detail_api_skilling__skill__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "skill",
+            "required": true,
+            "schema": {
+              "title": "Skill",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The character this client is showing",
+            "in": "query",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "description": "The character this client is showing",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Skill Detail",
+        "tags": [
+          "skilling"
         ]
       }
     },

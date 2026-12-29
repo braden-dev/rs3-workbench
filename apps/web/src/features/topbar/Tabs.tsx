@@ -5,6 +5,7 @@ import { useAssistant } from "../chat/enabled";
 
 const TABS: { id: Tab; label: string; icon: IconName }[] = [
   { id: "run", label: "Quests & Run", icon: "scroll" },
+  { id: "skilling", label: "Skilling", icon: "skills" },
   { id: "items", label: "Items", icon: "pouch" },
   { id: "routines", label: "Routines", icon: "calendar" },
   { id: "settings", label: "Settings", icon: "gear" },

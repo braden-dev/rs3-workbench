@@ -46,7 +46,9 @@ const textOf = ({ content }: AppendMessage) =>
  * What is said is kept by `useChat`, and drawn by `Answer`.
  */
 export default function Chat() {
-  const { subject, isNarrow, isChatExpanded, setChatExpanded } = useWorkspace();
+  const {
+    subject, isNarrow, isChatExpanded, setChatExpanded, pendingQuestion, setPendingQuestion,
+  } = useWorkspace();
   const { id: runId, run, isKnown } = useDisplayedRun();
   const chat = useChat();
   const threads = useThreads();
@@ -76,6 +78,22 @@ export default function Chat() {
     onNew: async (message) => ask(textOf(message)),
     onCancel: async () => chat.stop(),
   });
+  const lastSuggestion = useRef("");
+  useEffect(() => {
+    if (!pendingQuestion) return;
+    setHistoryOpen(false);
+    // Never discard an unfinished question. Only replace a previous untouched suggestion.
+    const composer = runtime.thread.composer;
+    const draft = composer.getState().text;
+    const keep = draft && draft !== lastSuggestion.current;
+    const next = keep ? `${draft}\n${pendingQuestion}` : pendingQuestion;
+    if (!draft.endsWith(pendingQuestion) && next.length <= MAX_LENGTH) composer.setText(next);
+    lastSuggestion.current = pendingQuestion;
+    setPendingQuestion(null);
+    // The mobile drawer first takes focus itself when it opens.
+    requestAnimationFrame(() => input.current?.focus());
+  }, [pendingQuestion, runtime, setPendingQuestion]);
+
   const closeHistory = () => {
     setHistoryOpen(false);
     historyToggle.current?.focus();

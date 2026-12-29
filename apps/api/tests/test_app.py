@@ -17,7 +17,12 @@ from tests.fakes import Client, FakeUpstream, player_payload, serve_players
 def test_health_and_modules(client: Client) -> None:
     health = client.get("/health")
     assert (health["status"], health["mode"], health["has_knowledge"]) == ("ok", "local", True)
-    assert [m["module_id"] for m in client.get("/modules")] == ["quests", "items", "routines"]
+    assert [m["module_id"] for m in client.get("/modules")] == [
+        "quests",
+        "skilling",
+        "items",
+        "routines",
+    ]
 
 
 def test_health_says_which_web_client_is_served(
@@ -144,38 +149,79 @@ def test_manual_unlocks_have_three_states(client: Client) -> None:
 def test_many_unlocks_at_once_say_what_they_replaced(client: Client) -> None:
     player = client.add_account("Main A")
     path = f"/accounts/{player.account_id}/unlocks"
-    player.put(path, a=True, b=False, other=True)
+    a, b, c, other = (
+        "lodestone:varrock",
+        "lodestone:falador",
+        "lodestone:ardougne",
+        "lodestone:edgeville",
+    )
+    player.put(path, **{a: True, b: False, other: True})
     # Whatever the client took them for, these are the ones that were there.
-    done = player.post(f"{path}/bulk", updates={"a": None, "b": True, "c": True})
-    assert done["previous"] == {"a": True, "b": False, "c": None}
+    done = player.post(f"{path}/bulk", updates={a: None, b: True, c: True})
+    assert done["previous"] == {a: True, b: False, c: None}
     assert (done["applied"], done["skipped"]) == (3, 0)
-    assert done["account"]["unlocks"] == {"b": True, "c": True, "other": True}
+    assert done["account"]["unlocks"] == {b: True, c: True, other: True}
     assert done["account"] == client.get("/accounts")[0]
 
 
 def test_undoing_leaves_alone_what_was_answered_since(client: Client) -> None:
     player = client.add_account("Main A")
     path = f"/accounts/{player.account_id}/unlocks"
-    player.put(path, a=True, b=True, c=False)
-    reset = {"a": None, "b": None, "c": None}
+    a, b, c = "lodestone:varrock", "lodestone:falador", "lodestone:ardougne"
+    player.put(path, **{a: True, b: True, c: False})
+    reset = {a: None, b: None, c: None}
     before = player.post(f"{path}/bulk", updates=reset)["previous"]
-    player.put(path, b=False)  # in another tab
+    player.put(path, **{b: False})  # in another tab
     done = player.post(f"{path}/bulk", updates=before, expected=reset)
     assert (done["applied"], done["skipped"]) == (2, 1)
-    assert done["previous"] == {"a": None, "b": False, "c": None}
-    assert done["account"]["unlocks"] == {"a": True, "b": False, "c": False}
+    assert done["previous"] == {a: None, b: False, c: None}
+    assert done["account"]["unlocks"] == {a: True, b: False, c: False}
     # Nor is there anything left for a second time.
     again = player.post(f"{path}/bulk", updates=before, expected=reset)
     assert (again["applied"], again["skipped"]) == (0, 3)
     assert again["account"]["unlocks"] == done["account"]["unlocks"]
 
 
-@pytest.mark.parametrize("expected", [{}, {"b": None}, {"a": None, "b": None}])
+@pytest.mark.parametrize(
+    "expected",
+    [
+        {},
+        {"lodestone:falador": None},
+        {"lodestone:varrock": None, "lodestone:falador": None},
+    ],
+)
 def test_what_is_expected_has_to_be_said_of_each(client: Client, expected: dict[str, None]) -> None:
     player = client.add_account("Main A")
     path = f"/accounts/{player.account_id}/unlocks/bulk"
-    player.post(path, 422, updates={"a": True}, expected=expected)
+    player.post(path, 422, updates={"lodestone:varrock": True}, expected=expected)
     assert client.get("/accounts")[0]["unlocks"] == {}
+
+
+def test_unlocks_reject_unknown_keys_surrogates_and_non_booleans(client: Client) -> None:
+    player = client.add_account("Main A")
+    path = f"/accounts/{player.account_id}/unlocks"
+    bulk = f"{path}/bulk"
+    json_headers = {"Content-Type": "application/json"}
+    bad_payloads: list[dict[str, object]] = [
+        {"skilling:not-real": True},
+        {"arbitrary": True},
+        {"": True},
+        {"lodestone:varrock": True, "skilling:not-real": False},
+        {"x" * 100_000: True},
+        {f"k{i}": True for i in range(20_000)},
+        {"lodestone:varrock": "yes"},
+    ]
+    for payload in bad_payloads:
+        player.put(path, 422, **payload)
+        player.post(bulk, 422, updates=payload)
+    player.request("PUT", path, 422, content='{"\\ud800": true}', headers=json_headers)
+    player.request(
+        "POST", bulk, 422, content='{"updates": {"\\ud800": true}}', headers=json_headers
+    )
+    assert client.get("/accounts")[0]["unlocks"] == {}
+    # Valid travel and skilling unlock keys still save cleanly.
+    saved = player.put(path, **{"lodestone:varrock": True, "skilling:slayer-helmet": True})
+    assert saved["unlocks"] == {"lodestone:varrock": True, "skilling:slayer-helmet": True}
 
 
 def test_account_sync_failures_keep_the_last_good_data(

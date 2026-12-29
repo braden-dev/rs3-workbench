@@ -12,7 +12,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from rs3_workbench.core.maps import Coords, GameMaps
-from rs3_workbench.core.skills import canonical_skill
+from rs3_workbench.core.skills import SKILLS, canonical_skill
 from rs3_workbench.db.connection import Database
 from rs3_workbench.db.knowledge import add_alias, add_entity, normalise_name
 
@@ -92,6 +92,53 @@ class GatherSource(BaseModel):
     # Where to find it, the handiest places first.
     locations: list[str] = Field(default_factory=list)
     note: str = ""
+
+
+class SkillingUnlock(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    skill: str
+    title: str
+    wiki_page: str
+    why: str
+    level_req: int | None = Field(default=None, ge=1)
+    # Levels in other skills are checked too, e.g. Construction for the player-owned farm.
+    skills: dict[str, int] = Field(default_factory=dict)
+    quest_req: list[str] = Field(default_factory=list)
+    other_req: list[str] = Field(default_factory=list)
+    unlock_key: str | None = Field(default=None, pattern=r"^skilling:[a-z0-9]+(-[a-z0-9]+)*$")
+    members_only: bool = False
+    ironman_priority: bool = False
+
+    @model_validator(mode="after")
+    def _validate_unlock(self) -> "SkillingUnlock":
+        if bool(self.other_req) != bool(self.unlock_key):
+            raise ValueError(f"Pair other_req with an unlock_key in {self.title}")
+        if self.skill not in SKILLS or not self.skills.keys() <= set(SKILLS):
+            raise ValueError(f"Unknown skill in {self.title}")
+        return self
+
+
+def load_skilling_unlocks(docs_dir: Path) -> list[SkillingUnlock]:
+    path = docs_dir / "skilling_unlocks.yaml"
+    if not path.exists():
+        log.warning("%s not found; skilling milestones will be empty", path)
+        return []
+    return [SkillingUnlock.model_validate(entry) for entry in _read(path)["unlocks"]]
+
+
+def load_known_unlock_keys(
+    docs_dir: Path, skilling_unlocks: Iterable[SkillingUnlock] = ()
+) -> frozenset[str]:
+    """Every manual unlock key defined in ``teleports.yaml`` and ``skilling_unlocks.yaml``."""
+    keys: set[str] = {unlock.unlock_key for unlock in skilling_unlocks if unlock.unlock_key}
+    teleports_path = docs_dir / "teleports.yaml"
+    if teleports_path.exists():
+        for teleport in read_teleports(teleports_path):
+            for req in teleport.unlock_requirements:
+                if req.manual:
+                    keys.add(req.manual)
+    return frozenset(keys)
 
 
 class RegionGate(BaseModel):

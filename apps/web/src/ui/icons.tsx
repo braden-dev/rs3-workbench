@@ -22,6 +22,7 @@ const SHAPES = {
       <path d="M19 17V5a2 2 0 0 0-2-2H4M10 8h5M10 12h5" />
     </>
   ),
+  skills: <path d="M4 21v-5h3v5H4Zm6 0V10h3v11h-3Zm6 0V4h3v17h-3ZM3 11l7-7M5 4h5v5" />,
   pouch: (
     <>
       <path d="M8 7 6.5 3.5h11L16 7M8 7h8c3 2.5 5 5.7 5 9a5 5 0 0 1-5 5H8a5 5 0 0 1-5-5c0-3.3 2-6.5 5-9Z" />

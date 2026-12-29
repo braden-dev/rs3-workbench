@@ -10,6 +10,10 @@ interface Release {
 
 export const releases: [Release, ...Release[]] = [
   {
+    version: "0.7.0",
+    Added: "Plan all 29 skills in the new Skilling tab. Find quests you can do now, unlocks worth getting first and Wiki guides for your account. Check upcoming crops and training spots, then open the map for directions.",
+  },
+  {
     version: "0.6.2",
     Added: "Search the Wiki from the top bar. Send feedback with an optional screenshot and track reports in Settings.",
     Improved: "See quest pictures, go back without losing ticks and choose whether to replay completed quests. Open routine guides and add notes, Wiki pages or targets to your own routines.",

@@ -8,7 +8,7 @@ person see another's shared list and skills.
 from typing import Any, Self
 
 from fastapi import APIRouter, Response
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, StrictBool, model_validator
 
 from rs3_workbench.api.deps import AdminOnly, ManagedAccountDep, PrincipalDep
 from rs3_workbench.api.routes import ServicesDep
@@ -42,9 +42,9 @@ class GroupDraft(BaseModel):
 class UnlockUpdate(BaseModel):
     """``null`` is "unknown", in both."""
 
-    updates: dict[str, bool | None]
+    updates: dict[str, StrictBool | None]
     # To change only what is still as it was left, as undoing something should.
-    expected: dict[str, bool | None] | None = None
+    expected: dict[str, StrictBool | None] | None = None
 
     @model_validator(mode="after")
     def _expects_all(self) -> Self:
@@ -85,7 +85,7 @@ def delete_account(services: ServicesDep, account_id: str) -> Response:
 
 @router.put("/accounts/{account_id}/unlocks")
 def set_unlocks(
-    services: ServicesDep, account: ManagedAccountDep, unlocks: dict[str, bool | None]
+    services: ServicesDep, account: ManagedAccountDep, unlocks: dict[str, StrictBool | None]
 ) -> Account:
     """Record manual unlocks; ``null`` puts one back to "unknown"."""
     return services.accounts.set_unlocks(account.id, unlocks)

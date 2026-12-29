@@ -11,7 +11,7 @@ import {
 } from "react";
 import { INITIAL_VIEW, type QuestView } from "../features/run/quests";
 
-export type Tab = "run" | "items" | "routines" | "settings";
+export type Tab = "run" | "skilling" | "items" | "routines" | "settings";
 export type AsidePanel = "lookup" | "ask";
 
 const MAX_RECENT_ITEMS = 8;
@@ -38,6 +38,11 @@ interface WorkspaceState {
   /** How the quest list is sorted and filtered, which outlasts a look at another tab. */
   questView: QuestView;
   changeQuestView: (changes: Partial<QuestView>) => void;
+  selectedSkill: string | null;
+  selectSkill: (skill: string) => void;
+  /** Consumed by the lazy chat composer when it is ready, never automatically sent. */
+  pendingQuestion: string | null;
+  setPendingQuestion: (question: string | null) => void;
   /** What the Items tab shows and has in its search box, which outlasts a look at another tab. */
   selectedItem: string | null;
   itemSearchText: string;
@@ -77,8 +82,26 @@ const COLLAPSED = { key: "rs3wb.aside", value: "collapsed" };
 
 const WorkspaceContext = createContext<WorkspaceState | null>(null);
 
-/** View state for one character. Remounted on a switch, so nothing carries over. */
-export function WorkspaceProvider({ children }: { children: ReactNode }) {
+/** Only the selected skill for each character outlasts a switch. Changing identity clears all. */
+export function WorkspaceProvider({ children, accountId = "" }: {
+  children: ReactNode;
+  accountId?: string;
+}) {
+  const [skills, setSkills] = useState<Record<string, string>>({});
+  const selectSkill = useCallback((skill: string) => {
+    setSkills((previous) => ({ ...previous, [accountId]: skill }));
+  }, [accountId]);
+  return (
+    <CharacterWorkspace key={accountId} selectedSkill={skills[accountId] ?? null} selectSkill={selectSkill}>
+      {children}
+    </CharacterWorkspace>
+  );
+}
+
+function CharacterWorkspace({ children, selectedSkill, selectSkill }: {
+  children: ReactNode;
+} & Pick<WorkspaceState, "selectedSkill" | "selectSkill">) {
+  const [pendingQuestion, setPendingQuestion] = useState<string | null>(null);
   const [tab, showTab] = useState<Tab>("run");
   const [runId, setRunId] = useState<string | null>(null);
   const [trail, setTrail] = useState<Subject[]>([]);
@@ -153,6 +176,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       setBrowsing,
       questView,
       changeQuestView,
+      selectedSkill,
+      selectSkill,
+      pendingQuestion,
+      setPendingQuestion,
       selectedItem,
       itemSearchText,
       setItemSearchText,
@@ -183,6 +210,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       isBrowsing,
       questView,
       changeQuestView,
+      selectedSkill,
+      selectSkill,
+      pendingQuestion,
       selectedItem,
       itemSearchText,
       recentItems,

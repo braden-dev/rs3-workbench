@@ -119,6 +119,8 @@ def test_one_principal_cannot_read_as_another(people: People) -> None:
     intruder.get("/places/resolve", 404, title="Bob")
     intruder.get("/travel/near", 404, x=3209, y=3495)
     intruder.get("/travel/unlocks", 404)
+    intruder.get("/skilling/overview", 404)
+    intruder.get("/skilling/Farming", 404)
     intruder.post("/ask", 404, question="What is Bob up to?", run_id=run["id"])
 
 

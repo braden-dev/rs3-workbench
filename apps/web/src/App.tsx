@@ -8,6 +8,7 @@ import { Aside } from "./features/aside/Aside";
 import { ItemsTab } from "./features/items/ItemsTab";
 import { Routines } from "./features/routines/Routines";
 import { RunTab } from "./features/run/RunTab";
+import { SkillingTab } from "./features/skilling/SkillingTab";
 import { SettingsTab } from "./features/settings/SettingsTab";
 import { Tabs } from "./features/topbar/Tabs";
 import { TopBar } from "./features/topbar/TopBar";
@@ -32,7 +33,7 @@ export function App() {
   if (!account || accounts.length === 0) return <Welcome />;
   return (
     // A new character gets a fresh workspace: no run, search or inspector carries over.
-    <WorkspaceProvider key={account.id}>
+    <WorkspaceProvider accountId={account.id}>
       <WikiReaderProvider>
         <TopBar />
         <Workspace />
@@ -77,6 +78,7 @@ function Workspace() {
         {isNarrow && <Tabs />}
         <main>
           {tab === "run" && <RunTab />}
+          {tab === "skilling" && <SkillingTab />}
           {tab === "items" && <ItemsTab />}
           {tab === "routines" && <Routines />}
           {tab === "settings" && <SettingsTab />}

@@ -460,10 +460,12 @@ test("a quest looked up by name can turn out to be only subquests too", async ()
   expect(screen.queryByRole("region", { name: /^Subquests/ })).toBeNull();
 });
 
-test("there are four tabs, and settings have one of their own", async () => {
+test("the five workspace tabs keep the quest filters when switching", async () => {
   show();
   await waitFor(() => expect(listed()).toHaveLength(6));
   const tabs = screen.getByRole("navigation", { name: "Workspace" });
+  expect([...tabs.querySelectorAll("[data-tab]:not(.aside-toggle)")].map((el) => el.textContent))
+    .toEqual(["Quests & Run", "Skilling", "Items", "Routines", "Settings"]);
   const open = (name: string) => fireEvent.click(within(tabs).getByRole("button", { name }));
   const current = () => tabs.querySelector("[aria-current=page]")?.textContent;
   expect(current()).toBe("Quests & Run");

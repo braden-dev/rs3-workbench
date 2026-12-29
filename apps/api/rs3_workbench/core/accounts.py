@@ -105,10 +105,12 @@ class AccountStore:
         workspace: Database,
         clock: Clock = utcnow,
         quest_ids: Callable[[], QuestIds] = QuestIds,
+        known_unlocks: frozenset[str] = frozenset(),
     ) -> None:
         self._db = workspace
         self._clock = clock
         self._quest_ids = quest_ids
+        self._known_unlocks = known_unlocks
 
     # -- accounts
 
@@ -197,8 +199,20 @@ class AccountStore:
     ) -> UnlockChange:
         """The same, and says what was recorded before. With ``expected``, whatever isn't as that
         says by now stays as it is. All in one transaction, so nobody can answer in between."""
+        for key in updates:
+            try:
+                key.encode("utf-8")
+            except UnicodeEncodeError as exc:
+                raise ValidationFailedError("Unlock keys must be valid UTF-8") from exc
         with self._db.write() as conn:
             unlocks = dict(get_account(conn, account_id).unlocks)
+            unknown = [
+                key
+                for key, value in updates.items()
+                if key not in self._known_unlocks and not (value is None and key in unlocks)
+            ]
+            if unknown:
+                raise ValidationFailedError("Unknown unlock key")
             previous = {key: unlocks.get(key) for key in updates}
             applied = {
                 key: value

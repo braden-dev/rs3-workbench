@@ -657,8 +657,8 @@ summary > * {
   }
 }
 
-/* As in an app: a row of icons, each with its name below it. Side by side they need 39rem. */
-@media (max-width: 42rem) {
+/* As in an app: a row of icons, each with its name below it. Give all six actions room. */
+@media (max-width: 48rem) {
   .tabs {
     gap: 0;
     padding-inline: 0.15rem;
@@ -681,6 +681,17 @@ summary > * {
 
   .badge .short {
     display: inline;
+  }
+}
+
+@media (max-width: 26rem) {
+  .tabs button {
+    flex: 1 1 0;
+    min-width: 0;
+    padding-inline: 0;
+    font-size: 0.68rem;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 }
 
@@ -710,6 +721,22 @@ summary > * {
   .badge-group,
   .sync small {
     display: none;
+  }
+}
+
+/* In a very small desktop window the connection, pin and update need a row of their own. */
+@media (max-width: 32rem) {
+  .topbar:has(.connection) {
+    flex-wrap: wrap;
+  }
+
+  .topbar-end:has(.connection) {
+    flex: 1 1 100%;
+    justify-content: flex-end;
+  }
+
+  .topbar .connection {
+    margin-right: auto;
   }
 }
 
@@ -1050,6 +1077,10 @@ summary > * {
 
 /* Nor does the version of an update, next to a long name and the tabs. */
 @media (54rem <= width < 64rem) {
+  .topbar .tabs button {
+    padding-inline: 0.4rem;
+  }
+
   .badge-update .version {
     display: none;
   }
