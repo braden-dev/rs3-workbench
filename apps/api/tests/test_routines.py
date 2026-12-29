@@ -162,6 +162,7 @@ def test_routine_pages_and_custom_details(client: Client) -> None:
     assert len(pages) == 20
     assert all(pages.values())
     assert pages["sinkholes"] == "Sinkhole"
+    assert pages["soul-obelisks"] == "Soul obelisk (Menaphos)"
     assert pages["jadinkos"] == "Herblore Habitat"
     draft = dict(title="Check trees", cadence="daily", target_count=4, note="Bring seeds")
     mine = player.post(

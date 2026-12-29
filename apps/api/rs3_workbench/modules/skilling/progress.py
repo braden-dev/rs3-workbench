@@ -11,6 +11,7 @@ from rs3_workbench.core.accounts import AccountContext
 from rs3_workbench.core.skills import FREE_SKILLS
 from rs3_workbench.core.view import View
 from rs3_workbench.curated import SkillingUnlock
+from rs3_workbench.db.knowledge import quest_key
 from rs3_workbench.modules.quests.catalogue import QuestSummary
 from rs3_workbench.modules.quests.xp import quests_with_xp
 
@@ -60,7 +61,14 @@ class Milestone(View):
     unlock_state: Literal["yes", "no", "unknown"]
 
 
-def milestones(skill: str, ctx: AccountContext, unlocks: list[SkillingUnlock]) -> list[Milestone]:
+def quests_by_name(catalogue: list[QuestSummary]) -> dict[str, QuestSummary]:
+    """Resolve the curated names once for all skills on the overview."""
+    return {quest_key(title): q for q in catalogue for title in (q.name, q.page)}
+
+
+def milestones(
+    skill: str, ctx: AccountContext, unlocks: list[SkillingUnlock], by_name: dict[str, QuestSummary]
+) -> list[Milestone]:
     account = ctx.account
     results = []
     for unlock in unlocks:
@@ -82,11 +90,19 @@ def milestones(skill: str, ctx: AccountContext, unlocks: list[SkillingUnlock]) -
                     known_levels = False
                 else:
                     gap += level - current
-        checks = [req.quest(q, account) for q in unlock.quest_req]
+        other = []
+        for title in unlock.quest_req:
+            quest = by_name.get(quest_key(title))
+            if quest and quest.progress == "COMPLETED":
+                continue
+            check = req.quest(title, account)
+            if not quest and check.status is req.Status.MET:
+                continue
+            reasons = quest.locked_reasons if quest and quest.eligibility_source != "jagex" else []
+            other.append(check.label + (f" ({', '.join(reasons)})" if reasons else ""))
         if membership := req.membership(unlock.members_only, account):
-            checks.append(membership)
+            other.append(membership.label)
         answer = account.unlocks.get(unlock.unlock_key) if unlock.unlock_key else None
-        other = [check.label for check in checks if check.status != req.Status.MET]
         if answer is not True:
             other.extend(unlock.other_req)
         missing.extend(other)

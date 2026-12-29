@@ -14,14 +14,18 @@ export function StatusChip({ status, label }: { status: Status; label?: string }
 }
 
 /** One requirement, marked by shape as well as colour. */
-export function RequirementItem({ check, children }: { check: Requirement; children?: ReactNode }) {
+export function RequirementItem({ check, children, label }: {
+  check: Requirement;
+  children?: ReactNode;
+  label?: ReactNode;
+}) {
   return (
     <li className="requirement">
       <span className={`mark mark-${check.status}`} title={STATUS_LABELS[check.status]}>
         {STATUS_MARKS[check.status]}
       </span>
       <span>
-        {check.label}
+        {label ?? check.label}
         {check.boostable && check.status === "unmet" && <small> (boostable)</small>}
         {children}
       </span>

@@ -6,6 +6,7 @@ import { RequirementItem, StatusChip } from "../../ui/bits";
 import { Icon } from "../../ui/icons";
 import { wikiPlace } from "../wiki/links";
 import { WikiLink } from "../wiki/WikiLink";
+import { INITIAL_VIEW } from "./quests";
 
 /** What a quest run needs, checked against the current character. */
 function usePrep(runId: string) {
@@ -22,7 +23,7 @@ function usePrep(runId: string) {
 }
 
 export function Prep({ run }: { run: Run }) {
-  const { inspect } = useWorkspace();
+  const { inspect, changeQuestView, setBrowsing } = useWorkspace();
   const prep = usePrep(run.id);
   if (!prep) return null;
   const met = prep.requirements.filter((check) => check.status === "met").length;
@@ -58,9 +59,23 @@ export function Prep({ run }: { run: Run }) {
         </p>
       )}
       <ul className="requirements">
-        {prep.requirements.map((check) => (
-          <RequirementItem key={check.label} check={check} />
-        ))}
+        {prep.requirements.map((check, index) => {
+          const page = check.quest;
+          const label = page && check.status !== "met" ? (
+            <button
+              type="button"
+              className="link entity"
+              aria-label={`Find ${check.label} in Quest Browser`}
+              onClick={() => {
+                changeQuestView({ ...INITIAL_VIEW, text: page });
+                setBrowsing(true);
+              }}
+            >
+              {check.label} <Icon name="arrow-right" />
+            </button>
+          ) : check.label;
+          return <RequirementItem key={index} check={check} label={label} />;
+        })}
       </ul>
       {prep.items.length > 0 && (
         <>

@@ -24,6 +24,7 @@ from rs3_workbench.modules.skilling.progress import (
     SkillRewards,
     guides,
     milestones,
+    quests_by_name,
     rewards,
 )
 from rs3_workbench.modules.skilling.tracking import (
@@ -98,9 +99,10 @@ class SkillingModule:
             summaries = []
             with self.knowledge.read() as conn:
                 catalogue = load_catalogue(conn, ctx)
+                by_name = quests_by_name(catalogue)
                 for skill in SKILLS:
                     ready = rewards(conn, catalogue, skill, direct_only=True).ready_now
-                    unlocks = milestones(skill, ctx, self.unlocks)
+                    unlocks = milestones(skill, ctx, self.unlocks, by_name)
                     stats = (ctx.account.skills or {}).get(skill)
                     table = thresholds(skill)
                     index = bisect_right(table, stats.xp) if stats else 0
@@ -152,13 +154,14 @@ class SkillingModule:
             if not name:
                 raise NotFoundError("Unknown skill")
             with self.knowledge.read() as conn:
+                catalogue = load_catalogue(conn, ctx)
                 return SkillDetail(
                     skill=name,
                     level=ctx.account.skill_level(name),
                     goals=[g for g in self.tracking.goals(ctx.account) if g.skill == name],
                     guides=guides(name, ctx),
-                    key_unlocks=milestones(name, ctx, self.unlocks),
-                    quest_xp=rewards(conn, load_catalogue(conn, ctx), name),
+                    key_unlocks=milestones(name, ctx, self.unlocks, quests_by_name(catalogue)),
+                    quest_xp=rewards(conn, catalogue, name),
                     methods=methods(conn, ctx, name, self.travel, self.clock),
                 )
 

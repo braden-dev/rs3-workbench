@@ -229,7 +229,7 @@ async def test_the_order_comes_along_with_the_quest_catalogue(
     assert report.bucket_rows == {"infobox_quest": 1}
     assert report.pages_refreshed == [OPTIMAL_ORDER_PAGE]
     assert pages(knowledge)[:2] == ["Alpha", "Beta"]
-    assert wiki.count("rvprop") == 1
+    assert wiki.count("rvprop") == 2  # optimal order plus Module:Questreq/data
     held = state(knowledge)
     assert (held.origin, held.revid, held.page_id) == ("wiki", 50, wiki.id_of(OPTIMAL_ORDER_PAGE))
 
@@ -347,7 +347,7 @@ async def test_an_edit_is_followed(
     await synced(sync, wiki, clock)
     wiki.change(1, "Unrelated")
     assert (await sync.run_incremental()).pages_refreshed == []
-    assert wiki.count("rvprop") == 0
+    assert [q["titles"] for q in wiki.queries if "rvprop" in q] == ["Module:Questreq/data"]
 
     clock.advance(hours=1)
     wiki.change(2, OPTIMAL_ORDER_PAGE)
@@ -423,7 +423,9 @@ async def test_an_unchanged_bundled_order_isnt_fetched(
 ) -> None:
     hold_guides(knowledge, wiki, clock)
     assert (await sync.run_incremental()).pages_refreshed == []
-    assert wiki.count("ids|content") == 0
+    assert [q["titles"] for q in wiki.queries if q.get("rvprop") == "ids|content"] == [
+        "Module:Questreq/data"
+    ]
 
 
 @pytest.mark.parametrize("changes", [{"parser_version": 0}, {"fetched_at": "2026-12-01T00:00:00Z"}])

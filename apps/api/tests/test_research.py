@@ -716,7 +716,7 @@ def test_a_quest_with_a_guide_says_how_far_it_is(
     assert facts[0] == "Quest status: Not started"
     assert (
         "Requirement (unmet): Quest eligibility: not yet eligible to start "
-        "(missing skill or quest prerequisites)" in facts
+        "(missing skill or quest prerequisites)" not in facts
     )
     assert "Requirement (unmet): 75 Mining (this character has 60 Mining)" in facts
     assert not any("Jagex says" in fact for fact in facts)

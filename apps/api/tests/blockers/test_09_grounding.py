@@ -499,3 +499,24 @@ def test_hunter_advice_with_no_remaining_subject_is_withheld() -> None:
     result = ground(text, facts)
     assert result.text == ""
     assert result.sentences_withheld == 2
+
+
+def test_leading_participles_and_multi_skill_lists_do_not_bypass_grounding() -> None:
+    potion = EvidenceCard(id="E1", kind="quest", title="Prep", facts=["Item: Prayer potion (4)"])
+    assert ground("Bring 4 healing items [E1].", [potion]).text == ""
+
+    guide = EvidenceCard(
+        id="E1",
+        kind="wiki",
+        title="Money making guide",
+        facts=[
+            "Skills requirement: 25, 20, 54, 46, 40 "
+            "Fletching, Construction, Woodcutting, Crafting, Agility"
+        ],
+    )
+    for wrong in (
+        "You need 54 Fletching [E1].",
+        "You need 20 Fletching [E1].",
+        "You need 46 Fletching [E1].",
+    ):
+        assert ground(wrong, [guide]).text == ""

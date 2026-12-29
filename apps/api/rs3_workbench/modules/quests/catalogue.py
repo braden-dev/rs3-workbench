@@ -12,7 +12,7 @@ from rs3_workbench.adapters.wiki_pages import PARSER_VERSION, QuestRequirements
 from rs3_workbench.core.accounts import AccountContext
 from rs3_workbench.db.knowledge import normalise_name, quest_key
 from rs3_workbench.db.quest_order import load_quest_order
-from rs3_workbench.modules.quests.eligibility import Progress, Source, judge
+from rs3_workbench.modules.quests.eligibility import Progress, QuestChecks, Source, judge
 
 QuestType = Literal["quest", "miniquest", "subquest"]
 Sort = Literal["optimal", "status", "name", "difficulty", "series", "timeline", "qp", "release"]
@@ -92,6 +92,7 @@ def load_catalogue(conn: sqlite3.Connection, ctx: AccountContext) -> list[QuestS
     order = load_quest_order(conn)
     found = list(quests.values())
     jagex_says = _add_progress(found, ctx, removed, order)
+    checks = QuestChecks(conn, ctx)
     ranked = {entry.quest_page.casefold(): entry for entry in order}
     for quest in found:
         page = quest.page.casefold()
@@ -112,6 +113,7 @@ def load_catalogue(conn: sqlite3.Connection, ctx: AccountContext) -> list[QuestS
             progress=quest.progress,
             jagex_says=jagex_says.get(page),
             needs=requirements,
+            prerequisites=checks.direct(quest.page),
         )
     return found
 

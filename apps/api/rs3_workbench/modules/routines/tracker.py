@@ -52,7 +52,7 @@ BUILT_INS = (
         "Soul obelisks",
         "daily",
         requirement="The Jack of Spades",
-        wiki_page="Soul obelisk",
+        wiki_page="Soul obelisk (Menaphos)",
     ),
     _BuiltIn("nemi-forest", "Nemi Forest", "daily"),
     _BuiltIn(

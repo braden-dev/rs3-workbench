@@ -215,13 +215,44 @@ class AgentOrchestrator:
             ),
             progress,
         )
+        deadline = time.monotonic() + self._deadline_s
         try:
             async with asyncio.timeout(self._deadline_s):
-                response = await conversation.run(time.monotonic() + self._deadline_s)
+                response = await conversation.run(deadline)
         except TimeoutError:
             response = TurnResponse.failure("The AI took too long to answer")
 
-        answer = ground(response.text, ctx.evidence, "\n".join((question, *asked_before)))
+        asked = "\n".join((question, *asked_before))
+        answer = ground(response.text, ctx.evidence, asked)
+        raw = response.text.strip()
+        mostly_lost = answer.sentences_withheld >= 3 and len(answer.text) < 0.45 * len(raw)
+        if (
+            raw
+            and not response.error
+            and response.stop_reason == "end_turn"
+            and (not answer.text or mostly_lost)
+        ):
+            # Clear the rejected draft immediately so ungrounded figures don't linger during retry.
+            progress.replace_text(answer.text)
+            # No draft or tool exchange goes back to the model. Keep the original on timeout.
+            remaining = deadline - time.monotonic()
+            if remaining > 0:
+                try:
+                    async with asyncio.timeout(remaining):
+                        retry = await conversation.restate(
+                            _opening(ctx, question, on_screen, open_run), deadline
+                        )
+                except TimeoutError:
+                    retry = None
+                if (
+                    retry
+                    and not retry.error
+                    and not retry.tool_calls
+                    and retry.stop_reason == "end_turn"
+                ):
+                    corrected = ground(retry.text, ctx.evidence, asked)
+                    if corrected.content_size > answer.content_size:
+                        answer = corrected
         text, error = answer.text, response.error
         if answer.sentences_withheld:
             log.info("Withheld %d ungrounded sentences", answer.sentences_withheld)
@@ -295,7 +326,7 @@ class _Conversation:
         self._registry = registry
         self._provider = provider
         self._ctx = ctx
-        self._request = request
+        self._initial = self._request = request
         self._progress = progress
         self.rounds = 0
         self.usage = Usage()
@@ -367,13 +398,34 @@ class _Conversation:
             )
         return final
 
-    async def _turn(self, tool_choice: Literal["auto", "none"], deadline: float) -> TurnResponse:
+    async def restate(self, opening: str, deadline: float) -> TurnResponse:
+        """One private rewrite using only the original conversation and the collected cards."""
+        prompt = (
+            f"{opening}\n\nRestate the answer concisely, using only the collected facts above. "
+            "Copy exact numbers, units, skills and quest names. Cite each sentence. "
+            "Never invent or combine totals. Do not call tools."
+        )
+        self._request = self._initial.model_copy(
+            update={
+                "messages": [*self._initial.messages[:-1], ChatMessage(role="user", text=prompt)],
+                "tools": [],
+            }
+        )
+        return await self._turn("none", deadline, private=True)
+
+    async def _turn(
+        self, tool_choice: Literal["auto", "none"], deadline: float, *, private: bool = False
+    ) -> TurnResponse:
         remaining = max(deadline - time.monotonic(), 0.1)
         request = self._request.model_copy(
             update={"tool_choice": tool_choice, "deadline_s": remaining}
         )
         try:
-            response = await self._complete(request)
+            response = (
+                await self._provider.complete_turn(request)
+                if private
+                else await self._complete(request)
+            )
         except Exception:
             log.exception("The %s provider crashed", self._provider.provider_id)
             return TurnResponse.failure("The AI provider failed unexpectedly")

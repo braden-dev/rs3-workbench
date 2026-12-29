@@ -48,7 +48,7 @@ from rs3_workbench.modules.quests.catalogue import (
     load_catalogue,
     sort_quests,
 )
-from rs3_workbench.modules.quests.eligibility import skill_checks
+from rs3_workbench.modules.quests.eligibility import QuestChecks, skill_checks
 from rs3_workbench.modules.quests.xp import XpQuests, quests_with_xp
 from rs3_workbench.sync.incremental import WikiSync
 
@@ -270,8 +270,12 @@ class QuestService:
 
     # -- preparing
 
+    def checks(self, ctx: AccountContext) -> QuestChecks:
+        with self._db.read() as conn:
+            return QuestChecks(conn, ctx)
+
     def prep(self, ctx: AccountContext, guide: QuickGuide) -> PrepReport:
-        report = _compile_prep(ctx, _state_of(guide), guide.source_revid, done=set())
+        report = _compile_prep(ctx, _state_of(guide), guide.source_revid, set(), self.checks(ctx))
         report.subquests = guide.subquests
         return report
 
@@ -281,7 +285,7 @@ class QuestService:
         unfinished = {step.section for step in run.steps if not step.checked}
         done = {step.section for step in run.steps} - unfinished
         state = QuestRunState.model_validate(run.state)
-        return _compile_prep(ctx, state, run.source_revid, done)
+        return _compile_prep(ctx, state, run.source_revid, done, self.checks(ctx))
 
     # -- running
 
@@ -375,10 +379,14 @@ def draft_of(guide: QuickGuide) -> RunDraft:
 
 
 def _compile_prep(
-    ctx: AccountContext, state: QuestRunState, revid: int | None, done: set[str]
+    ctx: AccountContext,
+    state: QuestRunState,
+    revid: int | None,
+    done: set[str],
+    quests: QuestChecks,
 ) -> PrepReport:
     needs = state.requirements
-    checks = _requirements(ctx, state)
+    checks = _requirements(ctx, state, quests)
     return PrepReport(
         quest_page=state.quest_page,
         url=wiki_url(state.quest_page),
@@ -400,26 +408,36 @@ def _compile_prep(
     )
 
 
-def _requirements(ctx: AccountContext, state: QuestRunState) -> list[Requirement]:
+def _requirements(
+    ctx: AccountContext, state: QuestRunState, quests: QuestChecks
+) -> list[Requirement]:
     account, needs = ctx.account, state.requirements
     checks: list[Requirement] = []
     if gate := req.membership(needs.is_members, account):
         checks.append(gate)
-    checks += _prerequisite_quests(ctx, state.quest_page)
 
     skills, notes = skill_checks(ctx, needs)
+    checks += _prerequisite_quests(quests, state.quest_page, skills)
     checks += skills
     checks += [Requirement(kind="other", label=note, status=Status.UNKNOWN) for note in notes]
     return checks
 
 
-def _prerequisite_quests(ctx: AccountContext, quest: str) -> list[Requirement]:
-    """Jagex's own verdict, since the wiki's guides don't always list earlier quests."""
-    progress = ctx.account.quest(quest)
+def _prerequisite_quests(
+    quests: QuestChecks, quest: str, skills: list[Requirement]
+) -> list[Requirement]:
+    checks = quests.direct(quest)
+    progress = quests.progress(quest)
+    if checks and (
+        not progress or progress.eligible is not False or progress.status != "NOT_STARTED"
+    ):
+        return checks
+    if any(check.status is Status.UNMET for check in checks + skills):
+        return checks
     if progress is None or progress.eligible is None:
         label, status = "Earlier quests (sync the character to check)", Status.UNKNOWN
     elif progress.eligible or progress.status != "NOT_STARTED":
         label, status = CAN_START, Status.MET
     else:
         label, status = CANNOT_START, Status.UNMET
-    return [Requirement(kind="other", label=label, status=status)]
+    return [*checks, Requirement(kind="other", label=label, status=status)]

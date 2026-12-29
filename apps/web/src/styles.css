@@ -2574,11 +2574,45 @@ h3 > .wiki-link-icon,
   gap: 0.7rem;
 }
 
+.routine-body {
+  min-width: 0;
+}
+
+.routine-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  max-width: 100%;
+  color: var(--text);
+  text-decoration: none;
+  font-weight: 500;
+}
+
+.routine-link .icon {
+  flex: none;
+  color: var(--muted);
+  opacity: 0.72;
+}
+
+.routine-link:hover,
+.routine-link:focus-visible {
+  color: var(--gold);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.routine-link:hover .icon,
+.routine-link:focus-visible .icon {
+  color: var(--gold);
+  opacity: 1;
+}
+
 .routine small {
   display: block;
 }
 
-.routine-done span {
+.routine-done span,
+.routine-done .routine-link {
   color: var(--muted);
 }
 

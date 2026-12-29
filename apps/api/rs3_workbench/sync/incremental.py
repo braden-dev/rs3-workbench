@@ -30,6 +30,7 @@ from rs3_workbench.adapters.quest_order import (
     QuestOrder,
     parse_quest_order,
 )
+from rs3_workbench.adapters.quest_prerequisites import MODULE, Prerequisite, parse_prerequisites
 from rs3_workbench.adapters.wiki_bucket import BUCKETS, BucketClient, Row
 from rs3_workbench.adapters.wiki_catalogues import CATALOGUES, CatalogueClient, Tables
 from rs3_workbench.adapters.wiki_html import wiki_url
@@ -76,6 +77,7 @@ from rs3_workbench.db.quest_order import (
     quest_order_state,
     save_quest_order,
 )
+from rs3_workbench.db.quest_prerequisites import save_prerequisites
 from rs3_workbench.db.saved import Saved
 from rs3_workbench.errors import InvalidStateError, NotFoundError, UpstreamError, WorkbenchError
 from rs3_workbench.sync.page_cache import Moment, PageCache
@@ -203,6 +205,7 @@ class _Plan:
     guides: dict[str, QuickGuide] = field(default_factory=dict)
     pages: list[WikiPage] = field(default_factory=list)
     order: QuestOrder | None = None
+    prerequisites: list[Prerequisite] | None = None
     removed_guides: set[str] = field(default_factory=set)
     removed_pages: set[str] = field(default_factory=set)
     bucket_rows: dict[str, tuple[set[str], list[Row]]] = field(default_factory=dict)
@@ -465,7 +468,28 @@ class WikiSync:
                 tables = await self._catalogues.fetch_after(name, changes.touched, held)
                 if tables is not None:
                     plan.catalogues[name] = tables
+        plan.prerequisites = await self._fetch_prerequisites(report)
         return plan
+
+    async def _fetch_prerequisites(self, report: SyncReport) -> list[Prerequisite] | None:
+        # Always retry this small module, even when recentchanges has moved past a failed read.
+        try:
+            source = (await self._pages.fetch_sources([MODULE]))[MODULE]
+            if source is None:
+                log.warning("The wiki has no %s. Keeping any saved prerequisites", MODULE)
+                return None
+            if not isinstance(source.text, str):
+                raise ValueError("missing module")
+            rows = parse_prerequisites(source.text)
+        except (ValueError, WorkbenchError):
+            report.warnings.append(f"Couldn't read {MODULE}. Kept any saved quest prerequisites")
+            return None
+        with self._db.read() as conn:
+            held = conn.execute("SELECT count(*) FROM quest_prerequisites").fetchone()[0]
+        if len(rows) < MIN_ORDER_SHARE * held:
+            report.warnings.append("Kept saved quest prerequisites because too many were missing")
+            return None
+        return rows
 
     async def _fetch_order(self, title: str, report: SyncReport) -> QuestOrder | None:
         """None, and a warning, if the page can't be used. The saved order is then kept."""
@@ -541,6 +565,8 @@ class WikiSync:
                 delete_page(conn, title)
             for page in plan.pages:
                 save_page(conn, page, fetched_at=now)
+            if plan.prerequisites:
+                save_prerequisites(conn, plan.prerequisites)
             if plan.order:
                 save_quest_order(conn, plan.order, origin="wiki", fetched_at=now)
             for bucket, (scope, rows) in plan.bucket_rows.items():
@@ -572,6 +598,8 @@ class WikiSync:
                 _mark_buckets_stale(conn)
         refreshed = [*plan.pages, *([plan.order] if plan.order else [])]
         report.pages_refreshed = list(dict.fromkeys(page.page_name for page in refreshed))
+        if plan.prerequisites:
+            report.pages_refreshed.append(MODULE)
         report.removed = sorted(plan.removed_guides | plan.removed_pages)
 
     # ----------------------------------------------------------------- bucket catalogue
@@ -594,6 +622,10 @@ class WikiSync:
                     )
                     if name == QUESTS:
                         await self._sync_order(slot, report)
+                        if prerequisites := await self._fetch_prerequisites(report):
+                            with self._publishing(slot) as conn:
+                                save_prerequisites(conn, prerequisites)
+                            report.pages_refreshed.append(MODULE)
             except WorkbenchError as exc:
                 log.warning("Bucket sync stopped: %s", exc.message)
                 report.status, report.error = "failed", exc.message

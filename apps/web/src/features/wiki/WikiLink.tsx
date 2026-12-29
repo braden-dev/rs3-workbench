@@ -21,6 +21,8 @@ interface Props {
   url: string;
   /** Only the icon is on screen, and says what it is about to those who can't see it. */
   about?: string;
+  /** Optional custom class when wrapping clickable content. */
+  className?: string;
   /** The text to click, without an icon. "Wiki" with one if neither this nor `about` is given. */
   children?: ReactNode;
 }
@@ -29,7 +31,7 @@ interface Props {
  * A link to the wiki that opens here, beside the work, and not in a browser. What would be a new
  * tab there is one here too.
  */
-export function WikiLink({ url, about, children }: Props) {
+export function WikiLink({ url, about, className, children }: Props) {
   const read = useContext(WikiReaderContext);
   const notify = useNotify();
   const place = wikiPlace(url);
@@ -53,7 +55,7 @@ export function WikiLink({ url, about, children }: Props) {
       href={url}
       target="_blank"
       rel="noreferrer"
-      className={children ? undefined : about ? "wiki-link wiki-link-icon" : "wiki-link"}
+      className={className ?? (children ? undefined : about ? "wiki-link wiki-link-icon" : "wiki-link")}
       aria-label={label}
       title={label}
       onClick={follow}

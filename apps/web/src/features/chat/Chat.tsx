@@ -101,7 +101,7 @@ export default function Chat() {
   const startNew = () => {
     chat.startNew();
     setHistoryOpen(false);
-    input.current?.focus();
+    requestAnimationFrame(() => input.current?.focus());
   };
   const isOld =
     chat.isOld || (threads.error instanceof ApiError && threads.error.isUnknownRequest);
@@ -153,96 +153,101 @@ export default function Chat() {
             </button>
           </div>
         </header>
-        {isHistoryOpen && (
-          <History
-            threads={threads}
-            openId={chat.thread?.id}
-            onOpen={(threadId) => {
-              setHistoryOpen(false);
-              void chat.open(threadId);
-              input.current?.focus();
-            }}
-            onDeleted={(threadId) => {
-              if (threadId === chat.thread?.id) chat.startNew();
-            }}
-            onClose={closeHistory}
-          />
-        )}
-        {chat.isOpening && <p className="empty">Loading…</p>}
-        {messages.length > 0 && !chat.isOpening && (
-          <ThreadPrimitive.Viewport
-            className="chat-messages"
-            turnAnchor="top" // so that an answer is read from its beginning
-            scrollToBottomOnInitialize={chat.isReopened}
-            role="log"
-            aria-label="Conversation"
-            aria-busy={isRunning}
-            tabIndex={0}
-          >
-            <ThreadPrimitive.Messages>
-              {({ message }) => {
-                const said = message.metadata.custom.message as Message | undefined;
-                if (!said) return null;
-                return (
-                  <MessagePrimitive.Root className={`chat-message chat-message-${said.role}`}>
-                    {said.role === "user" ? (
-                      <p>{said.text}</p>
-                    ) : (
-                      <Answer
-                        message={said}
-                        outcomes={chat.outcomes}
-                        onRetry={
-                          said === last && !isRunning ? () => chat.retry(context) : undefined
-                        }
-                      />
-                    )}
-                  </MessagePrimitive.Root>
-                );
+        <div className="chat-body" data-history={isHistoryOpen || undefined}>
+          {isHistoryOpen && (
+            <History
+              threads={threads}
+              openId={chat.thread?.id}
+              onOpen={(threadId) => {
+                if (!isChatExpanded) setHistoryOpen(false);
+                void chat.open(threadId);
+                requestAnimationFrame(() => input.current?.focus());
               }}
-            </ThreadPrimitive.Messages>
-            <ThreadPrimitive.ScrollToBottom
-              className="icon-button chat-to-end"
-              aria-label="To the end"
-            >
-              <Icon name="chevron" />
-            </ThreadPrimitive.ScrollToBottom>
-          </ThreadPrimitive.Viewport>
-        )}
-        {messages.length === 0 && !chat.isOpening && !isHistoryOpen && (
-          <Starters
-            run={run}
-            subject={subject}
-            onAsk={(question) => {
-              if (!isKnown) return;
-              ask(question);
-              input.current?.focus({ preventScroll: true }); // the button goes away
-            }}
-          />
-        )}
-        <ComposerPrimitive.Root className="ask-form">
-          <ComposerPrimitive.Input
-            ref={input}
-            aria-label="Question"
-            maxLength={MAX_LENGTH}
-            minRows={1}
-            maxRows={isNarrow ? 5 : 8}
-            addAttachmentOnPaste={false}
-            placeholder={`Ask AI about ${run?.title ?? "any quest"}, your stats, or what to do next…`}
-          />
-          <Submit
-            isRunning={isRunning}
-            onStop={() => {
-              chat.stop();
-              input.current?.focus({ preventScroll: true });
-            }}
-          />
-        </ComposerPrimitive.Root>
-        <ContextStrip run={run} subject={subject} />
-        {isOld && (
-          <p className="muted">
-            This server is older than the app: it takes each question on its own, and keeps none.
-          </p>
-        )}
+              onDeleted={(threadId) => {
+                if (threadId === chat.thread?.id) chat.startNew();
+              }}
+              onNew={startNew}
+              onClose={closeHistory}
+            />
+          )}
+          <div className="chat-main" inert={isHistoryOpen && !isChatExpanded}>
+            {chat.isOpening && <p className="empty">Loading…</p>}
+            {messages.length > 0 && !chat.isOpening && (
+              <ThreadPrimitive.Viewport
+                className="chat-messages"
+                turnAnchor="top" // so that an answer is read from its beginning
+                scrollToBottomOnInitialize={chat.isReopened}
+                role="log"
+                aria-label="Conversation"
+                aria-busy={isRunning}
+                tabIndex={0}
+              >
+                <ThreadPrimitive.Messages>
+                  {({ message }) => {
+                    const said = message.metadata.custom.message as Message | undefined;
+                    if (!said) return null;
+                    return (
+                      <MessagePrimitive.Root className={`chat-message chat-message-${said.role}`}>
+                        {said.role === "user" ? (
+                          <p>{said.text}</p>
+                        ) : (
+                          <Answer
+                            message={said}
+                            outcomes={chat.outcomes}
+                            onRetry={
+                              said === last && !isRunning ? () => chat.retry(context) : undefined
+                            }
+                          />
+                        )}
+                      </MessagePrimitive.Root>
+                    );
+                  }}
+                </ThreadPrimitive.Messages>
+                <ThreadPrimitive.ScrollToBottom
+                  className="icon-button chat-to-end"
+                  aria-label="To the end"
+                >
+                  <Icon name="chevron" />
+                </ThreadPrimitive.ScrollToBottom>
+              </ThreadPrimitive.Viewport>
+            )}
+            {messages.length === 0 && !chat.isOpening && (
+              <Starters
+                run={run}
+                subject={subject}
+                onAsk={(question) => {
+                  if (!isKnown) return;
+                  ask(question);
+                  input.current?.focus({ preventScroll: true }); // the button goes away
+                }}
+              />
+            )}
+            <ComposerPrimitive.Root className="ask-form">
+              <ComposerPrimitive.Input
+                ref={input}
+                aria-label="Question"
+                maxLength={MAX_LENGTH}
+                minRows={1}
+                maxRows={isNarrow ? 5 : 8}
+                addAttachmentOnPaste={false}
+                placeholder={`Ask AI about ${run?.title ?? "any quest"}, your stats, or what to do next…`}
+              />
+              <Submit
+                isRunning={isRunning}
+                onStop={() => {
+                  chat.stop();
+                  input.current?.focus({ preventScroll: true });
+                }}
+              />
+            </ComposerPrimitive.Root>
+            <ContextStrip run={run} subject={subject} />
+            {isOld && (
+              <p className="muted">
+                This server is older than the app: it takes each question on its own, and keeps none.
+              </p>
+            )}
+          </div>
+        </div>
       </ThreadPrimitive.Root>
     </AssistantRuntimeProvider>
   );

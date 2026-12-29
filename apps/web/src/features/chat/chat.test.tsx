@@ -963,3 +963,30 @@ test("generic wiki section headings never become standalone entity links", async
   expect(prose.queryByRole("link", { name: /rewards/i })).toBeNull();
   expect(prose.queryByRole("link", { name: /combat/i })).toBeNull();
 });
+
+test("earlier chats group by date, paginate at 30, and filter by search", async () => {
+  const now = Date.now();
+  const ago = (days: number) => new Date(now - days * 86_400_000).toISOString();
+  server.answers["GET /api/chat/threads"] = Array.from({ length: 35 }, (_, i) => ({
+    id: `t-${i}`,
+    account_id: "a",
+    title: i === 0 ? "Hunter training route" : i === 34 ? "Ancient Tears of Guthix note" : `Chat ${i}`,
+    created_at: ago(i < 2 ? 0 : i < 4 ? 1 : i < 10 ? 5 : 40),
+    updated_at: ago(i < 2 ? 0 : i < 4 ? 1 : i < 10 ? 5 : 40),
+  }));
+  await show();
+  await question();
+  fireEvent.click(button("Earlier chats"));
+  const drawer = within(await within(chat()).findByRole("group", { name: "Earlier chats" }));
+  expect(drawer.getByText("Today")).toBeTruthy();
+  expect(drawer.getByText("Yesterday")).toBeTruthy();
+  expect(drawer.getByText("Last 7 days")).toBeTruthy();
+  expect(drawer.getByText("Older")).toBeTruthy();
+  expect(drawer.queryByText("Ancient Tears of Guthix note")).toBeNull();
+  fireEvent.click(drawer.getByRole("button", { name: "Show more (5 older)" }));
+  expect(drawer.getByText("Ancient Tears of Guthix note")).toBeTruthy();
+  const search = drawer.getByRole("searchbox", { name: "Search earlier chats" });
+  fireEvent.change(search, { target: { value: "guthix" } });
+  expect(drawer.getByText("Ancient Tears of Guthix note")).toBeTruthy();
+  expect(drawer.queryByText("Hunter training route")).toBeNull();
+});

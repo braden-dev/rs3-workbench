@@ -10,6 +10,12 @@ interface Release {
 
 export const releases: [Release, ...Release[]] = [
   {
+    version: "0.9.0",
+    Added: "See which quests you still need in Before you go, Quest Browser, Skilling and Ask AI. Open a prerequisite in Quest Browser to plan a detour.",
+    Improved: "Sync Wiki Data now refreshes quest prerequisites. Chat history opens as a searchable, date-grouped drawer (or sidebar when expanded) with pagination. Routine names are directly clickable to open their Wiki guide.",
+    Fixed: "Ask AI recognizes XP lamps, shared reward amounts and training level ranges, and retries once if too much is withheld. Soul obelisks now opens Soul obelisk (Menaphos) instead of a disambiguation page.",
+  },
+  {
     version: "0.8.2",
     Added: "Set level or XP goals, see your recent pace and chart gains for any skill. Home servers check stats hourly by default.",
     Improved: "Go back and forward between skills, quests, items and runs. Open places and items straight from Ask AI answers. Desktop update checks now run every 30 minutes (10 minutes for connected servers) and on focus once stale.",

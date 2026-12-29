@@ -12,6 +12,7 @@ from rs3_workbench.adapters.wiki_html import clip
 from rs3_workbench.adapters.wiki_pages import QuickGuide, wiki_url
 from rs3_workbench.api.deps import AccountDep
 from rs3_workbench.core.accounts import AccountContext
+from rs3_workbench.core.requirements import Requirement
 from rs3_workbench.core.runs import (
     PreviewApproval,
     ReconcileReport,
@@ -190,7 +191,9 @@ class QuestsModule:
         quest = service.summary(account, guide.quest_page if guide else pages[0])
         if guide:
             return [quest_card(account, service.prep(account, guide), quest)]
-        return [catalogue_card(account, quest)] if quest else []
+        if not quest:
+            return []
+        return [catalogue_card(account, quest, service.checks(account).direct(quest.page))]
 
     def suggest_next(self, ctx: ToolContext, args: NextQuestsArgs) -> list[EvidenceCard]:
         quests = self._service.search(ctx.account, hide_completed=True)
@@ -403,7 +406,9 @@ def quest_card(
     )
 
 
-def catalogue_card(account: AccountContext, quest: QuestSummary) -> EvidenceCard:
+def catalogue_card(
+    account: AccountContext, quest: QuestSummary, checks: list[Requirement]
+) -> EvidenceCard:
     """For a quest whose guide isn't saved: how far the character is, and what is known of it."""
     facts = [_describe_progress(account, quest)]
     if quest.progress != "COMPLETED":
@@ -411,6 +416,7 @@ def catalogue_card(account: AccountContext, quest: QuestSummary) -> EvidenceCard
             facts.append(CAN_START if quest.eligible else CANNOT_START)
         else:
             facts += [f"In the way: {reason}" for reason in quest.locked_reasons]
+    facts.extend(f"Requirement ({check.status}): {check.label}" for check in checks)
     about = {True: "Members only", False: "Free-to-play players can do it", None: None}
     points = f"{quest.qp} quest point{'' if quest.qp == 1 else 's'}" if quest.qp else None
     facts += filter(None, (about[quest.is_members], points))
@@ -423,7 +429,7 @@ def catalogue_card(account: AccountContext, quest: QuestSummary) -> EvidenceCard
         if value:
             facts.append(f"{label}: {value}")
     facts.append(
-        "The skills, items and quests that it needs aren't saved here. "
+        "The full guide and item list are not saved here. "
         "They are in the section Overview of its wiki page"
     )
     return EvidenceCard(

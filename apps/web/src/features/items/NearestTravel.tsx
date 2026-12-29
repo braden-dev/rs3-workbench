@@ -21,20 +21,25 @@ export function NearestTravel({ travel, place }: { travel: RouteTravel; place?: 
       .join(" ");
   // That one has it goes without saying where there is something better to say.
   const details = [distance, (!distance || status !== "met") && HAVE[status]].filter(Boolean);
-  const needs = status !== "met" && requirements?.length ? `Needs ${requirements.join(", ")}. ` : "";
+  const missing = status !== "met" ? requirements ?? [] : [];
+  const needs = missing.length
+    ? `Needs ${missing.map((need) => need.replace(/^Completed: /, "")).join(" · ")}`
+    : "";
+  const title = [needs, target && `See ${target} on the map`].filter(Boolean).join(". ");
   return (
     <p className="nearest">
       <span className="nearest-label">Nearest teleport</span>
       <button
         type="button"
         className={`filter nearest-travel nearest-${status}`}
-        title={`${needs}${target ? `See ${target} on the map` : ""}`.trim() || undefined}
+        title={title || undefined}
         disabled={!target}
         onClick={() => target && inspect({ kind: "place", name: target })}
       >
         <Icon name="map-pin" />
         <span>{[name, ...details].join(" · ")}</span>
       </button>
+      {needs && <small className="muted">{needs}</small>}
     </p>
   );
 }

@@ -70,7 +70,7 @@ export function searchQuests(quests: Quest[], text: string): Quest[] {
   const wanted = normalise(text);
   if (!wanted) return quests;
   return quests.filter((quest) =>
-    [quest.name, quest.series, quest.start_area].some((part) => part && normalise(part).includes(wanted)),
+    [quest.name, quest.page, quest.series, quest.start_area].some((part) => part && normalise(part).includes(wanted)),
   );
 }
 

@@ -218,7 +218,7 @@ const RUN = {
   ],
 };
 
-function show({ quests = QUESTS, account = SYNCED_ACCOUNT, runs = [] as object[] } = {}) {
+function show({ quests = QUESTS, account = SYNCED_ACCOUNT, runs = [] as object[], run = RUN } = {}) {
   server.answers = {
     ...server.answers,
     "GET /api/session": { principal_id: "me", is_admin: true },
@@ -226,7 +226,7 @@ function show({ quests = QUESTS, account = SYNCED_ACCOUNT, runs = [] as object[]
     "GET /api/groups": [],
     "GET /api/pulse": [],
     "GET /api/runs": runs,
-    "GET /api/runs/run-1": RUN,
+    "GET /api/runs/run-1": run,
     "GET /api/quests": quests,
     "GET /api/routines": [
       { cadence: "daily", resets_at: "2099-01-01T00:00:00Z", reset_key: "d", routines: [] },
@@ -499,4 +499,25 @@ test("leaving the quest browser while completed-quest options are open survives 
   } finally {
     Element.prototype.scrollIntoView = original;
   }
+});
+
+test("an unmet prerequisite opens its Wiki page in Quest Browser without starting a run", async () => {
+  const run = { ...RUN, title: "Biohazard", module_id: "quests" };
+  server.answers["GET /api/quests/runs/run-1/prep"] = {
+    quest_page: run.title, start: "", difficulty: "Novice", length: "Short",
+    url: "https://runescape.wiki/w/Biohazard", status: "unmet",
+    requirements: [
+      { kind: "quest", label: "Plague City (in progress)", quest: "Plague City (quest)", status: "unmet" },
+      { kind: "quest", label: "Bar Crawl", quest: "Bar Crawl", status: "met" },
+    ],
+    items: [], kills: [], recommended: [], sections: [],
+  };
+  const target = quest("Plague City", { page: "Plague City (quest)", progress: "STARTED" });
+  show({ runs: [run], run, quests: [target, quest("Biohazard")] });
+  const find = await screen.findByRole("button", { name: "Find Plague City (in progress) in Quest Browser" });
+  expect(screen.queryByRole("button", { name: "Find Bar Crawl in Quest Browser" })).toBeNull();
+  fireEvent.click(find);
+  await waitFor(() => expect(listed()).toEqual(["Plague City"]));
+  expect(screen.getByRole("checkbox", { name: /As detour from Biohazard/ })).toBeTruthy();
+  expect(launches()).toEqual([]);
 });

@@ -84,12 +84,20 @@ function RoutineRow({ routine, resetKey }: { routine: Routine; resetKey: string 
       >
         {isDone ? <Icon name="check" size={18} /> : `${routine.count}/${routine.target_count}`}
       </button>
-      <div>
-        <span>{routine.title}</span>{" "}
-        {routine.wiki_page && <WikiLink url={wikiUrl(routine.wiki_page)} about={routine.title} />}
-        <small>
-          {[routine.note, routine.requirement && `Needs ${routine.requirement}`].filter(Boolean).join(" · ")}
-        </small>
+      <div className="routine-body">
+        {routine.wiki_page ? (
+          <WikiLink url={wikiUrl(routine.wiki_page)} about={routine.title} className="routine-link">
+            <span>{routine.title}</span>
+            <Icon name="book" />
+          </WikiLink>
+        ) : (
+          <span>{routine.title}</span>
+        )}
+        {(routine.note || routine.requirement) && (
+          <small>
+            {[routine.note, routine.requirement && `Needs ${routine.requirement}`].filter(Boolean).join(" · ")}
+          </small>
+        )}
       </div>
       {routine.is_custom && (
         <button

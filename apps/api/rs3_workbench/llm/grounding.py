@@ -22,7 +22,6 @@ import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from fractions import Fraction
-from itertools import takewhile
 from typing import Literal
 
 from rs3_workbench.core.skills import SKILLS, canonical_skill
@@ -58,6 +57,8 @@ class Claim:
     skills: frozenset[str] = frozenset()
     # And whether it says so of each of those quests, not of all of them together.
     is_of_each: bool = False
+    # A bare "40-70" must match both endpoints of the same recorded level range.
+    bounds: tuple[Fraction, Fraction] | None = None
 
     @property
     def is_bare(self) -> bool:
@@ -71,6 +72,8 @@ class Claim:
         return all(any(claim.is_backed_by(fact) for fact in facts) for claim in apart)
 
     def is_backed_by(self, fact: "Claim") -> bool:
+        if self.bounds and self.is_bare:
+            return self.bounds == fact.bounds and (fact.kind == "level" or fact.is_bare)
         if self.is_bare and fact.is_bare:
             return self.value == fact.value
         if self.kind != fact.kind or self.kind == "vague":
@@ -78,7 +81,9 @@ class Claim:
         if abs(self.value - fact.value) > self.tolerance:
             return False
         if self.kind == "level":
-            return self.skill in (None, fact.skill)
+            return self.skill in (None, fact.skill) or (
+                fact.skill is None and self.skill is not None and self.skill.lower() in fact.where
+            )
         if not self.things or not fact.things:
             return self.things == fact.things
         if self.things[-1] != fact.things[-1]:
@@ -103,6 +108,11 @@ class GroundedAnswer:
     cited: list[str]
     sentences_withheld: int
 
+    @property
+    def content_size(self) -> int:
+        """Citations and Markdown decoration alone cannot win a rewrite."""
+        return sum(ch.isalnum() for ch in _CITATION.sub("", self.text))
+
 
 def ground(text: str, evidence: Iterable[EvidenceCard], asked: str = "") -> GroundedAnswer:
     """The answer without its unsupported figures and whatever cites unknown evidence.
@@ -118,7 +128,7 @@ def ground(text: str, evidence: Iterable[EvidenceCard], asked: str = "") -> Grou
             is_from = frozenset({name})
             facts[card.id] = [replace(c, quests=c.quests or is_from) for c in facts[card.id]]
     withheld = 0
-    kept_blocks = []
+    filtered: list[list[tuple[str, str]]] = []
     blocks = re.split(r"\n\s*\n", text.strip())
     for block, nearby in zip(blocks, _cited_around(blocks), strict=True):
         kept_lines = []
@@ -139,14 +149,35 @@ def ground(text: str, evidence: Iterable[EvidenceCard], asked: str = "") -> Grou
                 else:
                     lost_lead = bool(marker and not kept)
                     withheld += 1
-            if joined := " ".join(part for part in kept if part.strip()):
-                kept_lines.append(line[:start] + joined)
-        if kept_lines:
-            kept_blocks.append("\n".join(kept_lines))
-    answer = "\n\n".join(kept_blocks).strip()
+            joined = " ".join(part for part in kept if part.strip())
+            kept_lines.append((line, line[:start] + joined if joined else ""))
+        filtered.append(kept_lines)
+    answer = _without_empty_lists(filtered)
     if not re.search(r"[^\W\d_]", _CITATION.sub("", answer)):
         answer = ""  # nothing but citations and punctuation left
     return GroundedAnswer(answer, list(dict.fromkeys(_cited_ids(answer))), withheld)
+
+
+def _without_empty_lists(blocks: list[list[tuple[str, str]]]) -> str:
+    """Drop a lead-in only when every item in the following list was lost."""
+    empty_list = False
+    in_list = False
+    kept = []
+    for block in reversed(blocks):
+        lines = []
+        for original, line in reversed(block):
+            if _BULLET.match(original):
+                empty_list = not line and (not in_list or empty_list)
+                in_list = True
+            else:
+                if empty_list and _CITATION.sub("", line).rstrip(" *_").endswith(":"):
+                    line = ""
+                empty_list = in_list = False
+            if line:
+                lines.append(line)
+        if lines:
+            kept.append("\n".join(reversed(lines)))
+    return "\n\n".join(reversed(kept)).strip()
 
 
 def _is_supported(
@@ -187,7 +218,7 @@ def _facts(card: EvidenceCard) -> list[Claim]:
         return claims
     # What a page is about it needn't say again: "three stations" on the one about canoe stations.
     subject = frozenset(_singular(word) for word in re.findall(_WORD, card.title))
-    claims = [replace(c, where=c.where | subject) for c in claims]
+    claims = [replace(c, where=c.where | subject) if c.kind != "level" else c for c in claims]
     # "Levels 17-28" on a page about Farming are levels of that.
     named = {name for name in SKILLS if re.search(rf"\b{name}\b", card.title)}
     if len(named) != 1:
@@ -210,16 +241,21 @@ _ELITE = re.compile(r"(?<!non-)(?<!non )\belite\b", re.IGNORECASE)
 
 def _xp_facts(line: str, skill: str) -> list[Claim]:
     """What it is about, and that all of it can go to this skill, choice of the player or not."""
-    claims = find_claims(line)
+    where = frozenset({skill.lower()})
+    claims = [
+        replace(c, where=c.where | where) if c.kind == "level" and not c.skill else c
+        for c in find_claims(line)
+    ]
     if not (told := _XP_LINE.match(line)):
         return claims
     quests = frozenset({_name_key(told["quest"])})
-    where = frozenset({skill.lower()})
     if _ELITE.search(line):
         # The wiki tells two rates apart, "2,500, or 1,250 on an elite skill". One is for others.
         its_own = {_value(match["xp"]) for match in _XP_AMOUNT.finditer(line)}
         claims = [c for c in claims if not _is_xp(c) or c.value in its_own]
-    return [replace(c, quests=quests, where=c.where | where) if _is_xp(c) else c for c in claims]
+    return [
+        replace(c, quests=quests, where=c.where | where) if _is_reward(c) else c for c in claims
+    ]
 
 
 def _cited_around(blocks: list[str]) -> list[list[str]]:
@@ -286,6 +322,12 @@ _BREAKS = _word_set(
     "still stored such take takes than that the them then there they this through to together "
     "too total toward towards under unless until up us use uses using versus via was were "
     "west when where whereas which while whose will with within without yet you your"
+)
+# Participles that can modify a noun when leading ("4 healing items") but start a clause
+# after a counted noun ("3 static lamps granting 50,000 experience").
+_TRAILING_PARTICIPLES = _word_set(
+    "granting giving requiring costing awarding offering needing holding containing dealing "
+    "restoring healing providing yielding taking worth"
 )
 # What there can be a number of without it being a figure: "two ways".
 _IDEA = _any_of(
@@ -413,7 +455,7 @@ def find_claims(text: str, quests: "_Quests | None" = None) -> list[Claim]:
     claims: list[Claim] = []
     spans: list[tuple[int, int]] = []
     end = 0
-    for match in _NUMBER.finditer(text):
+    for match in _numbers(text):
         if _is_no_figure(match, text):
             continue
         claim = _claim(match, text)
@@ -424,7 +466,53 @@ def find_claims(text: str, quests: "_Quests | None" = None) -> list[Claim]:
         claims.append(claim)
         end = match.start() + len(match[0].rstrip(","))  # which "28, 35" has in the figure
         spans.append((match.start(), end))
+    # Work backwards so that "130, 137.5, or 142.5 XP" assigns XP to all three.
+    for i in range(len(claims) - 2, -1, -1):
+        earlier, later = claims[i : i + 2]
+        gap = text[spans[i][1] : spans[i + 1][0]]
+        dash = re.fullmatch(r"\s*[-–]\s*", gap)
+        if dash and (
+            earlier.kind == later.kind == "level"
+            or (earlier.kind == later.kind == "plain" and earlier.is_bare and later.is_bare)
+        ):
+            bounds = (earlier.value, later.value)
+            claims[i] = replace(earlier, bounds=bounds)
+            claims[i + 1] = replace(later, bounds=bounds)
+        elif (
+            earlier.kind == "plain"
+            and earlier.is_bare
+            and (dash or _AND_SO_ON.fullmatch(gap))
+            and not later.is_bare
+            and later.kind in {"plain", "coins", "percent"}
+        ):
+            claims[i] = replace(
+                earlier,
+                kind=later.kind,
+                things=later.things,
+                skill=later.skill,
+                heading=later.heading,
+            )
     return quests.attribute(text, claims, spans) if quests else claims
+
+
+def _numbers(text: str) -> Iterable[re.Match[str]]:
+    """A slash before an explicit unit can separate amounts. Keep 1/128 odds intact."""
+    for match in _NUMBER.finditer(text):
+        if match["odds"] and "/" in match[0] and _value(match["top"]) > 1:
+            after = re.sub(rf"^(?:\s*/\s*{_FIGURE})+", "", text[match.end() :])
+            if re.match(r"\s+(?:chance|odds|probability|drop rate)\b", after, re.I):
+                yield match
+                continue
+            if (
+                _PERCENT_AFTER.match(after)
+                or _COINS_AFTER.match(after)
+                or _LEVEL_AFTER.match(after)
+                or _things_counted("", after)
+            ):
+                yield from _NUMBER.finditer(text, *match.span("top"))
+                yield from _NUMBER.finditer(text, *match.span("bottom"))
+                continue
+        yield match
 
 
 def _is_no_figure(match: re.Match[str], text: str) -> bool:
@@ -447,7 +535,7 @@ def _as_levels(earlier: Claim, between: str, later: Claim, after: str) -> tuple[
     kinds = {earlier.kind, later.kind}
     # In "40 Construction - 6 maple planks" that is no range.
     is_range = _RANGE.fullmatch(between) or (_SPACED_RANGE.fullmatch(between) and later.is_bare)
-    if is_range and "level" in kinds and kinds <= {"level", "plain", "label"}:
+    if is_range and "level" in kinds and (earlier.is_bare or later.is_bare or kinds == {"level"}):
         skill = earlier.skill or later.skill
         return Claim(earlier.value, "level", skill=skill), Claim(later.value, "level", skill=skill)
     if earlier.kind == "level" and later.is_bare:
@@ -576,14 +664,31 @@ def _where(after: str) -> frozenset[str]:
 
 
 def _until_break(words: list[str]) -> tuple[str, ...]:
-    kept = takewhile(lambda word: word.lower().partition("-")[0] not in _BREAKS, words)
+    kept: list[str] = []
+    for word in words:
+        root = word.lower().partition("-")[0]
+        if root in _BREAKS or (kept and root in _TRAILING_PARTICIPLES):
+            break
+        kept.append(word)
     units = tuple(_singular(word) for word in kept)
-    # "7,000 Farming XP immediately" ends at the unit. Keep XP lamps as objects:
-    # their number and the amount of experience they give are different claims.
+    # "2,812.4 Attack XP lamp" measures XP, just as "2,812.4 Attack XP (lamp)" does.
+    # Never strip containers from another unit (e.g. quest point lamps).
     if (
         len(units) >= 2
         and units[-2] == "xp"
-        and units[-1] in {"immediately", "directly", "earned", "gained"}
+        and units[-1]
+        in {
+            "immediately",
+            "directly",
+            "earned",
+            "gained",
+            "lamp",
+            "tome",
+            "book",
+            "star",
+            "reward",
+            "drop",
+        }
     ):
         return units[:-1]
     return units
@@ -610,7 +715,8 @@ _SKILL_LIST = rf"(?:{_SKILL})(?:(?:\s*[,/&]\s*|\s+)(?:(?:and|or)\s+)?(?:{_SKILL}
 # "7,000 XP in Farming", "... experience (Farming)", "... XP towards your Farming skill"
 _SKILLS_OF_XP = re.compile(
     rf"^\s*(?:{_WORD}\s+){{0,3}}?(?:xp|exp|experience)\b[\s:(–-]*"
-    r"(?:points?\s+)?(?:(?:in|into|to|toward|towards|for|on|of|both|the|your|each|either)\s+)*"
+    r"(?:(?:lamp|tome|book|star|reward|drop|point)s?\s+)?"
+    r"(?:(?:in|into|to|toward|towards|for|on|of|both|the|your|each|either)\s+)*"
     rf"(?P<skills>{_SKILL_LIST})\b",
     re.IGNORECASE,
 )
@@ -669,6 +775,11 @@ def _is_xp(claim: Claim) -> bool:
     return claim.kind == "plain" and "xp" in claim.things
 
 
+def _is_reward(claim: Claim) -> bool:
+    # A lamp count also belongs to one quest, even without a quoted XP amount.
+    return _is_xp(claim) or claim.things[-1:] == ("lamp",)
+
+
 def _name_key(name: str) -> str:
     """The same however it is written: "The Fremennik Trials", "fremennik trials quest"."""
     name = re.sub(r"['’`]|\((?:mini)?quest\)", "", name.lower())
@@ -698,14 +809,14 @@ class _Quests:
         self, text: str, claims: list[Claim], spans: list[tuple[int, int]]
     ) -> list[Claim]:
         """The same, with the quests that they are said to be from and the skills it is about."""
-        if not self.keys or not any(map(_is_xp, claims)):
+        if not self.keys or not any(map(_is_reward, claims)):
             return claims
         groups = self._groups(text)
         rest = _LEVEL_SAID.sub(" ", self._names.sub(" ", text))
         skills = frozenset(skill.lower() for skill in _SKILL_SAID.findall(rest))
         done = []
         for i, (claim, (start, end)) in enumerate(zip(claims, spans, strict=True)):
-            if _is_xp(claim):
+            if _is_reward(claim):
                 following = spans[i + 1][0] if i + 1 < len(spans) else len(text)
                 quests = self._of(text, groups, start, end, following)
                 own = _SKILL_WORDS.intersection(claim.things)
@@ -734,7 +845,7 @@ class _Quests:
         done = []
         for claim, span in zip(claims, spans, strict=True):
             group = next((group for group in groups if group[2] == claim.quests), None)
-            if group and _is_xp(claim):
+            if group and _is_reward(claim):
                 quests = self._named_with(text, groups, group)
                 said = _EACH.findall(f"{clause(*span)} {clause(*group[:2])}")
                 # "Both give Farming XP: 7,000 XP and 24,000 XP" has one for each.

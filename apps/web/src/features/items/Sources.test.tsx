@@ -140,9 +140,12 @@ test("the nearest teleport opens the place on the map", async () => {
 });
 
 test("a distance doesn't hide that the teleport is locked", async () => {
-  const locked = travel("Ectophial", { status: "unmet", distance_tiles: 1234, direction: "NE" });
+  const locked = travel("Ectophial", {
+    status: "unmet", distance_tiles: 1234, direction: "NE", requirements: ["Completed: Ghosts Ahoy"],
+  });
   await show([{ ...spawn, nearest_travel: locked }]);
   const chip = screen.getByRole("button", { name: "Ectophial · 1,234 tiles NE · Locked" });
+  expect(screen.getByText("Needs Ghosts Ahoy")).toBeTruthy();
   fireEvent.click(chip);
   expect(document.querySelector("output")!.textContent).toBe(`place: ${WOOD}`); // the route's own
 });

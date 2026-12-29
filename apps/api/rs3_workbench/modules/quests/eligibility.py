@@ -1,11 +1,15 @@
 """Whether a character can do a quest now, and what is in the way if not."""
 
+import sqlite3
 from typing import Literal, NamedTuple
 
+from rs3_workbench.adapters.jagex_platform import QuestProgress
 from rs3_workbench.adapters.wiki_pages import QuestRequirements
 from rs3_workbench.core import requirements as req
 from rs3_workbench.core.accounts import AccountContext
 from rs3_workbench.core.requirements import Requirement, Status
+from rs3_workbench.db.knowledge import quest_ids, quest_key
+from rs3_workbench.db.quest_prerequisites import Prerequisites
 
 Source = Literal["jagex", "membership", "guide", "unknown"]
 Progress = Literal["COMPLETED", "STARTED", "NOT_STARTED"]
@@ -19,6 +23,47 @@ class Verdict(NamedTuple):
     locked_reasons: list[str]
 
 
+class QuestChecks:
+    """Match prerequisites to this character once, with current quest IDs taking priority."""
+
+    def __init__(self, conn: sqlite3.Connection, ctx: AccountContext) -> None:
+        self.graph = Prerequisites(conn)
+        removed = quest_ids(conn).removed
+        self.by_id = {
+            q.quest_id: q for q in (ctx.account.quests or {}).values() if q.quest_id not in removed
+        }
+        self.by_name = {quest_key(q.title): q for q in self.by_id.values()}
+
+    def progress(self, title: str) -> QuestProgress | None:
+        page = self.graph.page(title)
+        quest_id = self.graph.ids.get(page)
+        if quest_id is not None and quest_id in self.by_id:
+            return self.by_id[quest_id]
+        name = self.graph.names.get(page, page)
+        return self.by_name.get(quest_key(name)) or self.by_name.get(quest_key(page))
+
+    def direct(self, title: str) -> list[Requirement]:
+        checks = []
+        for entry in self.graph.direct(title):
+            if entry.kind == "misc":
+                checks.append(Requirement(kind="other", label=entry.text, status=Status.UNKNOWN))
+                continue
+            progress = self.progress(entry.target)
+            label = self.graph.names.get(entry.target, entry.target)
+            partial = entry.kind == "partial_quest"
+            status = Status.UNKNOWN
+            if partial:
+                label = f"Partial completion of {label}"
+            if progress and progress.status == "COMPLETED":
+                status = Status.MET
+            elif progress and not partial:
+                status = Status.UNMET
+                if progress.status == "STARTED":
+                    label += " (in progress)"
+            checks.append(Requirement(kind="quest", quest=entry.target, label=label, status=status))
+        return checks
+
+
 def judge(
     ctx: AccountContext,
     *,
@@ -26,6 +71,7 @@ def judge(
     progress: Progress | None,
     jagex_says: bool | None,
     needs: QuestRequirements | None,
+    prerequisites: list[Requirement],
 ) -> Verdict:
     """The most specific thing that is known to be in the way, or else what Jagex says.
 
@@ -37,8 +83,21 @@ def judge(
     gate = req.membership(is_members, ctx.account)
     if gate and gate.status is Status.UNMET:
         return Verdict(False, "membership", [gate.label])
-    if progress != "COMPLETED" and needs and (missing := _missing_skills(ctx, needs)):
-        return Verdict(False, "guide", missing)
+    if progress != "COMPLETED":
+        missing = _missing_skills(ctx, needs) if needs else []
+        quests = (
+            [check.label for check in prerequisites if check.status is Status.UNMET]
+            if progress != "STARTED"
+            else []
+        )
+        if quests:
+            remaining = len(quests) - 3
+            extra = (
+                f" + {remaining} more quest{'s' if remaining != 1 else ''}" if remaining > 0 else ""
+            )
+            missing.append(f"Needs {', '.join(quests[:3])}{extra}")
+        if missing:
+            return Verdict(False, "guide", missing)
     if jagex_says is None:
         return Verdict(None, "unknown", [])
     if progress == "NOT_STARTED" and not jagex_says:
