@@ -204,7 +204,7 @@ def test_a_checklist_is_not_given_up_for_links(player: Client, wiki: FakeWiki) -
     )
     assert "no checklist" in refused["error"]["message"]
     assert player.get(f"/runs/{run['id']}") == run
-    assert launch(player, COOK)["steps_total"] == 2
+    assert launch(player, COOK, 200) == run
 
 
 async def test_hubs_follow_the_wiki_and_checklists_stay(
@@ -278,7 +278,7 @@ def test_a_subquest_stays_itself_if_its_page_leads_to_the_whole(
     clock.advance(days=8)  # everything is read again
     assert player.http.portal.call(services.sync.run_incremental).status == "ok"
     assert launch(player, DOD, 200) == offered
-    assert launch(player, COIN)["title"] == COIN
+    assert launch(player, COIN, 200)["id"] == run["id"]
     with services.knowledge.read() as conn:
         assert not conn.execute("SELECT 1 FROM entity_aliases WHERE source = 'redirect'").fetchall()
 

@@ -4,7 +4,6 @@ import remarkGfm from "remark-gfm";
 import type { EvidenceCard } from "../../api/client";
 import { isDesktop } from "../../desktop/bridge";
 import { useWorkspace } from "../../state/workspace";
-import { INITIAL_VIEW } from "../run/quests";
 import { entitiesOf, type Entity } from "./entities";
 import { isOnWiki, wikiUrl } from "../wiki/links";
 import { WikiLink } from "../wiki/WikiLink";
@@ -97,15 +96,13 @@ function mentions(entities: Entity[]) {
 }
 
 function Mention({ entity, children }: { entity?: Entity; children: React.ReactNode }) {
-  const { inspect, setTab, setBrowsing, changeQuestView, setAsideOpen, isNarrow } = useWorkspace();
+  const { inspect, openQuest, setAsideOpen, isNarrow } = useWorkspace();
   if (!entity) return <>{children}</>;
   const { kind, target, anchor } = entity;
   if (kind === "wiki") return <WikiLink url={wikiUrl(target, anchor)}>{children}</WikiLink>;
   const open = () => {
     if (kind !== "quest") return inspect({ kind, name: target });
-    changeQuestView({ ...INITIAL_VIEW, text: target });
-    setBrowsing(true);
-    setTab("run");
+    openQuest(target);
     if (isNarrow) setAsideOpen(false);
   };
   return <button type="button" className="link entity" onClick={open}>{children}</button>;

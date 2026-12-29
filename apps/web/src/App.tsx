@@ -8,6 +8,7 @@ import { Aside } from "./features/aside/Aside";
 import { ItemsTab } from "./features/items/ItemsTab";
 import { Routines } from "./features/routines/Routines";
 import { RunTab } from "./features/run/RunTab";
+import { TrackingProvider } from "./features/run/Tracking";
 import { SkillingTab } from "./features/skilling/SkillingTab";
 import { SettingsTab } from "./features/settings/SettingsTab";
 import { Tabs } from "./features/topbar/Tabs";
@@ -36,7 +37,7 @@ export function App() {
     <WorkspaceProvider accountId={account.id}>
       <WikiReaderProvider>
         <TopBar />
-        <Workspace />
+        <TrackingProvider><Workspace /></TrackingProvider>
       </WikiReaderProvider>
     </WorkspaceProvider>
   );

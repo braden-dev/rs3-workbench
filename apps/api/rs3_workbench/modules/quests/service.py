@@ -18,6 +18,7 @@ from rs3_workbench.core import requirements as req
 from rs3_workbench.core.accounts import AccountContext
 from rs3_workbench.core.requirements import Requirement, Status
 from rs3_workbench.core.runs import (
+    FirstAction,
     PreviewApproval,
     ReconcileReport,
     Run,
@@ -110,6 +111,8 @@ class LaunchRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     quest: str = Field(min_length=1, max_length=150)
+    allow_duplicate: bool = False
+    initial_action: FirstAction | None = None
     # Set both to launch the quest as a detour from a run in progress.
     parent_run_id: str | None = None
     expected_version: int | None = None
@@ -289,7 +292,9 @@ class QuestService:
 
     # -- running
 
-    async def launch(self, ctx: AccountContext, request: LaunchRequest) -> Run | QuestHub:
+    async def launch(
+        self, ctx: AccountContext, request: LaunchRequest
+    ) -> tuple[Run, bool] | QuestHub:
         """A run, or the subquests to choose from if the quest has nothing else to follow."""
         guide = await self.guide(request.quest)
         if not guide.is_usable:
@@ -297,12 +302,14 @@ class QuestService:
                 raise NotFoundError(f"Nothing of {guide.quest_page} is left in the game")
             url = wiki_url(guide.quest_page)
             return QuestHub(quest_page=guide.quest_page, url=url, subquests=guide.subquests)
-        draft = draft_of(guide)
-        if request.parent_run_id is None:
-            return self._runs.start(ctx, draft)
-        if request.expected_version is None:
-            raise ValidationFailedError("Launching as a detour needs the parent's version")
-        return self._runs.push_detour(ctx, request.parent_run_id, draft, request.expected_version)
+        return self._runs.track(
+            ctx,
+            draft_of(guide),
+            parent_id=request.parent_run_id,
+            expected_version=request.expected_version,
+            allow_duplicate=request.allow_duplicate,
+            action=request.initial_action,
+        )
 
     async def refresh_run(
         self,
@@ -354,11 +361,11 @@ def _state_of(guide: QuickGuide) -> QuestRunState:
 
 def start_anew_in(
     conn: sqlite3.Connection, ctx: AccountContext, guide: QuickGuide, now: str
-) -> tuple[Run, str | None]:
+) -> Run:
     """Like ``start_in``, but only if the character has no open run of this quest."""
     if run_id := find_open_in(conn, ctx, MODULE_ID, guide.quest_page):
         raise InvalidStateError(
-            f"You have already started {guide.quest_page}. It is among your runs", run_id=run_id
+            f"You have already started {guide.quest_page}. It is in My quests", run_id=run_id
         )
     return start_in(conn, ctx, draft_of(guide), now)
 

@@ -70,10 +70,10 @@ export function QuickLookup() {
   );
 }
 
-/** What the current step links to, one tap away whichever tab is open. */
+/** What the current step links to, one tap away on a quest page. */
 function StepPicks() {
   const { inspect } = useWorkspace();
-  const { run } = useDisplayedRun();
+  const { view: run } = useDisplayedRun();
   const step = run?.steps.find((candidate) => candidate.id === run.active_step_id);
   const pages = new Set(step ? stepDetail(step).links?.map((link) => link.page) : []);
   if (pages.size === 0) return null;

@@ -164,6 +164,7 @@ class AgentOrchestrator:
         model: str = "",
         enable_thinking: bool = False,
         run_id: str | None = None,
+        quest_page: str | None = None,
         is_local_request: bool = False,
         history: Sequence[ChatMessage] | None = None,
         on_screen: str | None = None,
@@ -175,7 +176,12 @@ class AgentOrchestrator:
         With ``emit`` everything is told as it happens. The result holds all of it as well, and
         only its text has been checked against the evidence.
         """
-        ctx = ToolContext(account=account, now=self._clock(), run_id=run_id)
+        ctx = ToolContext(
+            account=account,
+            now=self._clock(),
+            run_id=run_id,
+            quest_page=quest_page if run_id is None else None,
+        )
         asked_before = [m.text for m in history or [] if m.role == "user"][-1:]
         has_model = provider.provider_id != "null"
         may_look_up = has_model and provider.supports_tools
@@ -475,6 +481,12 @@ def _opening(ctx: ToolContext, question: str, on_screen: str | None, open_run: s
         about.append(
             f"Current open run: {open_run} (call get_current_run if the question is about it)"
         )
+    if ctx.quest_page:
+        about.append(
+            f"Read-only quest preview: {ctx.quest_page!r}. No tracked checklist is selected."
+        )
+    elif ctx.run_id is None:
+        about.append("No quest is open. Do not assume an earlier checklist is selected.")
     if on_screen:
         about.append(f"On their screen: {on_screen}")
     header = "\n".join(about)

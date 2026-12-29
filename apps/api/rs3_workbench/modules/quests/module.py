@@ -17,7 +17,7 @@ from rs3_workbench.core.runs import (
     PreviewApproval,
     ReconcileReport,
     Run,
-    unstart_in,
+    finish_in,
 )
 from rs3_workbench.core.skills import canonical_skill
 from rs3_workbench.errors import ValidationFailedError
@@ -123,14 +123,15 @@ class QuestsModule:
             status_code=201,
             response_model=Run,
             responses={
-                200: {"model": QuestHub, "description": "Nothing started: one of these can be"}
+                200: {"model": QuestHub | Run, "description": "Multipart hub or existing checklist"}
             },
         )
         async def launch(ctx: AccountDep, request: LaunchRequest) -> Run | JSONResponse:
             result = await service.launch(ctx, request)
             if isinstance(result, QuestHub):
                 return JSONResponse(result.model_dump(mode="json"))
-            return result
+            run, created = result
+            return run if created else JSONResponse(run.model_dump(mode="json"))
 
         @router.get("/quests/runs/{run_id}/prep")
         def prep_for_run(ctx: AccountDep, run_id: str) -> PrepReport:
@@ -190,7 +191,14 @@ class QuestsModule:
         guide = service.cached_guide(pages[0])
         quest = service.summary(account, guide.quest_page if guide else pages[0])
         if guide:
-            return [quest_card(account, service.prep(account, guide), quest)]
+            card = quest_card(account, service.prep(account, guide), quest)
+            if (
+                ctx.quest_page
+                and guide.steps
+                and ctx.quest_page.casefold() == guide.quest_page.casefold()
+            ):
+                card.facts.append(f"First step: {guide.steps[0].title}")
+            return [card]
         if not quest:
             return []
         return [catalogue_card(account, quest, service.checks(account).direct(quest.page))]
@@ -217,7 +225,7 @@ class QuestsModule:
 
 class LaunchQuestProposal:
     proposal_type: ProposalType = "launch_quest"
-    description = "Start following a quest's guide. Any run in progress is paused, not lost."
+    description = "Track a quest in My quests. Other checklists stay open."
     payload = QuestArgs
 
     def __init__(self, service: QuestService) -> None:
@@ -227,8 +235,8 @@ class LaunchQuestProposal:
         guide = self._service.saved_guide(ctx.account, payload.quest)
         payload.quest = guide.quest_page
         if self._service.has_open_run(ctx.account, guide.quest_page):
-            raise ValidationFailedError(f"There already is an open run of {guide.quest_page}")
-        return f"Start {guide.quest_page}", None
+            raise ValidationFailedError(f"{guide.quest_page} is already in My quests")
+        return f"Track {guide.quest_page}", None
 
     def apply(
         self,
@@ -240,11 +248,11 @@ class LaunchQuestProposal:
     ) -> AppliedAction:
         guide = self._service.saved_guide(account, payload.quest)
         # It may have been started by hand since this was suggested.
-        run, paused_id = start_anew_in(conn, account, guide, now)
+        run = start_anew_in(conn, account, guide, now)
         return AppliedAction(
-            message=f"Started {run.title}",
+            message=f"Tracking {run.title}",
             run_id=run.id,
-            undo={"run_id": run.id, "paused_run_id": paused_id},
+            undo={"run_id": run.id},
             post_apply_version=run.version,
         )
 
@@ -256,10 +264,8 @@ class LaunchQuestProposal:
         post_apply_version: int,
         now: str,
     ) -> AppliedAction:
-        run, resumed_id = unstart_in(
-            conn, account, undo["run_id"], undo["paused_run_id"], post_apply_version, now
-        )
-        return AppliedAction(message=f"{run.title} put away", run_id=resumed_id)
+        run = finish_in(conn, account, undo["run_id"], post_apply_version, "archived", now)
+        return AppliedAction(message=f"Stopped tracking {run.title}")
 
 
 def next_quests_card(

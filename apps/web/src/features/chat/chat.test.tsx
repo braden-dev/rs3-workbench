@@ -435,6 +435,8 @@ test("starters go by what is on screen", async () => {
   };
   await show();
   const context = await screen.findByRole("list", { name: "The AI knows about" });
+  expect(within(context).queryByText("Demon Slayer · 2 of 9")).toBeNull();
+  fireEvent.click(await screen.findByText("Continue"));
   await within(context).findByText("Demon Slayer · 2 of 9");
   expect(within(context).getByText("Lima")).toBeTruthy();
   fireEvent.click(await screen.findByRole("button", { name: "What do I still need for Demon Slayer?" }));
@@ -989,4 +991,27 @@ test("earlier chats group by date, paginate at 30, and filter by search", async 
   fireEvent.change(search, { target: { value: "guthix" } });
   expect(drawer.getByText("Ancient Tears of Guthix note")).toBeTruthy();
   expect(drawer.queryByText("Hunter training route")).toBeNull();
+});
+
+test("Ask AI follows a preview link and never borrows another tracked quest", async () => {
+  server.answers["GET /api/runs"] = [{
+    id: "plague", title: "Plague City", module_id: "quests", target_entity: "Plague City",
+    steps_checked: 3, steps_total: 12, status: "active",
+  }];
+  server.answers["GET /api/quests/guide"] = {
+    quest_page: "Biohazard",
+    steps: [{ title: "Find Elena", section: "Start", detail: { links: [{ page: "Elena", label: "Elena" }] } }],
+  };
+  await show();
+  await ask("What should I do?");
+  expect(latest().sent.body).toMatchObject({ run_id: null });
+  const evidence = [{ ...FACTS, subject: "Biohazard", title: "Quest: Biohazard" }];
+  await tell(begun(), done("Try Biohazard.", { cards: evidence }));
+  fireEvent.click(button("Biohazard"));
+  await screen.findByRole("heading", { name: "Biohazard" });
+  expect(asked("POST /api/quests/launch")).toHaveLength(0);
+  expect(asked("GET /api/runs/plague")).toHaveLength(0);
+  await ask("What do I bring?");
+  expect(latest().sent.body).toMatchObject({ run_id: null, quest_page: "Biohazard" });
+  expect(screen.getByText("In your current step")).toBeTruthy();
 });

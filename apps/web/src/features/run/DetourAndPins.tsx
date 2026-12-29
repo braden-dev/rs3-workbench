@@ -1,4 +1,5 @@
-import { useState } from "react";
+import type { GuideView } from "./displayedRun";
+import { useEffect, useRef, useState } from "react";
 import { useAccountParam, type useRunChanges } from "../../api/hooks";
 import { api, data, type Run } from "../../api/client";
 import { useWorkspace } from "../../state/workspace";
@@ -10,19 +11,26 @@ type Change = ReturnType<typeof useRunChanges>["change"];
 interface FormProps {
   run: Run;
   change: Change;
+  busy: boolean;
   onClose: () => void;
 }
 
-export function DetourForm({ run, change, onClose }: FormProps) {
+export function DetourForm({ run, change, busy, onClose }: FormProps) {
   const query = useAccountParam();
   const { openRun } = useWorkspace();
   const [title, setTitle] = useState("");
   const [steps, setSteps] = useState("");
+  const submitting = useRef(false);
+  useEffect(() => {
+    if (!busy) submitting.current = false;
+  }, [busy]);
   return (
     <form
       className="panel inline-form"
       onSubmit={(event) => {
         event.preventDefault();
+        if (busy || submitting.current || !title.trim()) return;
+        submitting.current = true;
         change({
           send: (expected_version) =>
             data(
@@ -32,21 +40,22 @@ export function DetourForm({ run, change, onClose }: FormProps) {
               }),
             ),
           onDone: (detour) => {
+            submitting.current = false;
             onClose();
             openRun(detour.id);
           },
         });
       }}
     >
-      <Field label="Detour" hint={`${run.title} waits at the current step until you're back.`}>
+      <Field label="Side task" hint={`Linked to ${run.title}. Both checklists stay editable.`}>
         <input required autoFocus maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} />
       </Field>
       <Field label="Steps, one per line (optional)">
         <textarea rows={3} value={steps} onChange={(e) => setSteps(e.target.value)} />
       </Field>
       <div className="actions">
-        <button type="submit" className="primary-action">
-          Start detour
+        <button type="submit" className="primary-action" disabled={busy || !title.trim()}>
+          Add side task
         </button>
         <button type="button" className="quiet" onClick={onClose}>
           Cancel
@@ -56,25 +65,26 @@ export function DetourForm({ run, change, onClose }: FormProps) {
   );
 }
 
-export function PinForm({ run, change, onClose }: FormProps) {
-  const query = useAccountParam();
+export function PinForm({ run, save, busy, onClose }: {
+  run: GuideView;
+  save: (text: string, stepId: string | null) => void;
+  busy: boolean;
+  onClose: () => void;
+}) {
   const [text, setText] = useState("");
   const [stepId, setStepId] = useState("");
+  const submitting = useRef(false);
+  useEffect(() => {
+    if (!busy) submitting.current = false;
+  }, [busy]);
   return (
     <form
       className="panel inline-form"
       onSubmit={(event) => {
         event.preventDefault();
-        change({
-          send: (expected_version) =>
-            data(
-              api.POST("/api/runs/{run_id}/pins", {
-                params: { query, path: { run_id: run.id } },
-                body: { text, trigger_step_id: stepId || null, expected_version },
-              }),
-            ),
-          onDone: onClose,
-        });
+        if (busy || submitting.current || !text.trim()) return;
+        submitting.current = true;
+        save(text, stepId || null);
       }}
     >
       <Field label="Reminder">
@@ -95,7 +105,7 @@ export function PinForm({ run, change, onClose }: FormProps) {
         </Field>
       )}
       <div className="actions">
-        <button type="submit" className="primary-action">
+        <button type="submit" className="primary-action" disabled={busy || !text.trim()}>
           Pin it
         </button>
         <button type="button" className="quiet" onClick={onClose}>

@@ -1,13 +1,13 @@
-import { useDeferredValue, useMemo, useState } from "react";
-import { useAccountParam, useAction, useQuests, useSyncStats } from "../../api/hooks";
-import { api, data, type Quest, type QuestHub, type Run } from "../../api/client";
+import { useDeferredValue, useMemo } from "react";
+import { useQuests, useSyncStats } from "../../api/hooks";
+import { type Quest, type RunSummary } from "../../api/client";
 import { useAccount } from "../../state/account";
 import { useWorkspace } from "../../state/workspace";
 import { Empty, Pending } from "../../ui/bits";
 import { Icon } from "../../ui/icons";
-import { QuestRow, ReplayOptions } from "./QuestRow";
+import { QuestRow } from "./QuestRow";
 import { QuestStats } from "./QuestStats";
-import { SubquestPicker } from "./SubquestPicker";
+import { trackedQuest } from "./displayedRun";
 import {
   filterQuests,
   groupQuests,
@@ -20,29 +20,16 @@ import {
   type QuestView,
 } from "./quests";
 
-interface Props {
-  /** The active run, which a new one can either pause or hang off as a detour. */
-  parent: Run | null;
-  onDone: (run: Run) => void;
-}
-
 /** Nothing until it has loaded, always the same one so that it doesn't count as a change. */
 const NO_QUESTS: Quest[] = [];
 
 /** Every quest there is, to find the next one in and start it. */
-export function Launcher({ parent, onDone }: Props) {
-  const query = useAccountParam();
-  const [replay, setReplay] = useState<string | null>(null);
-  const { questView: view, changeQuestView: change } = useWorkspace();
-  const [asDetour, setAsDetour] = useState(false);
-  // The last one asked for that turned out to have only subquests, by the name it was asked by.
-  const [opened, setOpened] = useState<{ quest: string; hub: QuestHub } | null>(null);
+export function Launcher({ runs }: { runs: RunSummary[] }) {
+  const { openQuest, questView: view, changeQuestView: change } = useWorkspace();
   const catalogue = useQuests();
   const quests = catalogue.data ?? NO_QUESTS;
   // Known only after a sync that found any, which a private profile prevents.
   const isSynced = quests.some((quest) => quest.progress != null);
-  const detourOf = asDetour ? parent : null;
-
   const shownView = useDeferredValue(view);
   const { found, shown, groups } = useMemo(() => {
     const found = searchQuests(quests, shownView.text);
@@ -50,53 +37,12 @@ export function Launcher({ parent, onDone }: Props) {
     return { found, shown, groups: groupQuests(shown, shownView.sort) };
   }, [quests, shownView, isSynced]);
 
-  const launch = useAction(
-    (quest: string) =>
-      data(
-        api.POST("/api/quests/launch", {
-          params: { query },
-          body: {
-            quest,
-            parent_run_id: detourOf?.id ?? null,
-            expected_version: detourOf?.version ?? null,
-          },
-        }),
-      ),
-    {
-      onSuccess: (result, quest) => {
-        if ("subquests" in result) setOpened({ quest, hub: result });
-        else onDone(result);
-      },
-    },
-  );
-  const startPlain = useAction(
-    (title: string) =>
-      data(api.POST("/api/runs", { params: { query }, body: { title, steps: [] } })),
-    { onSuccess: onDone },
-  );
-  const isBusy = launch.isPending || startPlain.isPending;
   const title = view.text.trim();
-  const start = (quest: string) => {
-    setReplay(null);
-    setOpened(null);
-    // Opening what is open already is how it is closed.
-    if (quest !== opened?.quest) launch.mutate(quest);
-  };
-  const picker = opened && (
-    <SubquestPicker
-      hub={opened.hub}
-      quests={quests}
-      isDisabled={isBusy}
-      onStart={(page) => launch.mutate(page)}
-      onClose={() => setOpened(null)}
-    />
-  );
-  // Below its own row, unless it was looked up by name or has been filtered out since.
-  const isInList = shown.some((quest) => quest.page === opened?.quest);
   const showAll = () => change({ ...INITIAL_VIEW, text: view.text, sort: view.sort });
 
   return (
-    <section className="quests" aria-label="Quests">
+    <section className="quests" aria-label="All quests">
+      <h2>All quests</h2>
       <QuestStats quests={quests} isSynced={isSynced} />
       <div className="panel quest-controls">
         <div className="quest-search">
@@ -116,24 +62,7 @@ export function Launcher({ parent, onDone }: Props) {
         <Filters view={view} onChange={change} />
         {!isSynced && quests.length > 0 && needsProgress(view) && <SyncHint />}
         {view.sort === "optimal" && <OrderNote />}
-        {parent && (
-          <label className="check">
-            <input type="checkbox" checked={asDetour} onChange={(e) => setAsDetour(e.target.checked)} />
-            <span>
-              As detour from {parent.title}
-              <small>
-                {asDetour ? "It waits where it is until you're back" : "Otherwise a new run pauses it"}
-              </small>
-            </span>
-          </label>
-        )}
       </div>
-
-      {launch.isPending && (
-        <p className="notice" role="status">
-          Opening {launch.variables}…
-        </p>
-      )}
       {!catalogue.data && (
         <Pending error={catalogue.error} onRetry={() => void catalogue.refetch()} />
       )}
@@ -157,7 +86,6 @@ export function Launcher({ parent, onDone }: Props) {
         </p>
       )}
 
-      {picker && !isInList && <div className="panel">{picker}</div>}
       {groups.map((group) => (
         <section key={group.title} className="quest-group">
           {group.title && (
@@ -170,47 +98,19 @@ export function Launcher({ parent, onDone }: Props) {
               <QuestRow
                 key={quest.page}
                 quest={quest}
-                isDisabled={isBusy}
-                onStart={() => {
-                  if (quest.progress !== "COMPLETED" || opened?.quest === quest.page) {
-                    start(quest.page);
-                  } else {
-                    setOpened(null);
-                    setReplay(replay === quest.page ? null : quest.page);
-                  }
-                }}
-              >
-                {quest.page === opened?.quest ? picker : quest.page === replay && quest.progress === "COMPLETED" && (
-                  <ReplayOptions
-                    page={quest.page}
-                    isDisabled={isBusy}
-                    onStart={() => start(quest.page)}
-                    onClose={() => setReplay(null)}
-                  />
-                )}
-              </QuestRow>
+                tracked={trackedQuest(runs, quest.page)}
+                onOpen={() => openQuest(quest.page)}
+              />
             ))}
           </ul>
         </section>
       ))}
 
-      {title !== "" && (
-        <div className="actions">
-          {found.length === 0 && !catalogue.isPending && (
-            <button type="button" disabled={isBusy} onClick={() => start(title)}>
-              <Icon name="search" />
-              Look for a &ldquo;{title}&rdquo; guide on the wiki
-            </button>
-          )}
-          <button
-            type="button"
-            disabled={isBusy || asDetour}
-            title="No checklist, but pins and detours work"
-            onClick={() => startPlain.mutate(title)}
-          >
-            Start &ldquo;{title}&rdquo; as a plain run
-          </button>
-        </div>
+      {title && found.length === 0 && !catalogue.isPending && (
+        <button type="button" onClick={() => openQuest(title)}>
+          <Icon name="search" />
+          Look for a &ldquo;{title}&rdquo; guide on the wiki
+        </button>
       )}
     </section>
   );
@@ -224,7 +124,7 @@ function SearchBox({ text, onChange }: { text: string; onChange: (text: string) 
         type="search"
         aria-label="Search quests by name, series or start area"
         value={text}
-        maxLength={200}
+        maxLength={150}
         placeholder="Search quests"
         autoComplete="off"
         onChange={(event) => onChange(event.target.value)}

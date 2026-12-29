@@ -3,7 +3,7 @@
 from typing import Literal
 
 from fastapi import APIRouter
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from rs3_workbench.api.deps import AccountDep
 from rs3_workbench.api.routes import ServicesDep
@@ -42,19 +42,40 @@ class PushDetour(CustomRun, Versioned):
 
 class FinishRun(Versioned):
     outcome: Literal["completed", "archived"] = "completed"
+    return_closed: bool = False
 
 
 class CheckStep(Versioned):
     checked: bool
 
 
+def _utf8(value: str | None) -> str | None:
+    if value is not None:
+        try:
+            value.encode("utf-8")
+        except UnicodeEncodeError as exc:
+            raise ValueError("Invalid UTF-8") from exc
+    return value
+
+
 class ActivateStep(Versioned):
     step_id: str
+
+    @field_validator("step_id")
+    @classmethod
+    def _valid_step_id(cls, value: str) -> str:
+        assert _utf8(value) is not None
+        return value
 
 
 class PinDraft(Versioned):
     text: str = Field(min_length=1, max_length=500)
     trigger_step_id: str | None = None
+
+    @field_validator("text", "trigger_step_id")
+    @classmethod
+    def _valid_utf8(cls, value: str | None) -> str | None:
+        return _utf8(value)
 
 
 class PinState(Versioned):
@@ -85,18 +106,30 @@ def push_detour(services: ServicesDep, ctx: AccountDep, run_id: str, body: PushD
 
 @router.post("/{run_id}/finish")
 def finish_run(services: ServicesDep, ctx: AccountDep, run_id: str, body: FinishRun) -> Run:
-    """Close a run. For a detour this pops back, and the parent is returned."""
-    return services.runs.finish(ctx, run_id, body.expected_version, outcome=body.outcome)
+    """Close a run. Return the parent for a side task unless the caller needs the closed version."""
+    return services.runs.finish(
+        ctx, run_id, body.expected_version, outcome=body.outcome, return_closed=body.return_closed
+    )
+
+
+@router.post("/{run_id}/restore")
+def restore_run(services: ServicesDep, ctx: AccountDep, run_id: str, body: Versioned) -> Run:
+    return services.runs.restore(ctx, run_id, body.expected_version)
+
+
+@router.post("/{run_id}/check-earlier")
+def check_earlier(services: ServicesDep, ctx: AccountDep, run_id: str, body: ActivateStep) -> Run:
+    return services.runs.check_earlier(ctx, run_id, body.step_id, body.expected_version)
 
 
 @router.post("/{run_id}/pause")
 def pause_run(services: ServicesDep, ctx: AccountDep, run_id: str, body: Versioned) -> Run:
-    return services.runs.pause(ctx, run_id, body.expected_version)
+    return services.runs.keep_open(ctx, run_id, body.expected_version)
 
 
 @router.post("/{run_id}/resume")
 def resume_run(services: ServicesDep, ctx: AccountDep, run_id: str, body: Versioned) -> Run:
-    return services.runs.resume(ctx, run_id, body.expected_version)
+    return services.runs.keep_open(ctx, run_id, body.expected_version)
 
 
 @router.put("/{run_id}/steps/{step_id}")

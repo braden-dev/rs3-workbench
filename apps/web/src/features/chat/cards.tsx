@@ -214,7 +214,7 @@ function WikiFound({ page }: { page: WikiData }) {
 }
 
 function Facts({ card, isOpen }: { card: EvidenceCard; isOpen?: boolean }) {
-  const { inspect } = useWorkspace();
+  const { inspect, openQuest, isNarrow, setAsideOpen } = useWorkspace();
   const subject = card.subject;
   return (
     <details className="evidence" open={isOpen}>
@@ -229,6 +229,12 @@ function Facts({ card, isOpen }: { card: EvidenceCard; isOpen?: boolean }) {
         ))}
       </ul>
       <footer>
+        {subject && card.kind === "quest" && (
+          <button type="button" className="link" onClick={() => {
+            openQuest(subject);
+            if (isNarrow) setAsideOpen(false);
+          }}>Open {subject}</button>
+        )}
         {subject && card.kind === "item" && (
           <button type="button" className="link" onClick={() => inspect({ kind: "item", name: subject })}>
             Open {subject}

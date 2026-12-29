@@ -1,7 +1,7 @@
-"""Runs: resumable checklists with pins and a stack of detours.
+"""Runs: resumable checklists with pins and optional links to other checklists.
 
 Every run belongs to one character. The schema leaves room for a group to own one, but sharing
-needs a cursor and a detour stack per participant, so until that exists nothing creates, shows
+needs a cursor and progress per participant, so until that exists nothing creates, shows
 or changes a group's run.
 
 Every mutation takes the version the caller last saw and fails with a 409 if the run has
@@ -66,6 +66,11 @@ class RunSummary(BaseModel):
     target_entity: str | None
     parent_run_id: str | None
     open_detour_id: str | None
+    parent_title: str | None
+    current_step_title: str | None
+    current_step_index: int | None
+    unresolved_pins_count: int
+    legacy_unstarted: bool
     status: RunStatus
     version: int
     steps_total: int
@@ -129,6 +134,40 @@ class ReconcileReport(BaseModel):
     run: Run
 
 
+class PreviewStep(BaseModel):
+    index: int = Field(ge=0)
+    section: str
+    title: str
+
+
+class FirstAction(BaseModel):
+    """The preview has no database step ids. Verify the selected wording before writing."""
+
+    kind: Literal["check", "activate", "pin"]
+    step: PreviewStep | None = None
+    text: str | None = Field(None, max_length=500)
+
+    def apply(self, conn: sqlite3.Connection, ctx: AccountContext, run: Run, now: str) -> Run:
+        step_id = None
+        if step := self.step:
+            if step.index >= len(run.steps) or (
+                run.steps[step.index].title,
+                run.steps[step.index].section,
+            ) != (step.title, step.section):
+                raise StalePreviewError("The guide changed. Check the updated step and try again.")
+            step_id = run.steps[step.index].id
+        if self.kind == "pin":
+            return add_pin_in(conn, ctx, run.id, self.text or "", step_id, run.version, now)[0]
+        if step_id is None:
+            raise ValidationFailedError("Select a step")
+        if self.kind == "check":
+            if self.step and run.steps[self.step.index].checked:
+                return run  # another window already ticked it and may have moved on
+            return set_step_checked_in(conn, ctx, run.id, step_id, True, run.version, now)
+        _touch(conn, run.id, now, active_step_id=step_id)
+        return get_run(conn, ctx, run.id)
+
+
 class RunEngine:
     def __init__(self, workspace: Database, clock: Clock = utcnow) -> None:
         self._db = workspace
@@ -145,7 +184,8 @@ class RunEngine:
         with self._db.read() as conn:
             rows = conn.execute(
                 f"{_SUMMARY_SQL} WHERE {_IS_OWN_RUN}{status}"
-                " ORDER BY r.status = 'active' DESC, r.updated_at DESC",
+                " ORDER BY r.status = 'active' DESC, r.legacy_unstarted, r.updated_at DESC,"
+                " r.rowid DESC",
                 (ctx.account.id,),
             )
             return [RunSummary(**dict(row)) for row in rows]
@@ -161,11 +201,37 @@ class RunEngine:
     # -- lifecycle
 
     def start(self, ctx: AccountContext, draft: RunDraft) -> Run:
-        """Begin a top-level run. The character's current run is paused, never discarded."""
         with self._db.write() as conn:
             ctx = load_context(conn, ctx.account.id)
-            run, _ = start_in(conn, ctx, draft, self.now)
-            return run
+            return start_in(conn, ctx, draft, self.now)
+
+    def track(
+        self,
+        ctx: AccountContext,
+        draft: RunDraft,
+        *,
+        parent_id: str | None,
+        expected_version: int | None,
+        allow_duplicate: bool,
+        action: FirstAction | None,
+    ) -> tuple[Run, bool]:
+        """Resolve the guide and apply the preview interaction in one write transaction."""
+        with self._db.write() as conn:
+            ctx = load_context(conn, ctx.account.id)
+            existing = None
+            if draft.target_entity and not allow_duplicate:
+                existing = find_open_in(conn, ctx, draft.module_id, draft.target_entity)
+            if existing:
+                run = get_run(conn, ctx, existing)
+            elif parent_id is not None:
+                if expected_version is None:
+                    raise ValidationFailedError("Linking a guide needs the parent's version")
+                run = push_detour_in(conn, ctx, parent_id, draft, expected_version, self.now)
+            else:
+                run = start_in(conn, ctx, draft, self.now)
+            if action:
+                run = action.apply(conn, ctx, run, self.now)
+            return run, existing is None
 
     def push_detour(
         self, ctx: AccountContext, parent_id: str, draft: RunDraft, expected_version: int
@@ -180,31 +246,48 @@ class RunEngine:
         expected_version: int,
         *,
         outcome: Literal["completed", "archived"] = "completed",
+        return_closed: bool = False,
     ) -> Run:
         """Close a run. Closing a detour pops back to its parent, which is returned."""
         with self._db.write() as conn:
-            return finish_in(conn, ctx, run_id, expected_version, outcome, self.now)
+            return finish_in(
+                conn, ctx, run_id, expected_version, outcome, self.now, return_closed=return_closed
+            )
 
-    def pause(self, ctx: AccountContext, run_id: str, expected_version: int) -> Run:
+    def keep_open(self, ctx: AccountContext, run_id: str, expected_version: int) -> Run:
+        """Compatibility for clients that still pause or resume a guide."""
+        with self._db.read() as conn:
+            return _open_for_update(conn, ctx, run_id, expected_version)
+
+    def restore(self, ctx: AccountContext, run_id: str, expected_version: int) -> Run:
         with self._db.write() as conn:
             run = _for_update(conn, ctx, run_id, expected_version)
-            if run.status != "active":
-                raise InvalidStateError("Only the active run can be paused")
-            _touch(conn, run_id, self.now, status="paused")
+            if run.status != "archived":
+                raise InvalidStateError("Only archived checklists can be restored")
+            if (
+                run.module_id == "quests"
+                and run.target_entity
+                and find_open_in(conn, ctx, run.module_id, run.target_entity)
+            ):
+                raise InvalidStateError(
+                    "This quest is already tracked. Stop tracking that copy first."
+                )
+            _touch(conn, run_id, self.now, status="active")
             return get_run(conn, ctx, run_id)
 
-    def resume(self, ctx: AccountContext, run_id: str, expected_version: int) -> Run:
+    def check_earlier(
+        self, ctx: AccountContext, run_id: str, step_id: str, expected_version: int
+    ) -> Run:
         with self._db.write() as conn:
-            run = _for_update(conn, ctx, run_id, expected_version)
-            if run.status != "paused":
-                raise InvalidStateError(f"A run that is {run.status} cannot be resumed")
-            if run.open_detour_id:
-                raise InvalidStateError(
-                    "This run is waiting on a detour; resume or pop that first",
-                    open_detour_id=run.open_detour_id,
-                )
-            _pause_active_run(conn, ctx, self.now)
-            _touch(conn, run_id, self.now, status="active")
+            run = _open_for_update(conn, ctx, run_id, expected_version)
+            index = _find_step(run, step_id)
+            now = self.now
+            conn.execute(
+                "UPDATE run_steps SET checked = 1, checked_at = ?"
+                " WHERE run_id = ? AND sort_order < ? AND NOT checked",
+                (now, run_id, index),
+            )
+            _touch(conn, run_id, now, active_step_id=step_id)
             return get_run(conn, ctx, run_id)
 
     # -- steps
@@ -226,7 +309,7 @@ class RunEngine:
         self, ctx: AccountContext, run_id: str, step_id: str, expected_version: int
     ) -> Run:
         with self._db.write() as conn:
-            run = _progress_for_update(conn, ctx, run_id, expected_version)
+            run = _open_for_update(conn, ctx, run_id, expected_version)
             _find_step(run, step_id)
             _touch(conn, run_id, self.now, active_step_id=step_id)
             return get_run(conn, ctx, run_id)
@@ -273,7 +356,7 @@ class RunEngine:
         """The run, if ``reconcile`` could change it now. Asked before the slow part, a
         download; ``reconcile`` itself checks again."""
         with self._db.read() as conn:
-            return _progress_for_update(conn, ctx, run_id, expected_version)
+            return _open_for_update(conn, ctx, run_id, expected_version)
 
     def reconcile(
         self,
@@ -289,7 +372,7 @@ class RunEngine:
         until the caller repeats the request with the ``approval`` from this report.
         """
         with self._db.write() as conn:
-            run = _progress_for_update(conn, ctx, run_id, expected_version)
+            run = _open_for_update(conn, ctx, run_id, expected_version)
             plan = _plan_reconciliation(run.steps, draft.steps)
             preview = PreviewApproval(
                 parser_version=draft.parser_version, preview_hash=_preview_hash(run, draft, plan)
@@ -319,12 +402,19 @@ class RunEngine:
 
 _SUMMARY_SQL = """
 SELECT r.id, r.module_id, r.title, r.target_entity, r.parent_run_id,
+       r.legacy_unstarted, parent.title AS parent_title,
+       step.title AS current_step_title, step.sort_order AS current_step_index,
+       (SELECT count(*) FROM run_pins p WHERE p.run_id = r.id
+          AND NOT p.resolved) AS unresolved_pins_count,
        r.status, r.version, r.created_at, r.updated_at,
        (SELECT c.id FROM runs c WHERE c.parent_run_id = r.id
-         AND c.status IN ('active', 'paused')) AS open_detour_id,
+         AND c.status IN ('active', 'paused')
+         ORDER BY c.updated_at DESC, c.rowid DESC LIMIT 1) AS open_detour_id,
        (SELECT count(*) FROM run_steps s WHERE s.run_id = r.id) AS steps_total,
        (SELECT count(*) FROM run_steps s WHERE s.run_id = r.id AND s.checked) AS steps_checked
 FROM runs r
+LEFT JOIN runs parent ON parent.id = r.parent_run_id
+LEFT JOIN run_steps step ON step.id = r.active_step_id AND step.run_id = r.id
 """
 _IS_OWN_RUN = "r.owner_type = 'account' AND r.owner_id = ?"
 
@@ -383,45 +473,20 @@ def get_run(conn: sqlite3.Connection, ctx: AccountContext, run_id: str) -> Run:
 def find_open_in(
     conn: sqlite3.Connection, ctx: AccountContext, module_id: str, target_entity: str
 ) -> str | None:
-    """The id of a run of this that is active or paused, the active one first."""
+    """Prefer a deliberate save over untouched legacy copies, then the most recent edit."""
     row = conn.execute(
-        f"SELECT r.id FROM runs r WHERE {_IS_OWN_RUN} AND r.module_id = ? AND r.target_entity = ?"
-        " AND r.status IN ('active', 'paused') ORDER BY r.status = 'active' DESC, r.rowid DESC",
+        f"SELECT r.id FROM runs r WHERE {_IS_OWN_RUN} AND r.module_id = ?"
+        " AND r.target_entity = ? COLLATE NOCASE"
+        " AND r.status IN ('active', 'paused')"
+        " ORDER BY r.legacy_unstarted, r.updated_at DESC, r.rowid DESC",
         (ctx.account.id, module_id, target_entity),
     ).fetchone()
     return row["id"] if row else None
 
 
-def start_in(
-    conn: sqlite3.Connection, ctx: AccountContext, draft: RunDraft, now: str
-) -> tuple[Run, str | None]:
-    """The new run, and the id of the one that was paused for it."""
-    paused_id = _pause_active_run(conn, ctx, now)
+def start_in(conn: sqlite3.Connection, ctx: AccountContext, draft: RunDraft, now: str) -> Run:
     run_id = _insert_run(conn, ctx, draft, parent_id=None, now=now)
-    return get_run(conn, ctx, run_id), paused_id
-
-
-def unstart_in(
-    conn: sqlite3.Connection,
-    ctx: AccountContext,
-    run_id: str,
-    paused_id: str | None,
-    expected_version: int,
-    now: str,
-) -> tuple[Run, str | None]:
-    """Puts away a run that nothing has been done in yet, and goes on with the one that was
-    paused for it, if that still can. Returns both; the second is an id."""
-    run = finish_in(conn, ctx, run_id, expected_version, "archived", now)
-    if paused_id is None:
-        return run, None
-    try:
-        paused = get_run(conn, ctx, paused_id)
-    except NotFoundError:
-        return run, None
-    if paused.status != "paused" or paused.open_detour_id:
-        return run, None  # it was closed meanwhile, or has a detour to come back from
-    _touch(conn, paused_id, now, status="active")
-    return run, paused_id
+    return get_run(conn, ctx, run_id)
 
 
 def push_detour_in(
@@ -432,11 +497,9 @@ def push_detour_in(
     expected_version: int,
     now: str,
 ) -> Run:
-    parent = _for_update(conn, ctx, parent_id, expected_version)
-    if parent.status != "active":
-        raise InvalidStateError("Detours can only be pushed from the active run")
-    # active_step_id is left alone: it is where popping returns to.
-    _touch(conn, parent_id, now, status="paused")
+    parent = _open_for_update(conn, ctx, parent_id, expected_version)
+    if parent.legacy_unstarted:
+        conn.execute("UPDATE runs SET legacy_unstarted = 0 WHERE id = ?", (parent_id,))
     run_id = _insert_run(conn, ctx, draft, parent_id=parent_id, now=now)
     return get_run(conn, ctx, run_id)
 
@@ -448,19 +511,13 @@ def finish_in(
     expected_version: int,
     outcome: Literal["completed", "archived"],
     now: str,
+    *,
+    return_closed: bool = False,
 ) -> Run:
     run = _open_for_update(conn, ctx, run_id, expected_version)
-    if run.open_detour_id:
-        raise InvalidStateError(
-            "Finish or abandon the open detour first", open_detour_id=run.open_detour_id
-        )
     _touch(conn, run_id, now, status=outcome)
-    if run.parent_run_id is None:
-        return get_run(conn, ctx, run_id)
-    # A detour closed from the paused list must not displace whatever is being played now.
-    if run.status == "active":
-        _touch(conn, run.parent_run_id, now, status="active")
-    return get_run(conn, ctx, run.parent_run_id)
+    # Keep returning the parent to legacy clients. Never change its cursor or reopen it.
+    return get_run(conn, ctx, run_id if return_closed else run.parent_run_id or run_id)
 
 
 def set_step_checked_in(
@@ -472,7 +529,7 @@ def set_step_checked_in(
     expected_version: int,
     now: str,
 ) -> Run:
-    run = _progress_for_update(conn, ctx, run_id, expected_version)
+    run = _open_for_update(conn, ctx, run_id, expected_version)
     index = _find_step(run, step_id)
     run.steps[index].checked = checked
     conn.execute(
@@ -515,7 +572,7 @@ def restore_step_in(
     expected_version: int,
     now: str,
 ) -> Run:
-    run = _progress_for_update(conn, ctx, run_id, expected_version)
+    run = _open_for_update(conn, ctx, run_id, expected_version)
     _find_step(run, before.step_id)
     conn.execute(
         "UPDATE run_steps SET checked = ?, checked_at = ? WHERE id = ?",
@@ -594,37 +651,13 @@ def _open_for_update(
     return run
 
 
-def _progress_for_update(
-    conn: sqlite3.Connection, ctx: AccountContext, run_id: str, expected_version: int
-) -> Run:
-    """For changes to steps or the cursor. While a detour is open the cursor is where it will
-    return to, so nothing may move it."""
-    run = _open_for_update(conn, ctx, run_id, expected_version)
-    if run.open_detour_id:
-        raise InvalidStateError(
-            "This run is waiting on a detour; finish or abandon that first",
-            open_detour_id=run.open_detour_id,
-        )
-    return run
-
-
 def _touch(conn: sqlite3.Connection, run_id: str, now: str, **columns: Any) -> None:
     assignments = "".join(f", {column} = ?" for column in columns)
     conn.execute(
-        f"UPDATE runs SET version = version + 1, updated_at = ?{assignments} WHERE id = ?",
+        "UPDATE runs SET legacy_unstarted = 0, version = version + 1,"
+        f" updated_at = ?{assignments} WHERE id = ?",
         (now, *columns.values(), run_id),
     )
-
-
-def _pause_active_run(conn: sqlite3.Connection, ctx: AccountContext, now: str) -> str | None:
-    row = conn.execute(
-        "SELECT id FROM runs WHERE owner_type = 'account' AND owner_id = ? AND status = 'active'",
-        (ctx.account.id,),
-    ).fetchone()
-    if row is None:
-        return None
-    _touch(conn, row["id"], now, status="paused")
-    return row["id"]
 
 
 def _insert_run(

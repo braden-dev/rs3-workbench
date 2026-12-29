@@ -91,8 +91,7 @@ class ThreadStore:
                 _thread(conn, ctx, thread_id)
                 earlier = _messages(conn, thread_id)
                 conn.execute(
-                    "UPDATE chat_threads SET run_id = coalesce(?, run_id), updated_at = ?"
-                    " WHERE id = ?",
+                    "UPDATE chat_threads SET run_id = ?, updated_at = ? WHERE id = ?",
                     (run_id, now, thread_id),
                 )
             message = ThreadMessage(id=str(uuid4()), role="user", content=question, created_at=now)

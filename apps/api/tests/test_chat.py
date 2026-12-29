@@ -742,7 +742,7 @@ def test_a_quest_can_be_started_and_put_away_again(player: Client, model: Script
     # Not before there is an answer that explains it.
     assert kinds(events)[-3:] == ["text_delta", "proposal", "done"]
     (proposal,) = answer_of(events)["proposals"]
-    assert proposal["summary"] == "Start Plague's End"
+    assert proposal["summary"] == "Track Plague's End"
     assert [r["id"] for r in player.get("/runs")] == [current["id"]]
 
     applied = player.post("/proposals/apply", **proposal)
@@ -750,31 +750,31 @@ def test_a_quest_can_be_started_and_put_away_again(player: Client, model: Script
     assert (run["title"], run["status"]) == ("Plague's End", "active")
     assert run["steps_total"] > 1
     assert player.get(f"/quests/runs/{run['id']}/prep")["quest_page"] == "Plague's End"
-    assert player.get(f"/runs/{current['id']}")["status"] == "paused"
+    assert player.get(f"/runs/{current['id']}")["status"] == "active"
     assert player.post("/proposals/apply", **proposal)["replayed"] is True
 
     undone = undo(player, applied)
-    assert undone["run_id"] == current["id"]
+    assert undone["run_id"] is None
     assert player.get(f"/runs/{current['id']}")["status"] == "active"
     assert player.get(f"/runs/{run['id']}")["status"] == "archived"
 
 
-@pytest.mark.parametrize("status", ["active", "paused"])
+@pytest.mark.parametrize("also_tracking", [True, False])
 def test_a_quest_that_was_started_since_is_not_started_again(
-    player: Client, model: ScriptedModel, status: str
+    player: Client, model: ScriptedModel, also_tracking: bool
 ) -> None:
     (proposal,) = answer_of(suggest(player, model, "Plague's End"))["proposals"]
     run = player.post("/quests/launch", 201, quest="Plague's End")
     step = run["steps"][0]["id"]
     player.put(f"/runs/{run['id']}/steps/{step}", checked=True, expected_version=run["version"])
-    if status == "paused":
+    if also_tracking:
         player.post("/runs", 201, title="Something else")
     before = player.get("/runs")
     error = player.post("/proposals/apply", 409, **proposal)["error"]
     assert error["code"] == "invalid_state"
     assert "already started Plague's End" in error["message"]
     assert player.get("/runs") == before
-    assert player.get(f"/runs/{run['id']}")["status"] == status
+    assert player.get(f"/runs/{run['id']}")["status"] == "active"
 
     # Nor was anything recorded: once that run is closed, the suggestion is as good as ever.
     version = player.get(f"/runs/{run['id']}")["version"]
@@ -806,7 +806,7 @@ def test_putting_a_quest_away_leaves_a_closed_run_closed(
 
 def test_only_what_can_be_started_is_suggested(player: Client, model: ScriptedModel) -> None:
     player.post("/quests/launch", 201, quest="Plague's End")
-    for quest, reason in (("Plague's End", "already is an open run"), ("Nonsense", "no saved")):
+    for quest, reason in (("Plague's End", "already in My quests"), ("Nonsense", "no saved")):
         assert answer_of(suggest(player, model, quest))["proposals"] == []
         assert reason in model.tool_results()[0]
 
@@ -1056,7 +1056,7 @@ def test_an_older_workspace_gets_the_tables_and_keeps_everything(
     assert player.get("/feedback") == {"open_count": 0, "reports": []}
     thread = chat(player, "Hello?", run_id="r")[0]["thread"]["id"]
     assert player.get(f"/chat/threads/{thread}")["thread"]["run_id"] == "r"
-    (backup,) = (tmp_path / "data" / "backups").glob("*-pre-v6-*.db")
+    (backup,) = (tmp_path / "data" / "backups").glob("*-pre-v7-*.db")
     with contextlib.closing(sqlite3.connect(backup)) as copy:
         assert copy.execute("SELECT count(*) FROM accounts").fetchone() == (1,)
 
@@ -1076,3 +1076,23 @@ def test_a_thread_outlives_its_run(tmp_path: Path) -> None:
         conn.execute("DELETE FROM runs")
         assert conn.execute("SELECT run_id FROM chat_threads").fetchone()[0] is None
     db.close()
+
+
+@pytest.mark.parametrize("page", [None, "Chef's Assistant"])
+def test_unselected_checklists_cannot_supply_context_or_proposals(
+    player: Client, model: ScriptedModel, page: str | None
+) -> None:
+    player.post("/runs", 201, title="Unrelated", steps=["Do something unrelated"])
+    model.calls(
+        ("get_current_run", {}),
+        ("propose_action", {"proposal_type": "add_pin", "payload": {"text": "Cake"}}),
+    )
+    model.says("Read the guide.")
+    result = answer_of(chat(player, "What's next?", run_id=None, quest_page=page))
+    assert result["proposals"] == []
+    assert "Unrelated" not in str(model.requests)
+    if page:
+        assert any(card["subject"] == page for card in result["cards"])
+        assert "First step:" in str(model.requests)
+    else:
+        assert not any(card["kind"] == "run" for card in result["cards"])

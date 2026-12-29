@@ -10,16 +10,33 @@ from pydantic import ValidationError
 from rs3_workbench.errors import WorkbenchError
 
 
+def _safe_text(value: object) -> str:
+    return str(value).encode("utf-8", "replace").decode("utf-8")
+
+
+def _safe_json(value: Any) -> Any:
+    if isinstance(value, str):
+        return _safe_text(value)
+    if isinstance(value, dict):
+        return {_safe_text(k): _safe_json(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_safe_json(item) for item in value]
+    return value
+
+
 def error_response(
     status: int, code: str, message: str, details: dict[str, Any] | None = None
 ) -> JSONResponse:
     return JSONResponse(
-        {"error": {"code": code, "message": message, "details": details or {}}}, status_code=status
+        {
+            "error": {
+                "code": _safe_text(code),
+                "message": _safe_text(message),
+                "details": _safe_json(details or {}),
+            }
+        },
+        status_code=status,
     )
-
-
-def _safe_text(value: object) -> str:
-    return str(value).encode("utf-8", "replace").decode("utf-8")
 
 
 def install_error_handlers(app: FastAPI) -> None:

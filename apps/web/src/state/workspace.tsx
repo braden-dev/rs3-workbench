@@ -30,12 +30,12 @@ export type Subject =
 interface WorkspaceState extends Navigation {
   tab: Tab;
   setTab: (tab: Tab) => void;
-  /** The run on screen, or null for the character's active one. */
+  /** Custom checklists and explicit copies use an id. Ordinary quest pages keep their identity when tracked. */
   runId: string | null;
   openRun: (runId: string | null) => void;
-  /** Looking for a quest while there is a run to go back to. */
-  isBrowsing: boolean;
-  setBrowsing: (isBrowsing: boolean) => void;
+  questPage: string | null;
+  neededFor: string | null;
+  openQuest: (page: string, neededFor?: string, copyId?: string) => void;
   /** How the quest list is sorted and filtered, which outlasts a look at another tab. */
   questView: QuestView;
   changeQuestView: (changes: Partial<QuestView>) => void;
@@ -112,7 +112,8 @@ function CharacterWorkspace({ children, selectedSkill, selectSkill }: {
   );
   const [asidePanel, showAsidePanel] = useState<AsidePanel>("lookup");
   const [isChatExpanded, setChatExpanded] = useState(false);
-  const [isBrowsing, setBrowsing] = useState(false);
+  const [questPage, setQuestPage] = useState<string | null>(null);
+  const [neededFor, setNeededFor] = useState<string | null>(null);
   const [questView, setQuestView] = useState(INITIAL_VIEW);
   const [selectedItem, setSelectedItem] = useState<string | null>(null);
   const [itemSearchText, setItemSearchText] = useState("");
@@ -128,7 +129,14 @@ function CharacterWorkspace({ children, selectedSkill, selectSkill }: {
   }, []);
   const openRun = useCallback((id: string | null) => {
     setRunId(id);
-    setBrowsing(false);
+    setQuestPage(null);
+    setNeededFor(null);
+    setTab("run");
+  }, [setTab]);
+  const openQuest = useCallback((page: string, parent?: string, copyId?: string) => {
+    setRunId(copyId ?? null);
+    setQuestPage(page);
+    setNeededFor(parent ?? null);
     setTab("run");
   }, [setTab]);
   const openItem = useCallback((name: string) => {
@@ -167,12 +175,13 @@ function CharacterWorkspace({ children, selectedSkill, selectSkill }: {
   const goBack = useCallback(() => setTrail((all) => all.slice(0, -1)), []);
   const closeInspector = useCallback(() => setTrail([]), []);
 
-  const { hasBack, hasForward, rememberRun, rememberSkill } = useNavigation(
-    { tab, runId, isBrowsing, questView, selectedSkill, selectedItem, itemSearchText },
+  const { hasBack, hasForward, rememberSkill } = useNavigation(
+    { tab, runId, questPage, neededFor, questView, selectedSkill, selectedItem, itemSearchText },
     useCallback((view) => {
       setTab(view.tab);
       setRunId(view.runId);
-      setBrowsing(view.isBrowsing);
+      setQuestPage(view.questPage);
+      setNeededFor(view.neededFor);
       setQuestView(view.questView);
       selectSkill(view.selectedSkill);
       setSelectedItem(view.selectedItem);
@@ -186,14 +195,14 @@ function CharacterWorkspace({ children, selectedSkill, selectSkill }: {
     () => ({
       hasBack,
       hasForward,
-      rememberRun,
       rememberSkill,
       tab,
       setTab,
       runId,
       openRun,
-      isBrowsing,
-      setBrowsing,
+      questPage,
+      neededFor,
+      openQuest,
       questView,
       changeQuestView,
       selectedSkill,
@@ -225,13 +234,14 @@ function CharacterWorkspace({ children, selectedSkill, selectSkill }: {
     [
       hasBack,
       hasForward,
-      rememberRun,
       rememberSkill,
       tab,
       setTab,
       runId,
       openRun,
-      isBrowsing,
+      questPage,
+      neededFor,
+      openQuest,
       questView,
       changeQuestView,
       selectedSkill,

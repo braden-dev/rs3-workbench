@@ -1,4 +1,4 @@
-import type { Run } from "../../api/client";
+import type { GuideView } from "../run/displayedRun";
 import { useAccount } from "../../state/account";
 import type { Subject } from "../../state/workspace";
 import { Icon, type IconName } from "../../ui/icons";
@@ -7,7 +7,7 @@ import { useGroups } from "../settings/groups";
 const MAX_STARTERS = 4;
 
 interface Props {
-  run: Run | null;
+  run: GuideView | null;
   /** What Lookup has open. */
   subject: Subject | null;
 }
@@ -44,7 +44,7 @@ export function Starters({ run, subject, onAsk }: Props & { onAsk: (question: st
     ...(subject && !item
       ? [`How do I get to ${nameOf(subject)}?`, `What is ${nameOf(subject)}?`]
       : []),
-    ...(run?.status === "active"
+    ...(run && run.steps_total > 0
       ? [`Where do I go for my next step in ${run.title}?`, `What do I still need for ${run.title}?`]
       : []),
     "What quest should I do next?",

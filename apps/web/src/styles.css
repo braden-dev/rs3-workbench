@@ -1442,10 +1442,106 @@ p.notice:has(.link) {
 
 /* Quests ---------------------------------------------------------------------------- */
 
+.tracking,
 .quests {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--gap);
+}
+
+.tracking > header {
+  align-items: center;
+}
+
+.tracking > header h2 { margin-inline-end: auto; }
+
+.my-quests {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(17rem, 100%), 1fr));
+  gap: 0.65rem;
+}
+
+.my-quests:empty { display: none; }
+.tracking details[open] summary { margin-bottom: var(--gap); }
+
+.my-quests button {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: start;
+  width: 100%;
+  height: 100%;
+  padding: 0.75rem 0.9rem;
+  background: var(--bg-surface);
+  border-radius: var(--radius);
+  text-align: start;
+}
+
+.my-quests progress { width: 100%; height: 0.28rem; }
+.card-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.card-line strong { flex: 1 1 8rem; }
+.card-line:last-child { margin-top: auto; }
+.card-line:first-child > span { color: var(--muted); font-size: 0.85rem; }
+.continue {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-inline-start: auto;
+  color: var(--gold);
+  font-size: 0.88rem;
+}
+
+.step-snippet {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.quest-switcher {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  overflow-x: auto;
+  padding: 0.2rem;
+  scrollbar-width: thin;
+}
+
+.quest-switcher button { flex: none; white-space: nowrap; }
+.quest-switcher > :first-child {
+  position: sticky;
+  left: 0;
+  background-color: var(--bg-canvas);
+  box-shadow: 0.4rem 0 0.4rem var(--bg-canvas);
+  color: var(--gold);
+}
+
+@media (max-width: 34rem) {
+  .quest-switcher { flex-wrap: wrap; max-height: 7.5rem; overflow-y: auto; }
+  .quest-switcher button { max-width: 100%; white-space: normal; }
+  .quest-switcher .filter { min-height: 2rem; }
+}
+
+.tracking-toast {
+  position: fixed;
+  z-index: 9;
+  bottom: 1rem;
+  left: 50%;
+  translate: -50% 0;
+  width: max-content;
+  max-width: 92vw;
+  padding: 0.55rem 1rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  box-shadow: 0 0.5rem 1.5rem rgb(0 0 0 / 0.45);
 }
 
 .stats {
@@ -1603,31 +1699,12 @@ p.notice:has(.link) {
   outline-offset: -2px;
 }
 
-/* What a quest with only subquests unfolds into. */
-.quest[aria-expanded="true"] {
-  background: var(--bg-elevated);
-}
-
-.quest-list .subquests {
-  padding: 0.35rem 0.8rem 0.7rem 3.7rem;
-  background: var(--bg-elevated);
-}
-
 .subquests header {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.2rem 0.75rem;
   margin-bottom: 0.35rem;
-}
-
-.subquests header p {
-  flex: 1 1 14rem;
-  color: var(--muted);
-}
-
-.subquests header .icon-button {
-  min-height: 1.75rem;
 }
 
 .subquests li {
@@ -1643,14 +1720,18 @@ p.notice:has(.link) {
 }
 
 .subquest-name {
-  flex: 1;
+  flex: 1 1 min(100%, 12rem);
   min-width: 0;
 }
 
 .subquests li button {
-  flex: none;
-  min-height: 1.9rem;
+  width: 100%;
+  flex-wrap: wrap;
+  justify-content: start;
+  text-align: start;
 }
+
+.subquest-name small { display: block; }
 
 .quest-rank {
   color: var(--muted);
@@ -1736,6 +1817,8 @@ p.notice:has(.link) {
   --tint: var(--emerald);
 }
 
+.state-tracked { --tint: var(--gold); }
+
 .state-started {
   --tint: var(--indigo);
 }
@@ -1794,7 +1877,7 @@ p.notice:has(.link) {
   }
 
   .quest {
-    grid-template-columns: 2.1rem minmax(0, 1fr) auto;
+    grid-template-columns: 2.1rem minmax(0, 1fr);
     gap: 0.5rem;
     padding-inline: 0.35rem 0.65rem;
   }
@@ -1803,8 +1886,12 @@ p.notice:has(.link) {
     flex: none;
   }
 
-  .quest-list .subquests {
-    padding-inline: 0.65rem;
+  .quest-side {
+    grid-column: 2;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.5rem;
+    align-items: center;
   }
 }
 
@@ -1826,24 +1913,6 @@ p.notice:has(.link) {
 /* Beside the title if there's room for both. */
 .run-head .progress {
   flex: 1 1 16rem;
-}
-
-.breadcrumbs ol {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.2rem 0;
-  color: var(--muted);
-  font-size: 0.9rem;
-}
-
-.breadcrumbs li + li::before {
-  margin-inline: 0.5rem;
-  color: var(--muted);
-  content: "›";
-}
-
-.breadcrumbs [aria-current] {
-  color: var(--text);
 }
 
 .current-step {
@@ -2804,21 +2873,7 @@ h3 > .wiki-link-icon,
   .report-dialog .segmented .icon { display: none; }
 }
 
-.replay {
-  flex-basis: 100%;
-  align-items: center;
-  margin: 0 0.75rem 0.7rem;
-  padding: 0.6rem;
-  background: var(--bg-input);
-  border-radius: var(--radius-small);
-}
-
-.replay span {
-  flex: 1 1 auto;
-}
-
-.completed-in-game,
-.replay span {
+.completed-in-game {
   color: var(--emerald);
 }
 

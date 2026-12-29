@@ -10,6 +10,12 @@ interface Release {
 
 export const releases: [Release, ...Release[]] = [
   {
+    version: "0.10.0",
+    Added: "Open any quest without starting a checklist. Tick a step, pin a reminder or choose Track quest to save it in My quests. Keep custom checklists there too.",
+    Improved: "Switch freely between quests and their prerequisites. Choose I’m here to jump ahead and mark earlier steps done. Stop tracking keeps your notes and progress available under Archived.",
+    Fixed: "Ask AI and Lookup follow the quest you’re viewing. Opening a guide on two devices reuses the same checklist.",
+  },
+  {
     version: "0.9.0",
     Added: "See which quests you still need in Before you go, Quest Browser, Skilling and Ask AI. Open a prerequisite in Quest Browser to plan a detour.",
     Improved: "Sync Wiki Data now refreshes quest prerequisites. Chat history opens as a searchable, date-grouped drawer (or sidebar when expanded) with pagination. Routine names are directly clickable to open their Wiki guide.",

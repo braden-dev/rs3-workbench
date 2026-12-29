@@ -131,7 +131,7 @@ def test_first_launch_of_an_unsaved_quest_fetches_it(
     player = boot().add_account("Main A")
     assert player.post("/quests/launch", 201, quest="Demon Slayer")["steps_total"] == 1
     asked = len(upstream.requests)
-    player.post("/quests/launch", 201, quest="Demon Slayer")
+    player.post("/quests/launch", 200, quest="Demon Slayer")
     assert len(upstream.requests) == asked  # from the cache this time
 
 

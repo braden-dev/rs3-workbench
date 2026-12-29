@@ -1,10 +1,11 @@
 import type { CSSProperties } from "react";
-import type { Run, RunStep } from "../../api/client";
+import type { GuideView } from "./displayedRun";
+import type { RunStep } from "../../api/client";
 import { Icon } from "../../ui/icons";
 import { stepDetail, stepImages, StepText } from "./StepText";
 
 interface Props {
-  run: Run;
+  run: GuideView;
   canEdit: boolean;
   onCheck: (step: RunStep, checked: boolean) => void;
   onActivate: (step: RunStep) => void;

@@ -1,22 +1,18 @@
 """P1: a parent's place is kept while a detour is open, and runs belong to one player."""
 
-import re
 from typing import Any
 
 import pytest
 
 from rs3_workbench.config import REPO_ROOT
-from rs3_workbench.core.accounts import AccountContext
-from rs3_workbench.core.runs import RunDraft
-from rs3_workbench.errors import InvalidStateError
-from tests.fakes import Client, FakeUpstream, ScriptedModel, add_shared, propose
+from tests.fakes import Client, ScriptedModel, add_shared, propose
 
 WEB = REPO_ROOT / "apps" / "web" / "src"
 
 
 @pytest.fixture
-def paused(player: Client) -> dict[str, Any]:
-    """A quest run that is waiting for a detour."""
+def linked(player: Client) -> dict[str, Any]:
+    """A quest run that is linked to a detour."""
     run = player.post("/quests/launch", 201, quest="Chef's Assistant")
     body = {"title": "Get a bucket", "steps": ["Buy it"], "expected_version": run["version"]}
     detour = player.post(f"/runs/{run['id']}/detours", 201, **body)
@@ -25,60 +21,34 @@ def paused(player: Client) -> dict[str, Any]:
     return run
 
 
-def test_a_waiting_parent_refuses_progress(
-    player: Client, paused: dict[str, Any], upstream: FakeUpstream
+def test_parent_and_siblings_keep_independent_places(
+    player: Client, linked: dict[str, Any]
 ) -> None:
-    asked = len(upstream.requests)
-    path, step = f"/runs/{paused['id']}", paused["steps"][5]["id"]
-    version = {"expected_version": paused["version"]}  # not merely stale
-    refusals = [
-        player.put(f"{path}/active-step", 409, step_id=step, **version),
-        player.put(f"{path}/steps/{step}", 409, checked=True, **version),
-        player.post(f"/quests{path}/refresh-guide", 409, **version),
-    ]
-    assert {r["error"]["code"] for r in refusals} == {"invalid_state"}
-    assert player.get(path) == paused
-    assert len(upstream.requests) == asked
-
-
-def test_a_detour_opened_during_a_refresh_wins(player: Client, upstream: FakeUpstream) -> None:
-    run = player.post("/quests/launch", 201, quest="Chef's Assistant")
-    services = player.http.app.state.services
-    ctx: AccountContext = services.accounts.context(player.account_id)
-    services.runs.push_detour(ctx, run["id"], RunDraft(module_id="core", title="D"), run["version"])
-    parent = player.get(f"/runs/{run['id']}")
-    with pytest.raises(InvalidStateError):
-        services.runs.reconcile(
-            ctx, run["id"], RunDraft(module_id="quests", title="Q"), parent["version"]
-        )
-    assert player.get(f"/runs/{run['id']}")["steps"] == run["steps"]
-
-
-def test_closing_the_detour_returns_to_the_same_step(
-    player: Client, paused: dict[str, Any]
-) -> None:
-    player.put(
-        f"/runs/{paused['id']}/active-step",
-        409,
-        step_id=paused["steps"][9]["id"],
-        expected_version=paused["version"],
+    path = f"/runs/{linked['id']}"
+    sibling = player.post(
+        f"{path}/detours", 201, title="Second", expected_version=linked["version"]
     )
-    detour = player.get(f"/runs/{paused['open_detour_id']}")
+    step = linked["steps"][5]["id"]
+    moved = player.put(f"{path}/active-step", step_id=step, expected_version=linked["version"])
+    marked = player.put(f"{path}/steps/{step}", checked=True, expected_version=moved["version"])
+    pinned = player.post(f"{path}/pins", 201, text="Bank", expected_version=marked["version"])
+    assert pinned["unresolved_pins_count"] == 1
+    assert pinned["current_step_index"] == 6
+    detour = player.get(f"/runs/{linked['open_detour_id']}")
+    assert detour["breadcrumbs"][-1]["active_step_title"] == pinned["current_step_title"]
     parent = player.post(f"/runs/{detour['id']}/finish", expected_version=detour["version"])
-    assert parent["id"] == paused["id"]
-    assert parent["active_step_id"] == paused["active_step_id"]
-    assert [s["checked"] for s in parent["steps"]] == [s["checked"] for s in paused["steps"]]
+    assert parent["active_step_id"] == pinned["active_step_id"]
+    assert parent["steps"] == pinned["steps"]
+    assert parent["open_detour_id"] == sibling["id"]
+    assert sibling["parent_title"] == linked["title"]
 
 
-def test_a_suggested_tick_is_refused_too(player: Client, model: ScriptedModel) -> None:
+def test_a_suggested_tick_still_works_on_a_parent(player: Client, model: ScriptedModel) -> None:
     run = player.post("/runs", 201, title="Plan", steps=["One", "Two"])
     proposal = propose(player, model, "set_step_checked", {"step_id": run["steps"][0]["id"]})
     player.post(f"/runs/{run['id']}/detours", 201, title="D", expected_version=run["version"])
-    parent = player.get(f"/runs/{run['id']}")
-    fresh = {**proposal, "id": "again", "expected_version": parent["version"]}
-    for attempt in (proposal, fresh):
-        player.post("/proposals/apply", 409, **attempt)
-    assert player.get(f"/runs/{run['id']}") == parent
+    player.post("/proposals/apply", **proposal)
+    assert player.get(f"/runs/{run['id']}")["steps_checked"] == 1
 
 
 def test_runs_cannot_be_shared(team: tuple[Client, Client]) -> None:
@@ -125,12 +95,11 @@ def test_ask_is_about_the_run_it_is_given(player: Client, model: ScriptedModel) 
 
 def test_one_selector_decides_which_run_is_on_screen() -> None:
     """The run tab, chat and item detours can't disagree if only one of them chooses."""
-    choosing = re.compile(r'\.status === "active"\)')
-    choosers = {
-        path.name
-        for path in WEB.rglob("*.ts*")
-        if choosing.search(path.read_text()) and "useRuns()" in path.read_text()
-    }
-    assert choosers == {"displayedRun.ts"}
-    for user in ("run/RunTab.tsx", "chat/Chat.tsx", "items/Acquisition.tsx"):
+    assert 'status === "active"' not in (WEB / "features/run/displayedRun.ts").read_text()
+    for user in (
+        "run/RunTab.tsx",
+        "chat/Chat.tsx",
+        "items/Acquisition.tsx",
+        "aside/QuickLookup.tsx",
+    ):
         assert "useDisplayedRun()" in (WEB / "features" / user).read_text(), user

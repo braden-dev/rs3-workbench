@@ -492,12 +492,12 @@ def test_a_checklist_that_was_kept_goes_once_what_replaced_it_is_removed(
     shaky.pages["Another quest/Quick guide"] = (99, guide)
     lead_to(shaky, f"{SHAKY}/Quick guide", "Another quest")
     assert any(SHAKY in warning for warning in sync_wiki(client).warnings)
-    assert player.post("/quests/launch", 201, quest=SHAKY)["steps_total"] == 1
+    assert player.post("/quests/launch", 200, quest=SHAKY)["steps_total"] == 1
 
     remove_another(client)
     refused = player.post("/quests/launch", 404, quest=SHAKY)
     assert refused["error"]["message"] == "Another quest was removed from the game"
-    assert len(player.get("/runs")) == 2
+    assert len(player.get("/runs")) == 1
 
 
 @pytest.mark.parametrize("guide", [STEPS, WITHDRAWN])
@@ -535,13 +535,13 @@ def test_a_checklist_kept_by_a_refresh_goes_once_what_replaced_it_is_removed(
     shaky.pages["Another quest/Quick guide"] = (99, guide)
     lead_to(shaky, f"{SHAKY}/Quick guide", "Another quest")
     assert "no checklist" in refresh(player, run, 404)["error"]["message"]
-    assert player.post("/quests/launch", 201, quest=SHAKY)["steps_total"] == 1
+    assert player.post("/quests/launch", 200, quest=SHAKY)["steps_total"] == 1
 
     remove_another(client)
     shaky.fail_when = "titles"  # it is known without the wiki
     refused = player.post("/quests/launch", 404, quest=SHAKY)
     assert refused["error"]["message"] == "Another quest was removed from the game"
-    assert len(player.get("/runs")) == 2
+    assert len(player.get("/runs")) == 1
 
 
 def test_a_refresh_notices_a_removed_quest_although_there_is_no_guide_any_more(
@@ -569,17 +569,17 @@ def test_a_checklist_outlasts_its_guide_until_its_quest_is_removed(
     lead_to(shaky, SHAKY, "Another quest")
     source = shaky.pages.pop(f"{SHAKY}/Quick guide")
     assert "no quick guide" in refresh(player, run, 404)["error"]["message"]
-    player.post("/quests/launch", 201, quest=SHAKY)
+    player.post("/quests/launch", 200, quest=SHAKY)
     remove_another(client)
     player.post("/quests/launch", 404, quest=SHAKY)
 
     # A wiki that can't be reached says nothing about the quest.
     del shaky.redirects[SHAKY]
     shaky.pages[f"{SHAKY}/Quick guide"] = source
-    run = player.post("/quests/launch", 201, quest=SHAKY)
+    run = player.post("/quests/launch", 200, quest=SHAKY)
     shaky.fail_when = "titles"
     assert refresh(player, run, 502)["error"]["code"] == "upstream_error"
-    player.post("/quests/launch", 201, quest=SHAKY)
+    player.post("/quests/launch", 200, quest=SHAKY)
 
 
 def test_a_refresh_leaves_no_copy_under_the_name_a_quest_had_before(

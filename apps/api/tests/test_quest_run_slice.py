@@ -55,9 +55,9 @@ def test_quest_from_launch_through_detour_and_back(player: Client) -> None:
     )
     assert [crumb["title"] for crumb in detour["breadcrumbs"]] == [QUEST]
     assert detour["breadcrumbs"][0]["active_step_title"] == run["steps"][2]["title"]
-    paused = player.get(f"/runs/{run['id']}")
-    assert paused["status"] == "paused"
-    assert paused["open_detour_id"] == detour["id"]
+    parent = player.get(f"/runs/{run['id']}")
+    assert parent["status"] == "active"
+    assert parent["open_detour_id"] == detour["id"]
 
     back = player.post(f"/runs/{detour['id']}/finish", expected_version=detour["version"])
     assert back["id"] == run["id"]
@@ -119,29 +119,27 @@ def _boot_with_empty_knowledge(boot: Callable[..., Client], tmp_path: Any) -> Cl
     return boot()
 
 
-def test_one_active_run_and_paused_runs_resume(player: Client) -> None:
+def test_legacy_pause_and_resume_leave_every_guide_editable(player: Client) -> None:
     quest = launch(player)
     other = player.post("/runs", 201, title="Shopping", steps=["Buy buckets"])
-    statuses = {run["id"]: run["status"] for run in player.get("/runs")}
-    assert statuses == {quest["id"]: "paused", other["id"]: "active"}
-
-    quest = player.get(f"/runs/{quest['id']}")
-    resumed = player.post(f"/runs/{quest['id']}/resume", expected_version=quest["version"])
-    assert resumed["status"] == "active"
-    assert player.get(f"/runs/{other['id']}")["status"] == "paused"
+    for action in ("pause", "resume"):
+        assert (
+            player.post(f"/runs/{quest['id']}/{action}", expected_version=quest["version"]) == quest
+        )
+        assert player.get(f"/runs/{other['id']}") == other
 
 
-def test_parent_waits_for_its_detour(player: Client) -> None:
+@pytest.mark.parametrize("outcome", ["completed", "archived"])
+def test_parent_can_close_first(player: Client, outcome: str) -> None:
     run = launch(player)
     detour = player.post(
         f"/runs/{run['id']}/detours", 201, title="Bank", expected_version=run["version"]
     )
-    parent = player.get(f"/runs/{run['id']}")
-    for action in ("resume", "finish"):
-        error = player.post(f"/runs/{run['id']}/{action}", 409, expected_version=parent["version"])[
-            "error"
-        ]
-        assert error["details"]["open_detour_id"] == detour["id"]
+    player.post(f"/runs/{run['id']}/finish", expected_version=run["version"], outcome=outcome)
+    assert player.get(f"/runs/{detour['id']}")["status"] == "active"
+    parent = player.post(f"/runs/{detour['id']}/finish", expected_version=detour["version"])
+    assert parent["status"] == outcome
+    assert player.get("/runs") == []
 
 
 def test_nested_detours_pop_one_level_at_a_time(player: Client) -> None:
@@ -208,3 +206,118 @@ def test_prep_is_account_aware(client: Client) -> None:
     assert free.get("/quests/prep", quest="Plague's End")["status"] == "unmet"
     hardcore = client.add_account("Hard A", "hardcore_ironman")
     assert hardcore.get("/quests/prep", quest="Plague's End")["warn_combat"] is True
+
+
+def test_launch_reuses_the_snapshot_and_applies_the_first_action(player: Client) -> None:
+    guide = player.get("/quests/guide", quest=QUEST)
+    player.get("/quests/prep", quest=QUEST)
+    assert player.get("/runs") == []
+    first = guide["steps"][0]
+    step = {"index": 0, "section": first["section"], "title": first["title"]}
+    player.post(
+        "/quests/launch",
+        409,
+        quest=QUEST,
+        initial_action={"kind": "check", "step": {**step, "title": "different step"}},
+    )
+    assert player.get("/runs") == []
+    run = launch(player, initial_action={"kind": "check", "step": step})
+    assert run["steps_checked"] == 1
+    assert not run["legacy_unstarted"]
+    assert player.post("/quests/launch", 200, quest=QUEST) == run
+    pinned = player.post(
+        "/quests/launch",
+        200,
+        quest=QUEST,
+        initial_action={"kind": "pin", "step": step, "text": "Cake"},
+    )
+    assert pinned["pins"][0]["trigger_step_id"] == run["steps"][0]["id"]
+    assert pinned["id"] == run["id"]
+    assert len(player.get("/runs")) == 1
+    assert launch(player, allow_duplicate=True)["id"] != run["id"]
+
+
+def test_earlier_steps_and_versioned_archive_round_trip(player: Client) -> None:
+    run = launch(player)
+    dest = run["steps"][6]["id"]
+    path = f"/runs/{run['id']}"
+    run = player.post(f"{path}/pins", 201, text="Keep this", expected_version=run["version"])
+    earlier = player.post(f"{path}/check-earlier", step_id=dest, expected_version=run["version"])
+    assert earlier["version"] == run["version"] + 1
+    assert earlier["active_step_id"] == dest
+    assert [step["checked"] for step in earlier["steps"]] == [True] * 6 + [False] * 12
+    player.post(f"{path}/check-earlier", 409, step_id=dest, expected_version=run["version"])
+    archived = player.post(
+        f"{path}/finish", outcome="archived", expected_version=earlier["version"]
+    )
+    assert player.get("/runs") == []
+    player.post(f"{path}/restore", 409, expected_version=earlier["version"])
+    player.add_account("Another").post(f"{path}/restore", 404, expected_version=archived["version"])
+    restored = player.post(f"{path}/restore", expected_version=archived["version"])
+    for field in ("steps", "pins", "active_step_id", "status"):
+        assert restored[field] == earlier[field]
+    assert restored["version"] == archived["version"] + 1
+    player.post(f"{path}/restore", 409, expected_version=restored["version"])
+
+
+def test_concurrent_launches_share_one_checklist(player: Client) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    player.get("/quests/guide", quest=QUEST)
+
+    def track(_: int) -> tuple[int, str]:
+        result = player.http.post(
+            "/api/quests/launch", params={"account_id": player.account_id}, json={"quest": QUEST}
+        )
+        return result.status_code, result.json()["id"]
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = list(pool.map(track, range(4)))
+    assert sorted(status for status, _ in results) == [200, 200, 200, 201]
+    assert len({run_id for _, run_id in results}) == 1
+
+
+def test_a_second_preview_tick_does_not_rewind_a_checklist(player: Client) -> None:
+    run = launch(player)
+    first = run["steps"][0]
+    step = {"index": 0, "section": first["section"], "title": first["title"]}
+    advanced = check(player, check(player, run, 0), 1)
+    assert (
+        player.post(
+            "/quests/launch", 200, quest=QUEST, initial_action={"kind": "check", "step": step}
+        )
+        == advanced
+    )
+
+
+def test_first_cursor_move_can_link_a_guide_and_undo_an_archive(player: Client) -> None:
+    parent = player.post("/runs", 201, title="Plan")
+    step = player.get("/quests/guide", quest=QUEST)["steps"][4]
+    run = launch(
+        player,
+        parent_run_id=parent["id"],
+        expected_version=parent["version"],
+        initial_action={
+            "kind": "activate",
+            "step": {"index": 4, "section": step["section"], "title": step["title"]},
+        },
+    )
+    assert run["current_step_index"] == 4
+    path = f"/runs/{run['id']}"
+    archived = player.post(
+        f"{path}/finish", outcome="archived", expected_version=run["version"], return_closed=True
+    )
+    assert archived["id"] == run["id"]
+    restored = player.post(f"{path}/restore", expected_version=archived["version"])
+    assert restored["current_step_index"] == 4
+    assert restored["parent_title"] == parent["title"]
+    assert player.get(f"/runs/{parent['id']}")["version"] == parent["version"]
+
+
+def test_surrogate_step_ids_return_422_not_500(player: Client) -> None:
+    run = launch(player)
+    path = f"/runs/{run['id']}"
+    headers = {"Content-Type": "application/json"}
+    body = f'{{"expected_version": {run["version"]}, "step_id": "\\ud800"}}'
+    player.request("POST", f"{path}/check-earlier", 422, headers=headers, content=body)
+    player.request("PUT", f"{path}/active-step", 422, headers=headers, content=body)

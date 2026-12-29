@@ -29,7 +29,7 @@ interface Turn {
 }
 
 /** What a question is about, besides what it says. */
-export type Context = Pick<ChatRequest, "run_id" | "lookup_subject">;
+export type Context = Pick<ChatRequest, "run_id" | "quest_page" | "lookup_subject">;
 
 export const STOPPED = "Stopped before it was finished";
 /** The server still checks what there was of an answer after it was stopped. */
@@ -130,7 +130,7 @@ export function useChat() {
         const result = await data(
           api.POST("/api/ask", {
             params: { query: { account_id } },
-            body: { question: body.message, run_id: body.run_id },
+            body: { question: body.message, run_id: body.run_id, quest_page: body.quest_page },
             signal,
           }),
         );

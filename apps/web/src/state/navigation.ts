@@ -5,7 +5,8 @@ import type { Tab } from "./workspace";
 interface View {
   tab: Tab;
   runId: string | null;
-  isBrowsing: boolean;
+  questPage: string | null;
+  neededFor: string | null;
   questView: QuestView;
   selectedSkill: string | null;
   selectedItem: string | null;
@@ -15,7 +16,6 @@ interface View {
 export interface Navigation {
   hasBack: boolean;
   hasForward: boolean;
-  rememberRun: (id: string | null) => void;
   rememberSkill: (skill: string) => void;
 }
 
@@ -25,14 +25,11 @@ export function useNavigation(view: View, restore: (view: View) => void): Naviga
   const [session] = useState(() => crypto.getRandomValues(new Uint32Array(4)).join("-"));
   const stack = useRef<{ views: View[]; index: number }>({ views: [], index: 0 });
   const [buttons, setButtons] = useState({ hasBack: false, hasForward: false });
-  const active = useRef<string | null>(null);
   const defaultSkill = useRef<string | null>(null);
   const rememberSkill = useCallback((skill: string) => { defaultSkill.current = skill; }, []);
-  const rememberRun = useCallback((id: string | null) => { active.current = id; }, []);
-  // Pin the actual run/skill before leaving a view that used an automatic selection.
+  // Pin the actual skill before leaving a view that used an automatic selection.
   const resolved = useCallback((entry: View) => ({
     ...entry,
-    runId: entry.runId ?? (entry.tab === "run" ? active.current : null),
     selectedSkill: entry.selectedSkill ?? (entry.tab === "skilling" ? defaultSkill.current : null),
   }), []);
   const syncButtons = useCallback(() => {
@@ -52,7 +49,8 @@ export function useNavigation(view: View, restore: (view: View) => void): Naviga
     // current entry, so Back never has to undo a search character by character.
     const previous = resolved(old);
     const next = resolved(view);
-    if (previous.tab === next.tab && previous.runId === next.runId && previous.isBrowsing === next.isBrowsing
+    if (previous.tab === next.tab && previous.runId === next.runId
+      && previous.questPage === next.questPage && previous.neededFor === next.neededFor
       && previous.selectedSkill === next.selectedSkill && previous.selectedItem === next.selectedItem) {
       views[index] = view;
       return;
@@ -116,5 +114,5 @@ export function useNavigation(view: View, restore: (view: View) => void): Naviga
       window.removeEventListener("mouseup", mouse);
     };
   }, [restore, session, syncButtons, resolved]);
-  return { ...buttons, rememberRun, rememberSkill };
+  return { ...buttons, rememberSkill };
 }

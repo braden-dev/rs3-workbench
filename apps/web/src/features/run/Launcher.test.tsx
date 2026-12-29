@@ -25,6 +25,8 @@ const server = vi.hoisted(() => {
     const key = `${request.method} ${new URL(request.url).pathname}`;
     const text = await request.text();
     server.sent.push({ request: key, body: text ? JSON.parse(text) : null });
+    const response = server.answers[key];
+    if (response instanceof Response) return response.clone();
     if (key in server.answers) return Response.json(server.answers[key]);
     return Response.json({ error: { code: "not_found", message: "No such thing" } }, { status: 404 });
   };
@@ -332,46 +334,35 @@ test("the order's blind spot is mentioned to ironmen only", async () => {
   expect(screen.queryByText(/no Grand Exchange/)).toBeNull();
 });
 
-test("a name that matches nothing can be looked up, or started as a plain run", async () => {
+test("custom checklists accept a name and steps independently of the catalogue", async () => {
   show();
   await waitFor(() => expect(listed()).toHaveLength(6));
   search("Clue scroll");
   await screen.findByRole("button", { name: /Look for a .Clue scroll. guide on the wiki/ });
   server.answers["POST /api/runs"] = RUN;
-  click(/Start .Clue scroll. as a plain run/);
+  click("+ Custom checklist");
+  fireEvent.change(screen.getByLabelText(/Steps, one per line/), { target: { value: "Bank\nDig" } });
+  click("Create checklist");
   await waitFor(() =>
-    expect(requests("POST /api/runs").map((r) => r.body)).toEqual([{ title: "Clue scroll", steps: [] }]),
+    expect(requests("POST /api/runs").map((r) => r.body)).toEqual([{ title: "Clue scroll", steps: ["Bank", "Dig"] }]),
   );
 });
 
-test("a run can still be started by name when the quests can't be loaded", async () => {
-  show();
+test("the catalogue and tracked guides are both available without a selection", async () => {
+  const run = { ...RUN, module_id: "quests", target_entity: RUN.title, current_step_title: "Talk to Edmond" };
+  const old = { ...run, id: "old", legacy_unstarted: true, title: "Untouched", target_entity: "Untouched" };
+  show({ runs: [run, old], run });
   await waitFor(() => expect(listed()).toHaveLength(6));
-  cleanup();
-  show({ quests: undefined });
-  delete server.answers["GET /api/quests"];
-  await screen.findByText("No such thing");
-  search("Clue scroll");
-  await screen.findByRole("button", { name: /as a plain run/ });
-});
-
-test("with a run going, quests are a tap away and one can be a detour from it", async () => {
-  show({ runs: [RUN] });
+  expect(screen.getByText("Not started (1)").closest("details")?.open).toBe(false);
+  expect(screen.getByText("Tracked · 0/2")).toBeTruthy();
+  expect(requests("GET /api/runs/run-1")).toHaveLength(0);
+  click(/Plague City.*Ready/);
   await screen.findByRole("heading", { name: "Plague City" });
-  expect(button("Active Run").getAttribute("aria-pressed")).toBe("true");
-  expect(listed()).toEqual([]);
-  click("Browse Quests");
-  await waitFor(() => expect(listed()).toHaveLength(6));
-  fireEvent.click(screen.getByRole("checkbox", { name: /As detour from Plague City/ }));
-  server.answers["POST /api/quests/launch"] = RUN;
-  click(/A Soul's Bane/);
-  await waitFor(() =>
-    expect(requests("POST /api/quests/launch").map((r) => r.body)).toEqual([
-      { quest: "A Soul's Bane", parent_run_id: "run-1", expected_version: 7 },
-    ]),
-  );
-  await screen.findByRole("heading", { name: "Plague City" }); // back at the run it answered with
-  expect(button("Active Run").getAttribute("aria-pressed")).toBe("true");
+  expect(requests("GET /api/quests/guide")).toHaveLength(0);
+  expect(launches()).toEqual([]);
+  expect(button("Guide options")).toBeTruthy();
+  click("All quests");
+  await screen.findByText("My quests");
 });
 
 // ---------------------------------------------------------- quests that are only subquests
@@ -402,62 +393,24 @@ const picker = () => screen.getByRole("region", { name: `Subquests of ${DOD}` })
 const row = () => screen.getByRole("button", { name: /^Dimension of Disaster(?!:)/ });
 const launches = () => requests("POST /api/quests/launch").map((r) => r.body);
 
-test("a quest that is only subquests offers those, below its own row", async () => {
-  server.answers["POST /api/quests/launch"] = HUB;
-  show({ quests: WITH_HUB });
+test("a multipart page shows status and tracking and opens a completed part read-only", async () => {
+  server.answers["GET /api/quests/guide"] = { ...HUB, steps: [] };
+  const demon = { ...RUN, module_id: "quests", target_entity: DOD + ": Demon Slayer", title: "Demon Slayer" };
+  show({ quests: WITH_HUB, runs: [demon] });
   await waitFor(() => expect(listed()).toHaveLength(9));
   fireEvent.click(row());
   await screen.findByRole("region", { name: `Subquests of ${DOD}` });
-  expect(picker().closest("li")!.contains(row())).toBe(true);
-  expect(row().getAttribute("aria-expanded")).toBe("true");
-  expect(document.querySelector(".toast")).toBeNull();
-  const parts = within(picker()).getAllByRole("listitem").map((item) => item.textContent);
-  expect(parts).toEqual([
-    "Coin of the RealmDoneStart run",
-    "Demon SlayerLockedStart run",
-    "Curse of ArravStart run", // not in the catalogue, so nothing is known of it
-  ]);
-  const overview = within(picker()).getByRole<HTMLAnchorElement>("link", { name: "Wiki overview" });
-  expect(overview.href).toBe(HUB.url);
-  click("Start run: Coin of the Realm");
-  expect(within(picker()).getByText("Start guide run anyway")).toBeTruthy();
-  expect(launches()).toHaveLength(1);
-
-  // Pressing the row again folds it, and asks nobody anything.
-  fireEvent.click(row());
-  expect(screen.queryByRole("region", { name: /^Subquests/ })).toBeNull();
-  expect(row().getAttribute("aria-expanded")).toBeNull();
-  expect(launches()).toHaveLength(1);
-});
-
-test("a subquest is started with one click, as a detour if that is asked for", async () => {
-  server.answers["POST /api/quests/launch"] = HUB;
-  show({ quests: WITH_HUB, runs: [RUN] });
-  await screen.findByRole("heading", { name: "Plague City" });
-  click("Browse Quests");
-  await waitFor(() => expect(listed()).toHaveLength(9));
-  fireEvent.click(row());
-  await screen.findByRole("region", { name: `Subquests of ${DOD}` });
-  fireEvent.click(screen.getByRole("checkbox", { name: /As detour from Plague City/ }));
-  server.answers["POST /api/quests/launch"] = RUN;
-  click("Start run: Curse of Arrav");
-  await screen.findByRole("heading", { name: "Plague City" });
-  expect(launches()).toEqual([
-    { quest: DOD, parent_run_id: null, expected_version: null },
-    { quest: `${DOD}: Curse of Arrav`, parent_run_id: "run-1", expected_version: 7 },
-  ]);
-  expect(button("Active Run").getAttribute("aria-pressed")).toBe("true");
-});
-
-test("a quest looked up by name can turn out to be only subquests too", async () => {
-  server.answers["POST /api/quests/launch"] = HUB;
-  show();
-  await waitFor(() => expect(listed()).toHaveLength(6));
-  search("dimension of disaster");
-  fireEvent.click(await screen.findByRole("button", { name: /guide on the wiki/ }));
-  await screen.findByRole("region", { name: `Subquests of ${DOD}` });
-  click("Close subquests");
-  expect(screen.queryByRole("region", { name: /^Subquests/ })).toBeNull();
+  expect(within(picker()).getByText("Tracked · 0/2")).toBeTruthy();
+  expect(within(picker()).getByText("Needs 1,000 pieces of eight")).toBeTruthy();
+  expect(within(picker()).getByText("Completed")).toBeTruthy();
+  const page = DOD + ": Coin of the Realm";
+  server.answers["GET /api/quests/guide"] = { quest_page: page, steps: RUN.steps };
+  click(/Coin of the Realm/);
+  await screen.findByText("Completed in-game");
+  expect(launches()).toEqual([]);
+  click("Demon Slayer 0/2");
+  await screen.findByRole("button", { name: "Guide options" });
+  expect(requests("GET /api/runs/run-1")).toHaveLength(1);
 });
 
 test("the five workspace tabs keep the quest filters when switching", async () => {
@@ -465,10 +418,10 @@ test("the five workspace tabs keep the quest filters when switching", async () =
   await waitFor(() => expect(listed()).toHaveLength(6));
   const tabs = screen.getByRole("navigation", { name: "Workspace" });
   expect([...tabs.querySelectorAll("[data-tab]:not(.aside-toggle)")].map((el) => el.textContent))
-    .toEqual(["Quests & Run", "Skilling", "Items", "Routines", "Settings"]);
+    .toEqual(["Quests", "Skilling", "Items", "Routines", "Settings"]);
   const open = (name: string) => fireEvent.click(within(tabs).getByRole("button", { name }));
   const current = () => tabs.querySelector("[aria-current=page]")?.textContent;
-  expect(current()).toBe("Quests & Run");
+  expect(current()).toBe("Quests");
   click("Hide completed");
 
   open("Items");
@@ -481,28 +434,12 @@ test("the five workspace tabs keep the quest filters when switching", async () =
   expect(screen.queryByRole("heading", { name: "Daily" })).toBeNull();
   expect(current()).toBe("Settings");
 
-  open("Quests & Run");
+  open("Quests");
   await waitFor(() => expect(listed()).toHaveLength(5)); // filtered as it was left
 });
 
-test("leaving the quest browser while completed-quest options are open survives Promise-returning scrollIntoView", async () => {
-  const original = Element.prototype.scrollIntoView;
-  Element.prototype.scrollIntoView = (() => Promise.resolve()) as unknown as typeof original;
-  try {
-    show();
-    await waitFor(() => expect(listed()).toHaveLength(6));
-    fireEvent.click(button(/Cook's Assistant/));
-    expect(screen.getByText(/Already completed on/)).toBeTruthy();
-    const tabs = screen.getByRole("navigation", { name: "Workspace" });
-    fireEvent.click(within(tabs).getByRole("button", { name: "Routines" }));
-    await screen.findByRole("heading", { name: "Daily" });
-  } finally {
-    Element.prototype.scrollIntoView = original;
-  }
-});
-
-test("an unmet prerequisite opens its Wiki page in Quest Browser without starting a run", async () => {
-  const run = { ...RUN, title: "Biohazard", module_id: "quests" };
+test("a prerequisite preview points back and saves only on the first interaction", async () => {
+  const run = { ...RUN, title: "Biohazard", target_entity: "Biohazard", module_id: "quests" };
   server.answers["GET /api/quests/runs/run-1/prep"] = {
     quest_page: run.title, start: "", difficulty: "Novice", length: "Short",
     url: "https://runescape.wiki/w/Biohazard", status: "unmet",
@@ -513,11 +450,112 @@ test("an unmet prerequisite opens its Wiki page in Quest Browser without startin
     items: [], kills: [], recommended: [], sections: [],
   };
   const target = quest("Plague City", { page: "Plague City (quest)", progress: "STARTED" });
+  server.answers["GET /api/quests/guide"] = { quest_page: target.page, steps: RUN.steps };
   show({ runs: [run], run, quests: [target, quest("Biohazard")] });
-  const find = await screen.findByRole("button", { name: "Find Plague City (in progress) in Quest Browser" });
-  expect(screen.queryByRole("button", { name: "Find Bar Crawl in Quest Browser" })).toBeNull();
+  fireEvent.click(await screen.findByText("Continue"));
+  const find = await screen.findByRole("button", { name: "Open Plague City (in progress)" });
+  expect(screen.queryByRole("button", { name: "Open Bar Crawl" })).toBeNull();
   fireEvent.click(find);
-  await waitFor(() => expect(listed()).toEqual(["Plague City"]));
-  expect(screen.getByRole("checkbox", { name: /As detour from Biohazard/ })).toBeTruthy();
+  await screen.findByRole("heading", { name: target.page });
+  expect(button(/Back to Biohazard/)).toBeTruthy();
   expect(launches()).toEqual([]);
+  expect(requests("GET /api/quests/prep")).toHaveLength(1);
+  const child = {
+    ...RUN, id: "child", title: target.page, target_entity: target.page, module_id: "quests",
+    parent_run_id: run.id, parent_title: run.title, active_step_id: "s2", steps_checked: 1,
+    steps: RUN.steps.map((step) => ({ ...step, checked: step.id === "s1" })),
+  };
+  server.answers["GET /api/runs/child"] = child;
+  server.answers["GET /api/runs"] = [child, run];
+  server.answers["POST /api/quests/launch"] = Response.json(child, { status: 201 });
+  click("Done, next step");
+  await screen.findByText("Step 2 of 2");
+  await waitFor(() => expect(launches()).toEqual([{
+    quest: target.page, parent_run_id: run.id, expected_version: run.version, allow_duplicate: false,
+    initial_action: { kind: "check", step: { index: 0, section: "Start", title: "Talk to Edmond" } },
+  }]));
+  click(/Back to Biohazard/);
+  await screen.findByRole("heading", { name: run.title });
+});
+
+test.each(["Track quest", "I’m here", "Pin a reminder", "check"])("a preview saves once on %s", async (action) => {
+  const run = { ...RUN, module_id: "quests", target_entity: RUN.title, active_step_id: "s2" };
+  server.answers["GET /api/quests/guide"] = { quest_page: run.title, steps: run.steps };
+  server.answers["POST /api/quests/launch"] = new Response(JSON.stringify(run), {
+    status: 201, headers: { "Content-Type": "application/json" },
+  });
+  show({ run });
+  await waitFor(() => expect(listed()).toHaveLength(6));
+  click(/Plague City/);
+  await screen.findByRole("button", { name: "Track quest" });
+  expect(launches()).toEqual([]);
+  server.answers["GET /api/runs"] = [run];
+  if (action === "check") fireEvent.click(screen.getByRole("checkbox", { name: "Talk to Edmond" }));
+  else click(action);
+  if (action === "Pin a reminder") {
+    expect(launches()).toEqual([]);
+    fireEvent.change(screen.getByLabelText("Reminder"), { target: { value: "Buy rope" } });
+    click("Pin it");
+  }
+  await screen.findByRole("button", { name: "Guide options" });
+  expect(launches()).toHaveLength(1);
+  if (action === "I’m here") expect(launches()[0]).toMatchObject({ initial_action: { kind: "activate", step: { index: 1 } } });
+  if (action === "Pin a reminder") expect(launches()[0]).toMatchObject({ initial_action: { kind: "pin", text: "Buy rope" } });
+  expect(button("Mark earlier steps done")).toBeTruthy();
+  server.answers["GET /api/runs"] = [];
+  server.answers["POST /api/runs/run-1/finish"] = { ...run, version: 8, status: "archived" };
+  click("Undo");
+  await screen.findByRole("button", { name: "Track quest" });
+  await waitFor(() => expect(requests("POST /api/runs/run-1/finish")[0]?.body).toEqual({
+    expected_version: run.version, outcome: "archived", return_closed: true,
+  }));
+});
+
+test("stop tracking can be undone at the archived version after returning to the list", async () => {
+  show({ runs: [RUN] });
+  fireEvent.click(await screen.findByText("Continue"));
+  fireEvent.click(await screen.findByRole("button", { name: "Guide options" }));
+  server.answers["POST /api/runs/run-1/finish"] = { ...RUN, status: "archived", version: 8 };
+  server.answers["GET /api/runs"] = [];
+  click("Stop tracking");
+  await screen.findByRole("heading", { name: "All quests" });
+  server.answers["POST /api/runs/run-1/restore"] = { ...RUN, version: 9 };
+  server.answers["GET /api/runs"] = [RUN];
+  click("Undo");
+  await screen.findByText("Continue");
+  expect(requests("POST /api/runs/run-1/restore")[0]?.body).toEqual({ expected_version: 8 });
+});
+
+test("a concurrent save opens the existing guide without offering to archive it", async () => {
+  const run = { ...RUN, module_id: "quests", target_entity: RUN.title };
+  server.answers["GET /api/quests/guide"] = { quest_page: run.title, steps: run.steps };
+  show({ run });
+  await waitFor(() => expect(listed()).toHaveLength(6));
+  click(/Plague City/);
+  await screen.findByRole("button", { name: "Track quest" });
+  server.answers["GET /api/runs"] = [run];
+  server.answers["POST /api/quests/launch"] = Response.json(run, { status: 200 });
+  click("Track quest");
+  await screen.findByRole("button", { name: "Guide options" });
+  expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  expect(launches()).toHaveLength(1);
+});
+
+test("double-submitting Add side task sends only one detour and Escape closes Guide options", async () => {
+  show({ runs: [RUN] });
+  fireEvent.click(await screen.findByRole("button", { name: /Continue/ }));
+  const opts = await screen.findByRole("button", { name: "Guide options" });
+  fireEvent.click(opts);
+  expect(screen.getByRole("group", { name: "Guide actions" })).toBeTruthy();
+  fireEvent.keyDown(window, { key: "Escape" });
+  expect(screen.queryByRole("group", { name: "Guide actions" })).toBeNull();
+  expect(document.activeElement).toBe(opts);
+
+  fireEvent.click(screen.getByRole("button", { name: "Add side task" }));
+  fireEvent.change(screen.getByLabelText(/^Side task/), { target: { value: "Bank" } });
+  server.answers["POST /api/runs/run-1/detours"] = { ...RUN, id: "detour-1", title: "Bank", parent_run_id: "run-1" };
+  const submit = screen.getAllByRole("button", { name: "Add side task" }).at(-1)!;
+  fireEvent.click(submit);
+  fireEvent.click(submit);
+  await waitFor(() => expect(requests("POST /api/runs/run-1/detours")).toHaveLength(1));
 });

@@ -387,6 +387,20 @@
             ],
             "title": "Profile Id"
           },
+          "quest_page": {
+            "anyOf": [
+              {
+                "maxLength": 150,
+                "minLength": 1,
+                "pattern": "\\S",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quest Page"
+          },
           "question": {
             "maxLength": 2000,
             "minLength": 1,
@@ -614,6 +628,20 @@
             "pattern": "\\S",
             "title": "Message",
             "type": "string"
+          },
+          "quest_page": {
+            "anyOf": [
+              {
+                "maxLength": 150,
+                "minLength": 1,
+                "pattern": "\\S",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quest Page"
           },
           "run_id": {
             "anyOf": [
@@ -1336,12 +1364,58 @@
             ],
             "title": "Outcome",
             "type": "string"
+          },
+          "return_closed": {
+            "default": false,
+            "title": "Return Closed",
+            "type": "boolean"
           }
         },
         "required": [
           "expected_version"
         ],
         "title": "FinishRun",
+        "type": "object"
+      },
+      "FirstAction": {
+        "description": "The preview has no database step ids. Verify the selected wording before writing.",
+        "properties": {
+          "kind": {
+            "enum": [
+              "check",
+              "activate",
+              "pin"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PreviewStep"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "text": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "FirstAction",
         "type": "object"
       },
       "GoalDraft": {
@@ -1916,6 +1990,11 @@
       "LaunchRequest": {
         "additionalProperties": false,
         "properties": {
+          "allow_duplicate": {
+            "default": false,
+            "title": "Allow Duplicate",
+            "type": "boolean"
+          },
           "expected_version": {
             "anyOf": [
               {
@@ -1926,6 +2005,16 @@
               }
             ],
             "title": "Expected Version"
+          },
+          "initial_action": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FirstAction"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "parent_run_id": {
             "anyOf": [
@@ -2718,6 +2807,30 @@
           "preview_hash"
         ],
         "title": "PreviewApproval",
+        "type": "object"
+      },
+      "PreviewStep": {
+        "properties": {
+          "index": {
+            "minimum": 0.0,
+            "title": "Index",
+            "type": "integer"
+          },
+          "section": {
+            "title": "Section",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "index",
+          "section",
+          "title"
+        ],
+        "title": "PreviewStep",
         "type": "object"
       },
       "ProfileDraft": {
@@ -4305,9 +4418,35 @@
             ],
             "title": "Created By Account Id"
           },
+          "current_step_index": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Step Index"
+          },
+          "current_step_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Step Title"
+          },
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "legacy_unstarted": {
+            "title": "Legacy Unstarted",
+            "type": "boolean"
           },
           "module_id": {
             "title": "Module Id",
@@ -4338,6 +4477,17 @@
               }
             ],
             "title": "Parent Run Id"
+          },
+          "parent_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Title"
           },
           "parser_version": {
             "anyOf": [
@@ -4424,6 +4574,10 @@
             "title": "Title",
             "type": "string"
           },
+          "unresolved_pins_count": {
+            "title": "Unresolved Pins Count",
+            "type": "integer"
+          },
           "updated_at": {
             "title": "Updated At",
             "type": "string"
@@ -4440,6 +4594,11 @@
           "target_entity",
           "parent_run_id",
           "open_detour_id",
+          "parent_title",
+          "current_step_title",
+          "current_step_index",
+          "unresolved_pins_count",
+          "legacy_unstarted",
           "status",
           "version",
           "steps_total",
@@ -4557,9 +4716,35 @@
             "title": "Created At",
             "type": "string"
           },
+          "current_step_index": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Step Index"
+          },
+          "current_step_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Step Title"
+          },
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "legacy_unstarted": {
+            "title": "Legacy Unstarted",
+            "type": "boolean"
           },
           "module_id": {
             "title": "Module Id",
@@ -4586,6 +4771,17 @@
               }
             ],
             "title": "Parent Run Id"
+          },
+          "parent_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Title"
           },
           "status": {
             "enum": [
@@ -4620,6 +4816,10 @@
             "title": "Title",
             "type": "string"
           },
+          "unresolved_pins_count": {
+            "title": "Unresolved Pins Count",
+            "type": "integer"
+          },
           "updated_at": {
             "title": "Updated At",
             "type": "string"
@@ -4636,6 +4836,11 @@
           "target_entity",
           "parent_run_id",
           "open_detour_id",
+          "parent_title",
+          "current_step_title",
+          "current_step_index",
+          "unresolved_pins_count",
+          "legacy_unstarted",
           "status",
           "version",
           "steps_total",
@@ -6690,7 +6895,7 @@
   },
   "info": {
     "title": "RS3 Workbench",
-    "version": "0.9.0"
+    "version": "0.10.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -8514,11 +8719,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/QuestHub"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/QuestHub"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Run"
+                    }
+                  ],
+                  "title": "Response 200 Launch Api Quests Launch Post"
                 }
               }
             },
-            "description": "Nothing started: one of these can be"
+            "description": "Multipart hub or existing checklist"
           },
           "201": {
             "content": {
@@ -9153,6 +9366,69 @@
         ]
       }
     },
+    "/api/runs/{run_id}/check-earlier": {
+      "post": {
+        "operationId": "check_earlier_api_runs__run_id__check_earlier_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The character this client is showing",
+            "in": "query",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "description": "The character this client is showing",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActivateStep"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Run"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check Earlier",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
     "/api/runs/{run_id}/detours": {
       "post": {
         "operationId": "push_detour_api_runs__run_id__detours_post",
@@ -9218,7 +9494,7 @@
     },
     "/api/runs/{run_id}/finish": {
       "post": {
-        "description": "Close a run. For a detour this pops back, and the parent is returned.",
+        "description": "Close a run. Return the parent for a side task unless the caller needs the closed version.",
         "operationId": "finish_run_api_runs__run_id__finish_post",
         "parameters": [
           {
@@ -9542,6 +9818,69 @@
           }
         },
         "summary": "Resolve Pin",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/runs/{run_id}/restore": {
+      "post": {
+        "operationId": "restore_run_api_runs__run_id__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The character this client is showing",
+            "in": "query",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "description": "The character this client is showing",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Versioned"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Run"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Restore Run",
         "tags": [
           "runs"
         ]

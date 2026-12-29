@@ -49,7 +49,7 @@ export default function Chat() {
   const {
     subject, isNarrow, isChatExpanded, setChatExpanded, pendingQuestion, setPendingQuestion,
   } = useWorkspace();
-  const { id: runId, run, isKnown } = useDisplayedRun();
+  const { id: runId, view: run, previewPage, isKnown } = useDisplayedRun();
   const chat = useChat();
   const threads = useThreads();
   const [isHistoryOpen, setHistoryOpen] = useState(false);
@@ -61,6 +61,7 @@ export default function Chat() {
 
   const context: Context = {
     run_id: runId,
+    quest_page: previewPage ?? undefined,
     lookup_subject: subject && {
       kind: subject.kind === "item" ? "item" : "place",
       name: nameOf(subject).slice(0, 200),

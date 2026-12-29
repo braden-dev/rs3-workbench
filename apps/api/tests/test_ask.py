@@ -18,7 +18,9 @@ def test_ai_off_still_answers_from_the_database(client: Client) -> None:
     player = client.add_account("Iron A", "ironman")
     assert client.get("/llm/status")["is_offline"] is True
     run = start_quest(player)
-    answer = player.post("/ask", question="Where do I get a rune bar for Plague's End?")
+    answer = player.post(
+        "/ask", question="Where do I get a rune bar for Plague's End?", run_id=run["id"]
+    )
     assert answer["mode"] == "deterministic"
     assert answer["error"] is None
     titles = [card["title"] for card in answer["evidence"]]

@@ -1,12 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
-import { accountKey, useAccountParam, useQuests, useRunChanges } from "../../api/hooks";
-import { api, data, type Run, type RunStep } from "../../api/client";
-import { useAccount } from "../../state/account";
-import { useWorkspace } from "../../state/workspace";
+import { useEffect, useRef, useState } from "react";
+import { accountKey, useAccountParam, useRunChanges, useRuns } from "../../api/hooks";
+import { api, data, type Run, type RunStep, type RunSummary } from "../../api/client";
 import { Progress } from "../../ui/bits";
-import { formatPercent } from "../../ui/format";
 import { Icon } from "../../ui/icons";
+import { Modal } from "../../ui/Modal";
 import { TravelList } from "../aside/Travel";
 import { wikiUrl } from "../wiki/links";
 import { WikiLink } from "../wiki/WikiLink";
@@ -15,124 +13,180 @@ import { DetourForm, PinForm, Pins } from "./DetourAndPins";
 import { GuideRefresh } from "./GuideRefresh";
 import { BringNext, Prep } from "./Prep";
 import { StepText } from "./StepText";
+import type { GuideView } from "./displayedRun";
 import { previewCheck } from "./preview";
+import { useTrackQuest, useTrackingNotice } from "./Tracking";
 
 const STEPS_AHEAD = 3;
 
-export function RunView({ run }: { run: Run }) {
+export function RunView({ view: run, saved, parent, completed, onClose }: {
+  view: GuideView;
+  saved: Run | null;
+  parent?: RunSummary;
+  completed: boolean;
+  onClose: () => void;
+}) {
   const query = useAccountParam();
-  const { openRun } = useWorkspace();
-  const { change, isBusy } = useRunChanges(run.id);
-  const [form, setForm] = useState<"detour" | "pin" | null>(null);
-
-  const path = { run_id: run.id };
-  const isDetour = run.parent_run_id !== null;
-  const isOpen = run.status === "active" || run.status === "paused";
-  const { rsn } = useAccount();
-  const quests = useQuests(isOpen && run.module_id === "quests");
-  const completed = isOpen && run.module_id === "quests" && quests.data?.find(
-    (quest) => quest.page === run.target_entity && quest.progress === "COMPLETED",
-  );
-  const canEdit = isOpen && !run.open_detour_id;
+  const runs = useRuns();
+  const notify = useTrackingNotice();
+  const track = useTrackQuest(run.title, parent);
+  const { change, isBusy } = useRunChanges(saved?.id ?? "");
+  const [form, setForm] = useState<"detour" | "pin" | "finish" | null>(null);
+  const [options, setOptions] = useState(false);
+  const optionsButton = useRef<HTMLButtonElement>(null);
+  // A late Finish response must not pull the player away from another guide.
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  useEffect(() => {
+    if (!options) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      setOptions(false);
+      optionsButton.current?.focus({ preventScroll: true });
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [options]);
+  const isQuest = run.module_id === "quests";
+  const isClosed = saved?.status === "archived" || saved?.status === "completed";
+  const canEdit = !isClosed && !track.isPending;
   const position = run.steps.findIndex((step) => step.id === run.active_step_id);
   const current = run.steps[position];
-  const isFinished = run.steps_total > 0 && run.steps_checked === run.steps_total;
+  const isFinished = run.steps_checked === run.steps_total;
+  const previewStep = (step: RunStep) => ({
+    index: run.steps.indexOf(step), section: step.section, title: step.title,
+  });
 
-  const check = (step: RunStep, checked: boolean) =>
+  const check = (step: RunStep, checked: boolean) => {
+    if (!saved) return track.mutate({ kind: "check", step: previewStep(step) });
     change({
       preview: previewCheck(step.id, checked),
-      send: (expected_version) =>
-        data(
-          api.PUT("/api/runs/{run_id}/steps/{step_id}", {
-            params: { query, path: { ...path, step_id: step.id } },
-            body: { checked, expected_version },
-          }),
-        ),
+      send: (expected_version) => data(api.PUT("/api/runs/{run_id}/steps/{step_id}", {
+        params: { query, path: { run_id: saved.id, step_id: step.id } },
+        body: { checked, expected_version },
+      })),
     });
-  const activate = (step: RunStep) =>
+  };
+  const activate = (step: RunStep) => {
+    if (!saved) return track.mutate({ kind: "activate", step: previewStep(step) });
     change({
       preview: (shown) => ({ ...shown, active_step_id: step.id }),
-      send: (expected_version) =>
-        data(
-          api.PUT("/api/runs/{run_id}/active-step", {
-            params: { query, path },
-            body: { step_id: step.id, expected_version },
-          }),
-        ),
+      send: (expected_version) => data(api.PUT("/api/runs/{run_id}/active-step", {
+        params: { query, path: { run_id: saved.id } },
+        body: { step_id: step.id, expected_version },
+      })),
     });
-  const finish = (outcome: "completed" | "archived") =>
+  };
+  const pin = (text: string, trigger_step_id: string | null) => {
+    if (!saved) {
+      const step = run.steps.find((candidate) => candidate.id === trigger_step_id);
+      return track.mutate({ kind: "pin", text, step: step && previewStep(step) });
+    }
     change({
-      send: (expected_version) =>
-        data(
-          api.POST("/api/runs/{run_id}/finish", {
-            params: { query, path },
-            body: { outcome, expected_version },
-          }),
-        ),
-      // Closing a detour answers with the parent; closing a top-level run answers with itself.
-      onDone: (result) => openRun(result.id === run.id ? null : result.id),
+      send: (expected_version) => data(api.POST("/api/runs/{run_id}/pins", {
+        params: { query, path: { run_id: saved.id } },
+        body: { text, trigger_step_id, expected_version },
+      })),
+      onDone: () => setForm(null),
     });
-  const setPaused = (isPaused: boolean) =>
+  };
+  const finish = (outcome: "completed" | "archived") => {
+    if (!saved) return;
+    setOptions(false);
+    setForm(null);
     change({
-      send: (expected_version) =>
-        data(
-          api.POST(isPaused ? "/api/runs/{run_id}/pause" : "/api/runs/{run_id}/resume", {
-            params: { query, path },
-            body: { expected_version },
-          }),
-        ),
+      send: (expected_version) => data(api.POST("/api/runs/{run_id}/finish", {
+        params: { query, path: { run_id: saved.id } },
+        body: { outcome, expected_version, return_closed: true },
+      })),
+      onDone: (result) => {
+        const hasDuplicate = (runs.data ?? []).some(
+          (other) =>
+            other.id !== saved.id &&
+            other.module_id === "quests" &&
+            !!saved.target_entity &&
+            other.target_entity === saved.target_entity,
+        );
+        if (outcome === "archived" && !hasDuplicate) notify({ kind: "stopped", run: result });
+        if (mounted.current) onClose();
+      },
     });
-
+  };
+  const finishButton = (
+    <button type="button" className={isFinished ? "primary-action" : undefined} disabled={isBusy}
+      onClick={() => isFinished ? finish("completed") : setForm("finish")}>
+      Finish guide
+    </button>
+  );
   return (
     <article className="run">
-      <Breadcrumbs run={run} />
       <header className="run-head">
         <h1>{run.title}</h1>
-        {completed && <span className="badge completed-in-game">Completed in-game</span>}
-        {!isOpen && <span className="badge">{run.status === "completed" ? "Completed" : "Abandoned"}</span>}
-        {run.steps_total > 0 && (
-          <div className="progress">
-            <Progress value={run.steps_checked} max={run.steps_total} label="Steps done" />
-            <span>
-              {run.steps_checked} / {run.steps_total} ({formatPercent(run.steps_checked, run.steps_total)})
-            </span>
-          </div>
+        {isQuest && completed && <span className="badge completed-in-game">Completed in-game</span>}
+        <div className="progress">
+          {run.steps_total > 0 && <Progress value={run.steps_checked} max={run.steps_total} label="Steps done" />}
+          <span>{run.steps_checked} / {run.steps_total}</span>
+        </div>
+        {!saved ? (
+          <button type="button" className="primary-action" disabled={!canEdit || !run.steps_total}
+            onClick={() => track.mutate(undefined)}>
+            {completed ? "Track again" : "Track quest"}
+          </button>
+        ) : isClosed ? (
+          <span className="badge">{saved.status === "completed" ? "Guide finished" : "Archived"}</span>
+        ) : (
+          <button ref={optionsButton} type="button" aria-label="Guide options" aria-expanded={options}
+            onClick={() => setOptions(!options)}>•••</button>
         )}
       </header>
-
-      {completed && (
-        <p className="notice notice-done">
-          <span>{rsn} has already completed this quest in-game.</span>{" "}
-          <WikiLink url={wikiUrl(completed.page)}>Read on Wiki</WikiLink>
+      {!saved && (
+        <p className="muted">
+          {run.steps_total ? `Tick a step or click ${completed ? "Track again" : "Track quest"} to save this to My quests.`
+            : "This guide has no checklist."}{" "}
+          <WikiLink url={wikiUrl(run.title)}>Read on Wiki</WikiLink>
         </p>
       )}
-      {run.open_detour_id && (
-        <p className="notice">
-          Paused while you&rsquo;re on a detour.{" "}
-          <button type="button" className="link" onClick={() => openRun(run.open_detour_id)}>
-            Go to the detour
-          </button>
-        </p>
+      {saved && options && !isClosed && (
+        <div className="panel actions" role="group" aria-label="Guide actions">
+          {finishButton}
+          <button type="button" disabled={isBusy} onClick={() => finish("archived")}>Stop tracking</button>
+          {isQuest && <GuideRefresh run={saved} />}
+          {isQuest && <WikiLink url={wikiUrl(run.title)}>Read on Wiki</WikiLink>}
+        </div>
       )}
-      {run.status === "paused" && !run.open_detour_id && (
-        <p className="notice">
-          Paused.{" "}
-          <button type="button" className="link" disabled={isBusy} onClick={() => setPaused(false)}>
-            Resume
-          </button>
-        </p>
+      {form === "finish" && (
+        <Modal title="Finish guide?" onClose={() => setForm(null)}>
+          <p>{run.steps_total - run.steps_checked} steps left in {run.title}. Finish and remove it from My quests?</p>
+          <div className="actions">
+            <button type="button" onClick={() => setForm(null)}>Keep tracking</button>
+            <button type="button" className="primary-action" disabled={isBusy}
+              onClick={() => finish("completed")}>Finish guide</button>
+          </div>
+        </Modal>
       )}
-
-      <Pins run={run} change={change} />
-
-      {isFinished && (
-        <p className="notice notice-done">
-          <span>
-            <Icon name="check" /> Every step is done.
-          </span>
-        </p>
+      {saved && !isClosed && <Pins run={saved} change={change} />}
+      {saved && isFinished && !isClosed && !options && (
+        <div className="notice notice-done actions">
+          {run.steps_total > 0 && <span><Icon name="check" /> Every step is done.</span>}
+          {finishButton}
+        </div>
       )}
-      {current && (!isFinished || canEdit) && (
+      {saved && current && !isClosed && run.steps.slice(0, position).some((step) => !step.checked) && (
+        <div className="notice actions">
+          <span>Started partway through?</span>
+          <button type="button" disabled={isBusy} onClick={() => change({
+            send: (expected_version) => data(api.POST("/api/runs/{run_id}/check-earlier", {
+              params: { query, path: { run_id: saved.id } },
+              body: { expected_version, step_id: current.id },
+            })),
+          })}>Mark earlier steps done</button>
+        </div>
+      )}
+      {current && !isFinished && (
         <CurrentStep
           run={run}
           step={current}
@@ -143,77 +197,32 @@ export function RunView({ run }: { run: Run }) {
           onActivate={activate}
         />
       )}
-
-      {isOpen && (
+      {!isClosed && (
         <div className="actions">
-          {run.status === "active" && (
-            <button type="button" aria-pressed={form === "detour"} onClick={() => setForm(form === "detour" ? null : "detour")}>
-              Push detour
-            </button>
-          )}
-          {canEdit && (
-            <button type="button" aria-pressed={form === "pin"} onClick={() => setForm(form === "pin" ? null : "pin")}>
-              Pin a reminder
-            </button>
-          )}
-          {canEdit && (
-            <button
-              type="button"
-              className={isFinished || (isDetour && run.steps_total === 0) ? "primary-action" : undefined}
-              disabled={isBusy}
-              onClick={() => finish("completed")}
-            >
-              {isDetour ? `Done, back to ${run.breadcrumbs.at(-1)?.title}` : "Complete run"}
-            </button>
-          )}
-          {run.status === "active" && !isDetour && (
-            <button type="button" className="quiet" disabled={isBusy} onClick={() => setPaused(true)}>
-              Pause
-            </button>
-          )}
-          {canEdit && (
-            <button type="button" className="quiet" disabled={isBusy} onClick={() => finish("archived")}>
-              Abandon
-            </button>
+          <button type="button" disabled={!canEdit} aria-pressed={form === "pin"}
+            onClick={() => setForm(form === "pin" ? null : "pin")}>Pin a reminder</button>
+          {saved && (
+            <button type="button" aria-pressed={form === "detour"}
+              onClick={() => setForm(form === "detour" ? null : "detour")}>Add side task</button>
           )}
         </div>
       )}
-      {form === "detour" && <DetourForm run={run} change={change} onClose={() => setForm(null)} />}
-      {form === "pin" && <PinForm run={run} change={change} onClose={() => setForm(null)} />}
-
-      {run.module_id === "quests" && <Prep run={run} />}
-      <Checklist run={run} canEdit={canEdit} onCheck={check} onActivate={activate} />
-      {run.module_id === "quests" && canEdit && <GuideRefresh run={run} />}
+      {form === "detour" && saved && (
+        <DetourForm run={saved} change={change} busy={isBusy} onClose={() => setForm(null)} />
+      )}
+      {form === "pin" && <PinForm run={run} save={pin} busy={isBusy || !canEdit} onClose={() => setForm(null)} />}
+      {isQuest && <Prep run={run} />}
+      <Checklist run={run} canEdit={canEdit} onCheck={check} onActivate={(step) => {
+        activate(step);
+        // A jump from a long checklist should reveal both the new step and the catch-up action.
+        document.documentElement.scrollTop = 0;
+      }} />
     </article>
   );
 }
 
-function Breadcrumbs({ run }: { run: Run }) {
-  const { openRun } = useWorkspace();
-  if (run.breadcrumbs.length === 0) return null;
-  return (
-    <nav className="breadcrumbs" aria-label="Detour stack">
-      <ol>
-        {run.breadcrumbs.map((crumb) => (
-          <li key={crumb.id}>
-            <button
-              type="button"
-              className="link"
-              title={crumb.active_step_title ? `Paused at: ${crumb.active_step_title}` : undefined}
-              onClick={() => openRun(crumb.id)}
-            >
-              {crumb.title}
-            </button>
-          </li>
-        ))}
-        <li aria-current="page">{run.title}</li>
-      </ol>
-    </nav>
-  );
-}
-
 function CurrentStep({ run, step, number, upcoming, canEdit, onCheck, onActivate }: {
-  run: Run;
+  run: GuideView;
   step: RunStep;
   number: number;
   upcoming: RunStep[];

@@ -95,7 +95,7 @@ function Harness({ subject }: { subject?: Subject }) {
   return (
     <>
       {subject && <button onClick={() => inspect(subject)}>Show it</button>}
-      <Prep run={run} />
+      {server.answers["/api/quests/runs/r/prep"] !== undefined && <Prep run={run} />}
       <Inspector />
     </>
   );

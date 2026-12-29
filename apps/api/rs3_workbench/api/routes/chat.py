@@ -32,6 +32,7 @@ class ChatRequest(BaseModel):
     thread_id: str | None = None
     # The run on screen, so "what's next?" means something.
     run_id: str | None = None
+    quest_page: str | None = Field(None, min_length=1, max_length=150, pattern=r"\S")
     lookup_subject: LookupSubject | None = None
 
 
@@ -109,6 +110,7 @@ async def stream(
         body.message,
         thread_id=body.thread_id,
         run_id=body.run_id,
+        quest_page=body.quest_page,
         subject=body.lookup_subject,
     )
     work = services.start_background(

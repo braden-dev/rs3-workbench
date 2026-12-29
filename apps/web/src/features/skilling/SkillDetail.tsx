@@ -8,7 +8,6 @@ import { formatNumber } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { useAssistant } from "../chat/enabled";
 import { NearestTravel } from "../items/NearestTravel";
-import { INITIAL_VIEW } from "../run/quests";
 import { WikiLink } from "../wiki/WikiLink";
 import { SkillIcon } from "./Goals";
 import type { Detail, Overview } from "./skillingHelpers";
@@ -150,18 +149,13 @@ function ShortList<T>({ rows, render }: { rows: T[]; render: (row: T, index: num
 }
 
 function QuestXP({ xp }: { xp: Detail["quest_xp"] }) {
-  const { setTab, setBrowsing, changeQuestView } = useWorkspace();
+  const { openQuest } = useWorkspace();
   const { ready_now, close_to_unlock, more_locked, choice_lamps } = xp;
   const [showLamps, setShowLamps] = useState(false);
-  const browse = (quest: string) => {
-    changeQuestView({ ...INITIAL_VIEW, text: quest });
-    setBrowsing(true);
-    setTab("run");
-  };
   const reward = (row: (typeof ready_now)[number], index: number) => (
     <li key={`${row.page}-${index}`}>
       <div className="skill-row">
-        <WikiLink url={row.url}>{row.quest}</WikiLink>
+        <button type="button" className="link" onClick={() => openQuest(row.page)}>{row.quest}</button>
         <strong className="skill-xp">
           {formatNumber(row.xp)} XP{row.is_lamp && " lamp"}
         </strong>
@@ -169,10 +163,10 @@ function QuestXP({ xp }: { xp: Detail["quest_xp"] }) {
         <button
           type="button"
           className="filter"
-          aria-label={`Find ${row.quest} in Quest Browser`}
-          onClick={() => browse(row.quest)}
+          aria-label={`Open ${row.quest}`}
+          onClick={() => openQuest(row.page)}
         >
-          Quest Browser <Icon name="arrow-right" />
+          Open guide <Icon name="arrow-right" />
         </button>
       </div>
       <Missing needs={row.missing_requirements} />

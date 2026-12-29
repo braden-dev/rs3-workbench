@@ -377,7 +377,11 @@ def propose(
     model.turns.clear()
     model.calls(("propose_action", {"proposal_type": kind, "payload": payload}))
     model.says("Shall I?")
-    answer = player.post("/ask", question="Please do it")
+    run_id = None
+    if kind in ("add_pin", "set_step_checked", "push_detour"):
+        (selected,) = player.get("/runs")
+        run_id = selected["id"]
+    answer = player.post("/ask", question="Please do it", run_id=run_id)
     assert len(answer["proposals"]) == 1, model.tool_results()
     return answer["proposals"][0]
 

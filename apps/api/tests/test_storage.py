@@ -105,3 +105,35 @@ def test_a_detour_cannot_belong_to_someone_else(tmp_path: Path) -> None:
         with pytest.raises(sqlite3.IntegrityError):
             conn.execute(insert, ("child", "bob", "parent"))
     db.close()
+
+
+def test_workspace_upgrade_groups_only_untouched_guides(tmp_path: Path) -> None:
+    with closing(sqlite3.connect(tmp_path / "workspace.db", isolation_level=None)) as conn:
+        conn.row_factory = sqlite3.Row
+        versions = migrations.load_migrations("workspace")
+        migrations.apply_migrations(conn, versions[:6])
+        for key in ("empty", "pinned", "checked", "parent", "child", "custom", "moved"):
+            conn.execute(
+                """INSERT INTO runs (id,owner_type,owner_id,module_id,title,parent_run_id,status,
+                       active_step_id,created_at,updated_at)
+                   VALUES (?, 'account','a',?,'Guide',?,'paused',?,'t','t')""",
+                (
+                    key,
+                    "core" if key == "custom" else "quests",
+                    "parent" if key == "child" else None,
+                    key,
+                ),
+            )
+            conn.execute(
+                """INSERT INTO run_steps(id,run_id,step_fingerprint,sort_order,title,checked)
+                   VALUES (?,?,'f',?,'Talk',?)""",
+                (key, key, int(key == "moved"), key == "checked"),
+            )
+        conn.execute("""INSERT INTO run_pins(id,run_id,text,resolved,created_at)
+                       VALUES ('p','pinned','Keep',1,'t')""")
+        migrations.apply_migrations(conn, versions)
+        assert [row[0] for row in conn.execute("SELECT id FROM runs WHERE legacy_unstarted")] == [
+            "empty"
+        ]
+        assert conn.execute("SELECT count(*) FROM runs WHERE status='active'").fetchone()[0] == 7
+        assert conn.execute("SELECT text FROM run_pins").fetchone()[0] == "Keep"

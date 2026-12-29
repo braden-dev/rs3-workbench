@@ -76,6 +76,26 @@ class EvidenceFinder:
         """``may_look_up`` is for whoever can still ask for the run, which is then only here if
         the question is about it."""
         cards: list[EvidenceCard] = []
+        if ctx.quest_page:
+            with suppress(NotFoundError):
+                cards += self._quests.lookup_quest(ctx, QuestArgs(quest=ctx.quest_page))
+        if re.search(
+            r"\b(?:my quests|tracked (?:quests|guides|checklists)|quests (?:am i|i.m) tracking)\b",
+            question,
+            re.I,
+        ):
+            tracked = self._runs.list_runs(ctx.account)
+            cards.append(
+                EvidenceCard(
+                    kind="run",
+                    title="My quests",
+                    facts=[
+                        f"{run.title}: {run.steps_checked} of {run.steps_total} steps done"
+                        for run in tracked[:30]
+                    ]
+                    or ["No tracked checklists"],
+                )
+            )
         mentions = self._mentions(question)
         for ref in mentions:
             if ref.kind in ("item", "material"):

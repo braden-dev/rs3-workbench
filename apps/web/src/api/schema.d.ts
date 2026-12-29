@@ -732,6 +732,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/runs/{run_id}/check-earlier": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check Earlier */
+        post: operations["check_earlier_api_runs__run_id__check_earlier_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/runs/{run_id}/detours": {
         parameters: {
             query?: never;
@@ -760,7 +777,7 @@ export interface paths {
         put?: never;
         /**
          * Finish Run
-         * @description Close a run. For a detour this pops back, and the parent is returned.
+         * @description Close a run. Return the parent for a side task unless the caller needs the closed version.
          */
         post: operations["finish_run_api_runs__run_id__finish_post"];
         delete?: never;
@@ -816,6 +833,23 @@ export interface paths {
         post?: never;
         /** Delete Pin */
         delete: operations["delete_pin_api_runs__run_id__pins__pin_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/runs/{run_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore Run */
+        post: operations["restore_run_api_runs__run_id__restore_post"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1369,6 +1403,8 @@ export interface components {
         AskRequest: {
             /** Profile Id */
             profile_id?: string | null;
+            /** Quest Page */
+            quest_page?: string | null;
             /** Question */
             question: string;
             /** Run Id */
@@ -1449,6 +1485,8 @@ export interface components {
             lookup_subject?: components["schemas"]["LookupSubject"] | null;
             /** Message */
             message: string;
+            /** Quest Page */
+            quest_page?: string | null;
             /** Run Id */
             run_id?: string | null;
             /** Thread Id */
@@ -1693,6 +1731,25 @@ export interface components {
              * @enum {string}
              */
             outcome: "completed" | "archived";
+            /**
+             * Return Closed
+             * @default false
+             */
+            return_closed: boolean;
+        };
+        /**
+         * FirstAction
+         * @description The preview has no database step ids. Verify the selected wording before writing.
+         */
+        FirstAction: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "check" | "activate" | "pin";
+            step?: components["schemas"]["PreviewStep"] | null;
+            /** Text */
+            text?: string | null;
         };
         /** GoalDraft */
         GoalDraft: {
@@ -1895,8 +1952,14 @@ export interface components {
         };
         /** LaunchRequest */
         LaunchRequest: {
+            /**
+             * Allow Duplicate
+             * @default false
+             */
+            allow_duplicate: boolean;
             /** Expected Version */
             expected_version?: number | null;
+            initial_action?: components["schemas"]["FirstAction"] | null;
             /** Parent Run Id */
             parent_run_id?: string | null;
             /** Quest */
@@ -2209,6 +2272,15 @@ export interface components {
             parser_version: number | null;
             /** Preview Hash */
             preview_hash: string;
+        };
+        /** PreviewStep */
+        PreviewStep: {
+            /** Index */
+            index: number;
+            /** Section */
+            section: string;
+            /** Title */
+            title: string;
         };
         /** ProfileDraft */
         ProfileDraft: {
@@ -2728,8 +2800,14 @@ export interface components {
             created_at: string;
             /** Created By Account Id */
             created_by_account_id: string | null;
+            /** Current Step Index */
+            current_step_index: number | null;
+            /** Current Step Title */
+            current_step_title: string | null;
             /** Id */
             id: string;
+            /** Legacy Unstarted */
+            legacy_unstarted: boolean;
             /** Module Id */
             module_id: string;
             /** Module State Version */
@@ -2738,6 +2816,8 @@ export interface components {
             open_detour_id: string | null;
             /** Parent Run Id */
             parent_run_id: string | null;
+            /** Parent Title */
+            parent_title: string | null;
             /** Parser Version */
             parser_version: number | null;
             /** Pins */
@@ -2765,6 +2845,8 @@ export interface components {
             target_entity: string | null;
             /** Title */
             title: string;
+            /** Unresolved Pins Count */
+            unresolved_pins_count: number;
             /** Updated At */
             updated_at: string;
             /** Version */
@@ -2809,14 +2891,22 @@ export interface components {
         RunSummary: {
             /** Created At */
             created_at: string;
+            /** Current Step Index */
+            current_step_index: number | null;
+            /** Current Step Title */
+            current_step_title: string | null;
             /** Id */
             id: string;
+            /** Legacy Unstarted */
+            legacy_unstarted: boolean;
             /** Module Id */
             module_id: string;
             /** Open Detour Id */
             open_detour_id: string | null;
             /** Parent Run Id */
             parent_run_id: string | null;
+            /** Parent Title */
+            parent_title: string | null;
             /**
              * Status
              * @enum {string}
@@ -2830,6 +2920,8 @@ export interface components {
             target_entity: string | null;
             /** Title */
             title: string;
+            /** Unresolved Pins Count */
+            unresolved_pins_count: number;
             /** Updated At */
             updated_at: string;
             /** Version */
@@ -4741,13 +4833,13 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Nothing started: one of these can be */
+            /** @description Multipart hub or existing checklist */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["QuestHub"];
+                    "application/json": components["schemas"]["QuestHub"] | components["schemas"]["Run"];
                 };
             };
             /** @description Successful Response */
@@ -5154,6 +5246,44 @@ export interface operations {
             };
         };
     };
+    check_earlier_api_runs__run_id__check_earlier_post: {
+        parameters: {
+            query: {
+                /** @description The character this client is showing */
+                account_id: string;
+            };
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActivateStep"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Run"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     push_detour_api_runs__run_id__detours_post: {
         parameters: {
             query: {
@@ -5360,6 +5490,44 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Run"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_run_api_runs__run_id__restore_post: {
+        parameters: {
+            query: {
+                /** @description The character this client is showing */
+                account_id: string;
+            };
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Versioned"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

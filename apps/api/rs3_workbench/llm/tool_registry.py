@@ -75,6 +75,7 @@ class ToolContext:
     account: AccountContext
     now: datetime
     run_id: str | None = None
+    quest_page: str | None = None
     # Slow and a burden on the wiki, so there are only so many in one answer.
     wiki_requests_left: int = MAX_WIKI_REQUESTS
     item_requests_left: int = 0

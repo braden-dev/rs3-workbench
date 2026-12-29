@@ -803,7 +803,7 @@ def evidence(player: Client, model: ScriptedModel, question: str) -> tuple[list[
     model.turns.clear()
     model.says("Fine.")
     model.requests.clear()
-    answer = player.post("/ask", question=question)
+    answer = player.post("/ask", question=question, run_id=player.get("/runs")[0]["id"])
     return [card["title"] for card in answer["evidence"]], model.requests[0]["messages"][1][
         "content"
     ]
@@ -879,10 +879,13 @@ def test_a_run_is_evidence_for_what_is_asked_about_it(
 def test_the_run_stays_as_long_as_the_conversation_is_about_it(
     in_a_run: Client, model: ScriptedModel, then: str, is_still_about_it: bool
 ) -> None:
-    first, _ = research(in_a_run, model, "What's next?", says="Go on.")
+    selected = in_a_run.get("/runs")[0]["id"]
+    first, _ = research(in_a_run, model, "What's next?", says="Go on.", run_id=selected)
     assert "Run: Plague City" in [card["title"] for card in first["cards"]]
     thread = in_a_run.get("/chat/threads")[0]["id"]
-    message, _ = research(in_a_run, model, then, says="Look below.", thread_id=thread)
+    message, _ = research(
+        in_a_run, model, then, says="Look below.", thread_id=thread, run_id=selected
+    )
     titles = [card["title"] for card in message["cards"]]
     assert ("Run: Plague City" in titles) is is_still_about_it
     assert ("Travel for your current step" in titles) is is_still_about_it
@@ -924,8 +927,8 @@ def test_somebody_in_the_current_step_is_about_the_run(
 
 def test_without_ai_the_run_is_there_whatever_is_asked(client: Client) -> None:
     player = client.add_account("Iron A", "ironman")
-    player.post("/runs", 201, title="Plague City", steps=["Speak to Edmond"])
-    answer = player.post("/ask", question=BY_CANOE)
+    run = player.post("/runs", 201, title="Plague City", steps=["Speak to Edmond"])
+    answer = player.post("/ask", question=BY_CANOE, run_id=run["id"])
     assert answer["mode"] == "deterministic"
     assert "Run: Plague City" in [card["title"] for card in answer["evidence"]]
 
@@ -965,6 +968,7 @@ def test_how_to_get_to_amberfell(
             ("read_wiki_section", {"title": AMBERFELL, "section": "Access"}),
         ],
         says=says,
+        run_id=in_a_run.get("/runs")[0]["id"],
     )
     assert kept_whole(message, says)
     assert message["cited"] == ["E3", "E4", "E5"]
@@ -993,6 +997,7 @@ def test_how_to_get_to_amberfell(
         ],
         says=says,
         thread_id=in_a_run.get("/chat/threads")[0]["id"],
+        run_id=in_a_run.get("/runs")[0]["id"],
     )
     assert kept_whole(message, says)
     assert "Plague City" not in json.dumps(message)

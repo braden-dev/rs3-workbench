@@ -237,10 +237,10 @@ function ItemActions({ item, quantity }: { item: string; quantity: number }) {
         <button
           type="button"
           disabled={detour.isPending}
-          title={`Pauses ${active.title} until this is done`}
+          title={`Link a side task to ${active.title}`}
           onClick={() => detour.mutate({ runId: active.id, version: active.version })}
         >
-          Get it as a detour
+          Add side task
         </button>
       )}
     </div>

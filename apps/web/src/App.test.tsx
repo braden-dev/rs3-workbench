@@ -116,7 +116,7 @@ test.each([
   server.answers["GET /api/sync/status"] = syncStatus({ running: true });
   fireEvent.click(await screen.findByRole("button", { name: "Sync Wiki Data" }));
   await screen.findByText("Syncing…");
-  openTab("Quests & Run");
+  openTab("Quests");
   await screen.findByText("Cook's Assistant");
   await waitFor(() => expect(asked("GET /api/quests")).toBe(2)); // after the button itself
   const runsAsked = asked("GET /api/runs");
@@ -291,7 +291,7 @@ const aside = () => document.querySelector<HTMLElement>(".aside")!;
 
 /** With a link to the wiki on screen, and followed. */
 async function readBesideTheWork() {
-  server.answers["POST /api/quests/launch"] = HUB;
+  server.answers["GET /api/quests/guide"] = { ...HUB, steps: [] };
   server.answers["GET /api/wiki/page"] = article;
   await show();
   fireEvent.click(screen.getByRole("button", { name: /^Cook's Assistant/ }));
@@ -534,7 +534,7 @@ test("the item and the search stay while another tab is looked at", async () => 
   expect(recent()).toEqual(["Coal"]);
   fireEvent.change(itemSearch(), { target: { value: "rune b" } });
 
-  openTab("Quests & Run");
+  openTab("Quests");
   await screen.findByText("Cook's Assistant");
   openTab("Items");
   await screen.findByRole("heading", { name: "Iron ore" });
@@ -817,6 +817,8 @@ test("Previous and Next keep ticks, and only the current step loads a reference"
     steps: run.steps.map((step) => ({ ...step, checked: false })) }));
   server.answers["PUT /api/runs/r/steps/a"] = toggle;
   await show("A puzzle");
+  fireEvent.click(screen.getByText("Continue"));
+  await screen.findByRole("heading", { name: "A puzzle" });
   expect(screen.getByLabelText("Reference image")).toBeTruthy();
   expect(screen.queryByRole("button", { name: /Enlarge/ })).toBeNull();
   fireEvent.click(screen.getByText("Previous"));
@@ -919,20 +921,18 @@ test("a completed quest offers reading or an explicit replay, then flags the ope
     server.answers["GET /api/runs"] = [run];
     return run;
   };
+  server.answers["GET /api/quests/guide"] = { quest_page: page, steps: run.steps };
   await show();
-  const row = screen.getByRole("button", { name: /Cook's Assistant.*Done/ });
-  fireEvent.click(row);
-  expect(screen.getByText("Already completed on Lima")).toBeTruthy();
-  fireEvent.click(screen.getByLabelText("Close replay options"));
+  fireEvent.click(screen.getByRole("button", { name: /Cook's Assistant.*Completed/ }));
+  await screen.findByText("Completed in-game");
+  expect(screen.getByText("Track again")).toBeTruthy();
   expect(screen.queryByText("Start guide run anyway")).toBeNull();
-  fireEvent.click(row);
   fireEvent.click(screen.getByText("Read on Wiki"));
   await screen.findByText("All about Cook's Assistant");
   expect(asked("POST /api/quests/launch")).toBe(0);
-  fireEvent.click(screen.getByText("Start guide run anyway"));
-  await screen.findByText("Completed in-game");
-  expect(screen.getByText("Lima has already completed this quest in-game.")).toBeTruthy();
-  expect(screen.getByText("Read on Wiki")).toBeTruthy();
+  fireEvent.click(screen.getByText("Track again"));
+  await screen.findByRole("button", { name: "Guide options" });
+  expect(screen.getByText("Completed in-game")).toBeTruthy();
   expect(asked("POST /api/quests/launch")).toBe(1);
 });
 

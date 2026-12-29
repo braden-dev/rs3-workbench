@@ -106,6 +106,7 @@ class ChatTurn:
     earlier: list[ThreadMessage]
     run_id: str | None
     subject: LookupSubject | None
+    quest_page: str | None = None
     text: str = ""
     cards: list[EvidenceCard] = field(default_factory=list)
     tool_events: list[ToolFinished] = field(default_factory=list)
@@ -162,6 +163,7 @@ class ChatService:
         *,
         thread_id: str | None = None,
         run_id: str | None = None,
+        quest_page: str | None = None,
         subject: LookupSubject | None = None,
     ) -> ChatTurn:
         """Stores the question. Raises ``NotFoundError`` for a thread or a run that isn't theirs."""
@@ -170,7 +172,7 @@ class ChatService:
         thread, message, answer_id, earlier = self._threads.add_question(
             ctx, thread_id, question, run_id
         )
-        turn = ChatTurn(ctx, thread, message, answer_id, earlier, run_id, subject)
+        turn = ChatTurn(ctx, thread, message, answer_id, earlier, run_id, subject, quest_page)
         turn.tell(ThreadOpened(thread=thread, question=message, answer_id=answer_id))
         return turn
 
@@ -192,6 +194,7 @@ class ChatService:
                 model=model,
                 enable_thinking=enable_thinking,
                 run_id=turn.run_id,
+                quest_page=turn.quest_page,
                 is_local_request=is_local_request,
                 history=_history(turn.earlier),
                 on_screen=turn.subject.describe() if turn.subject else None,

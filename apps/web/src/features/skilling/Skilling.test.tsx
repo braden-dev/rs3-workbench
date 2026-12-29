@@ -93,6 +93,7 @@ beforeEach(() => {
     "/api/pulse": [],
     "/api/runs": [],
     "/api/chat/threads": [],
+    "/api/quests/guide": { quest_page: "Fairy Tale", steps: [{ title: "Find the fairy.", section: "Start" }] },
     "/api/quests": [{ name: "Fairy Tale", page: "Fairy Tale", progress: "STARTED" }],
     "/api/skilling/overview": { skills, is_synced: true, lowest_skills: ["Farming"], total_level: 110 },
   };
@@ -192,7 +193,7 @@ test("filters and searches locally, keeps the selected skill for each character"
   expect(new Set(accounts)).toEqual(new Set(["One", "Two"]));
 });
 
-test("all milestones, gated methods, lamp choices and a jump to the Quest Browser", async () => {
+test("all milestones, gated methods, lamp choices and a jump to a quest page", async () => {
   const hub = within(await open());
   expect(hub.queryByText("Ask AI: optimal path")).toBeNull();
   expect(hub.getByText("Close — worth unlocking first")).toBeTruthy();
@@ -210,10 +211,9 @@ test("all milestones, gated methods, lamp choices and a jump to the Quest Browse
   expect(hub.queryByText("500 XP lamp")).toBeNull();
   fireEvent.click(lamps);
   expect(await hub.findByText("500 XP lamp")).toBeTruthy();
-  click("Find Fairy Tale in Quest Browser");
-  expect(
-    ((await screen.findByRole("searchbox", { name: /Search quests/ })) as HTMLInputElement).value,
-  ).toBe("Fairy Tale");
+  click("Open Fairy Tale");
+  await screen.findByRole("heading", { name: "Fairy Tale" });
+  expect(server.requests.some((url) => url.pathname === "/api/quests/launch")).toBe(false);
   expect(server.requests.some((url) => url.pathname.startsWith("/api/chat"))).toBe(false);
 });
 
@@ -375,20 +375,19 @@ test("right click opens a character-scoped XP goal editor", async () => {
   expect(url?.searchParams.get("account_id")).toBe("One");
 });
 
-test("workspace arrows, Alt and mouse navigation restore the quest search and skill", async () => {
+test("workspace arrows, Alt and mouse navigation restore the quest page and skill", async () => {
   await open();
   const before = history.state;
   click(/^Farming/);
   expect(history.state).toEqual(before);
   click(/^Mining/);
   await screen.findByRole("region", { name: "Mining training" });
-  click("Find Fairy Tale in Quest Browser");
-  await screen.findByRole("searchbox", { name: /Search quests/ });
+  click("Open Fairy Tale");
+  await screen.findByRole("heading", { name: "Fairy Tale" });
   fireEvent.keyDown(window, { key: "ArrowLeft", altKey: true });
   await screen.findByRole("region", { name: "Mining training" });
   fireEvent.mouseUp(window, { button: 4 });
-  expect((await screen.findByRole<HTMLInputElement>("searchbox", { name: /Search quests/ })).value)
-    .toBe("Fairy Tale");
+  await screen.findByRole("heading", { name: "Fairy Tale" });
   fireEvent.mouseUp(window, { button: 3 });
   await screen.findByRole("region", { name: "Mining training" });
   click("Workspace back");
@@ -401,7 +400,7 @@ test("workspace arrows, Alt and mouse navigation restore the quest search and sk
   fireEvent.keyDown(input, { key: "ArrowLeft", altKey: true });
   expect(screen.getByRole("searchbox", { name: "Find an item" })).toBeTruthy();
   fireEvent.submit(input.closest("form")!);
-  click("Quests & Run");
+  click("Quests");
   fireEvent.keyDown(window, { key: "ArrowLeft", altKey: true });
   await screen.findByRole("region", { name: "How to get Rune bar" });
   const previous = history.state;

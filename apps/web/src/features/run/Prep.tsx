@@ -1,31 +1,32 @@
 import { useQuery } from "@tanstack/react-query";
 import { accountKey, useAccountParam } from "../../api/hooks";
-import { api, data, type ItemNeed, type Run } from "../../api/client";
+import { api, data, type ItemNeed } from "../../api/client";
 import { useWorkspace } from "../../state/workspace";
-import { RequirementItem, StatusChip } from "../../ui/bits";
+import { Pending, RequirementItem, StatusChip } from "../../ui/bits";
 import { Icon } from "../../ui/icons";
 import { wikiPlace } from "../wiki/links";
 import { WikiLink } from "../wiki/WikiLink";
-import { INITIAL_VIEW } from "./quests";
+import type { GuideView } from "./displayedRun";
 
 /** What a quest run needs, checked against the current character. */
-function usePrep(runId: string) {
+function usePrep(run: GuideView) {
   const query = useAccountParam();
   return useQuery({
-    queryKey: accountKey(query.account_id, "prep", runId),
-    queryFn: () =>
-      data(
+    queryKey: accountKey(query.account_id, "prep", run.id, run.title),
+    queryFn: () => !run.id
+      ? data(api.GET("/api/quests/prep", { params: { query: { ...query, quest: run.title } } }))
+      : data(
         api.GET("/api/quests/runs/{run_id}/prep", {
-          params: { query, path: { run_id: runId } },
+          params: { query, path: { run_id: run.id } },
         }),
       ),
-  }).data;
+  });
 }
 
-export function Prep({ run }: { run: Run }) {
-  const { inspect, changeQuestView, setBrowsing } = useWorkspace();
-  const prep = usePrep(run.id);
-  if (!prep) return null;
+export function Prep({ run }: { run: GuideView }) {
+  const { inspect, openQuest } = useWorkspace();
+  const { data: prep, error, refetch } = usePrep(run);
+  if (!prep) return error ? <Pending error={error} onRetry={() => void refetch()} /> : null;
   const met = prep.requirements.filter((check) => check.status === "met").length;
   const summary = [
     prep.requirements.length > 0 && `${met} of ${prep.requirements.length} requirements met`,
@@ -65,11 +66,8 @@ export function Prep({ run }: { run: Run }) {
             <button
               type="button"
               className="link entity"
-              aria-label={`Find ${check.label} in Quest Browser`}
-              onClick={() => {
-                changeQuestView({ ...INITIAL_VIEW, text: page });
-                setBrowsing(true);
-              }}
+              aria-label={`Open ${check.label}`}
+              onClick={() => openQuest(page, run.target_entity ?? run.title)}
             >
               {check.label} <Icon name="arrow-right" />
             </button>
@@ -114,8 +112,8 @@ export function Prep({ run }: { run: Run }) {
 const count = (number: number, what: string) => `${number} ${what}${number === 1 ? "" : "s"}`;
 
 /** What the next unfinished part of the guide needs, so it can be fetched on the way. */
-export function BringNext({ run, section }: { run: Run; section: string }) {
-  const sections = usePrep(run.id)?.sections ?? [];
+export function BringNext({ run, section }: { run: GuideView; section: string }) {
+  const sections = usePrep(run).data?.sections ?? [];
   const here = sections.findIndex((part) => part.title === section);
   if (here < 0) return null;
   const next = sections.slice(here + 1).find((part) => part.items.length > 0 && !part.is_done);

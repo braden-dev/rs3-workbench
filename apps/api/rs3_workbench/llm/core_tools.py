@@ -123,11 +123,8 @@ def register_core_tools(
 
 
 def open_run(ctx: ToolContext, runs: RunEngine) -> Run | None:
-    """The run the player is looking at, or else their active one."""
-    if ctx.run_id:
-        return runs.get(ctx.account, ctx.run_id)
-    active = next((r for r in runs.list_runs(ctx.account) if r.status == "active"), None)
-    return runs.get(ctx.account, active.id) if active else None
+    """Only an explicitly selected checklist may supply steps or bind proposals."""
+    return runs.get(ctx.account, ctx.run_id) if ctx.run_id is not None else None
 
 
 def describe_character(account: AccountContext) -> str:
@@ -270,8 +267,8 @@ class _RunProposal:
 
     def _bind(self, ctx: ToolContext, payload: Any) -> Run:
         run = open_run(ctx, self._runs)
-        if run is None:
-            raise ValidationFailedError("There is no active run to change")
+        if run is None or run.status not in ("active", "paused"):
+            raise ValidationFailedError("Open a tracked checklist to change it")
         payload.run_id = run.id
         return run
 
@@ -284,14 +281,14 @@ def _require(run_id: str | None, version: int | None) -> tuple[str, int]:
 
 class PushDetourProposal(_RunProposal):
     proposal_type: ProposalType = "push_detour"
-    description = "Pause the current run and start a side task, returning to it afterwards."
+    description = "Add a side task linked to the selected checklist. Both stay editable."
     payload = PushDetourPayload
 
     def prepare(self, ctx: ToolContext, payload: PushDetourPayload) -> tuple[str, int]:
         run = self._bind(ctx, payload)
         if run.status != "active":
-            raise ValidationFailedError("Detours can only start from the active run")
-        return f"Start detour “{payload.title}” from {run.title}", run.version
+            raise ValidationFailedError("Open a tracked checklist to add a side task")
+        return f"Add side task “{payload.title}” for {run.title}", run.version
 
     def apply(
         self,
@@ -309,7 +306,7 @@ class PushDetourProposal(_RunProposal):
         )
         detour = push_detour_in(conn, account, run_id, draft, version, now)
         return AppliedAction(
-            message=f"Started detour “{detour.title}”",
+            message=f"Added side task “{detour.title}”",
             run_id=detour.id,
             undo={"run_id": detour.id},
             post_apply_version=detour.version,
@@ -375,8 +372,6 @@ class CheckStepProposal(_RunProposal):
 
     def prepare(self, ctx: ToolContext, payload: CheckStepPayload) -> tuple[str, int]:
         run = self._bind(ctx, payload)
-        if run.open_detour_id:
-            raise ValidationFailedError("This run is waiting for its detour to finish")
         verb = "Tick" if payload.checked else "Untick"
         return f"{verb} “{_step_title(run, payload.step_id)}”", run.version
 

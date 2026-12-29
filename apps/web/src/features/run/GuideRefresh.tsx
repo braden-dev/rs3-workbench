@@ -66,7 +66,7 @@ export function GuideRefresh({ run }: { run: Run }) {
       disabled={refresh.isPending}
       onClick={() => refresh.mutate({ expected_version: run.version, approval: null })}
     >
-      {refresh.isPending ? "Checking the wiki…" : "Check for a newer guide"}
+      {refresh.isPending ? "Checking the wiki…" : "Check for newer guide"}
     </button>
   );
 }

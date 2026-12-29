@@ -19,6 +19,7 @@ class AskRequest(BaseModel):
     question: str = Field(min_length=1, max_length=2000)
     # The run on screen, so "what's next?" means something.
     run_id: str | None = None
+    quest_page: str | None = Field(None, min_length=1, max_length=150, pattern=r"\S")
     # None uses the default profile.
     profile_id: str | None = None
 
@@ -47,6 +48,7 @@ async def ask(
         model=profile.model,
         enable_thinking=profile.enable_thinking,
         run_id=body.run_id,
+        quest_page=body.quest_page,
         is_local_request=is_direct_loopback(request),
     )
 
