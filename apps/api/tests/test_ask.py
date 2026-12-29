@@ -44,12 +44,11 @@ def test_answers_cite_real_evidence_only(player: Client, model: ScriptedModel) -
     assert "Getting Rune bar" in sent["messages"][1]["content"]
 
 
-def test_tool_loop_stops_after_two_rounds(player: Client, model: ScriptedModel) -> None:
+def test_tool_loop_stops_after_four_rounds(player: Client, model: ScriptedModel) -> None:
     model.calls(("search_names", {"query": "steel"}))  # repeated for ever
     answer = player.post("/ask", question="What now?")
-    assert len(model.requests) == 3
-    assert [request["tool_choice"] for request in model.requests] == ["auto", "auto", "none"]
-    assert answer["tool_rounds"] == 2
+    assert [request["tool_choice"] for request in model.requests] == [*["auto"] * 4, "none"]
+    assert answer["tool_rounds"] == 4
     assert answer["mode"] == "deterministic"
     assert answer["error"]
 

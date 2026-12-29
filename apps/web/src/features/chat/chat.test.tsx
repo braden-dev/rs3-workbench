@@ -852,6 +852,21 @@ test("events are put together however they were cut, and signs of life passed ov
   }
 });
 
+test("a wiki page is drawn once, and only if the answer rests on it", () => {
+  const page = (id: string, subject: string, title = subject) => ({ ...WIKI, id, subject, ui_data: { ...WIKI.ui_data, title } });
+  const search = { id: "E1", kind: "search", title: "Wiki search: zaros", facts: ["Zaros"] };
+  const read = [search, page("E2", "Zaros"), page("E3", "Zaros", "Zaros — History"), page("E4", "Sliske")];
+  const base = { cards: read, text: "Text.", steps: [] } as unknown as Message;
+  const leading = (message: Message) => arrange(message)[0].map((card) => card.id);
+  expect(leading({ ...base, cited: ["E1", "E3"] })).toEqual(["E3"]);
+  expect(leading({ ...base, cited: ["E2", "E3", "E4"] })).toEqual(["E2", "E4"]);
+  // Nothing says which of them matter, or not yet.
+  expect(leading({ ...base, cited: [] })).toEqual(["E2", "E4"]);
+  expect(leading({ ...base, cited: null, text: "" })).toEqual(["E2", "E4"]);
+  // The others are still there to look at.
+  expect(arrange({ ...base, cited: ["E3"] })[1].map((card) => card.id)).toEqual(["E1", "E2", "E4"]);
+});
+
 test("an item leads only if the answer rests on it", () => {
   const base = { cards: [PLACE, ITEM, FACTS], text: "Text [E4].", steps: [] } as unknown as Message;
   const found = [{ id: "1", name: "get_item_sources", label: "", state: "done" as const }];

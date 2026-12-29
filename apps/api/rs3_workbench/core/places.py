@@ -4,7 +4,7 @@ import asyncio
 
 from pydantic import Field
 
-from rs3_workbench.adapters.wiki_html import wiki_url
+from rs3_workbench.adapters.wiki_html import MAX_TITLE_CHARS, clip, wiki_url
 from rs3_workbench.adapters.wiki_places import Spot, WikiPlace
 from rs3_workbench.clock import Clock, iso
 from rs3_workbench.core.accounts import Account
@@ -62,7 +62,8 @@ class PlaceResolver:
         with self._db.read() as conn:
             version = map_version(conn)
             if place.kind == "place" and is_removed_quest(conn, place.page):
-                place = _nothing(place.page, f"{place.title} was removed from the game")
+                name = clip(place.title, MAX_TITLE_CHARS)
+                place = _nothing(place.page, f"{name} was removed from the game")
         return PlaceCard(
             **place.model_dump(exclude={"map_version", "spots"}),
             url=wiki_url(place.page),

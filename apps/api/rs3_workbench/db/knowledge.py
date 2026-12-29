@@ -47,6 +47,16 @@ def is_removed_quest(conn: sqlite3.Connection, page: str) -> bool:
     return conn.execute(query, (page,)).fetchone() is not None
 
 
+def removed_quest_called(conn: sqlite3.Connection, name: str) -> str | None:
+    """The page of the removed quest with this name. One that is still in the game may have taken
+    the name over: look for that first."""
+    wanted = quest_key(name)
+    for row in conn.execute("SELECT page_name, name FROM quests WHERE removal_date IS NOT NULL"):
+        if wanted in (quest_key(row["page_name"]), quest_key(row["name"])):
+            return row["page_name"]
+    return None
+
+
 @dataclass(frozen=True)
 class QuestIds:
     """Jagex's ids, as far as the catalogue here knows them. None is in both."""

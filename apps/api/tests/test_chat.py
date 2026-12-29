@@ -21,6 +21,7 @@ from rs3_workbench.llm.adapters.openai_compat import OpenAICompatibleAdapter
 from rs3_workbench.llm.chat import MAX_HISTORY, STOPPED, ChatTurn
 from rs3_workbench.llm.grounding import PARTLY_WITHHELD
 from rs3_workbench.llm.threads import NEVER_FINISHED
+from rs3_workbench.llm.tool_registry import MAX_WIKI_REQUESTS
 from rs3_workbench.main import create_app
 from rs3_workbench.services import Services, build_services
 from rs3_workbench.sync.seed import GOLDEN_DIR, seed_golden
@@ -524,6 +525,7 @@ def test_a_page_is_summed_up(reader: Client, model: ScriptedModel, wiki: FakeWik
         "Araxxor is a spider.",
         "It has 100,000 life points.",
         "Sections: Strategy",
+        "Parts of Strategy: Detail",
     ]
     assert "100,000" in told
     assert "alert" not in told
@@ -538,14 +540,14 @@ def test_the_wiki_is_only_asked_so_often(
     calls = [("locate_place", {"title": name}) for name in ("One", "Two", "Three")]
     cards, _ = look_up(reader, model, *calls)
     assert [card["subject"] for card in cards] == ["One", "Two", "Three"]
-    put(wiki, "Four", "<p>Something there is.</p>")
-    for name in ("Five", "Six"):
+    names = ("Four", "Five", "Six", "Seven", "Eight", "Nine")
+    for name in names:
         put(wiki, name, "<p>Something there is.</p>")
-    calls = [("read_wiki_summary", {"title": name}) for name in ("Four", "Five", "Six")]
+    calls = [("read_wiki_summary", {"title": name}) for name in names]
     before = len(wiki.queries)
     _, told = look_up(reader, model, *calls)
-    assert len(wiki.queries) == before + 2
-    assert told[2].startswith("ERROR: That is enough")
+    assert len(wiki.queries) == before + MAX_WIKI_REQUESTS == before + 5
+    assert ["That is enough" in text for text in told] == [False] * 5 + [True]
 
 
 @pytest.mark.parametrize("tool", ["locate_place", "read_wiki_summary"])
@@ -555,41 +557,51 @@ def test_looking_for_what_is_not_there_counts_too(
     put(wiki, "Bob", "<p>Something there is.</p>")
     look_up(reader, model, (tool, {"title": "Bob"}))
     before = len(wiki.queries)
-    titles = [f"Nowhere {number}" for number in range(5)]
-    cards, told = look_up(reader, model, *((tool, {"title": title}) for title in [*titles, "Bob"]))
-    assert len(wiki.queries) == before + 2
-    assert ["has no page" in text for text in told[:5]] == [True, True, False, False, False]
-    assert all(text.startswith("ERROR: That is enough") for text in told[2:5])
-    assert [card["subject"] for card in cards] == ["Bob"]  # which is here already
+    calls = [(tool, {"title": f"Nowhere {number}"}) for number in range(7)]
+    # In two rounds, as there may only be so many calls in one.
+    model.turns.clear()
+    model.calls(*calls[:4])
+    model.calls(*calls[4:], (tool, {"title": "Bob"}))
+    model.says("Look below.")
+    events = chat(reader, "Hm?")
+    told = [m["content"] for m in model.requests[-1]["messages"] if m["role"] == "tool"]
+    assert len(wiki.queries) == before + MAX_WIKI_REQUESTS
+    assert ["has no page" in text for text in told[:7]] == [True] * 5 + [False] * 2
+    assert all("search_wiki" in text for text in told[:5])  # what to do about it
+    assert all(text.startswith("ERROR: That is enough") for text in told[5:7])
+    assert [event["card"]["subject"] for event in of(events, "card")] == ["Bob"]  # here already
 
 
 def test_a_title_that_may_mean_several_counts_as_often_as_it_is_tried(
     reader: Client, model: ScriptedModel, wiki: FakeWiki
 ) -> None:
-    title = "Nowhere, Falador (60 Mining)"
+    # Each of them is looked for as such, without the brackets, and without what is after the comma.
+    titles = [f"Nowhere {number}, Falador (60 Mining)" for number in range(2)]
     before = len(wiki.queries)
-    _, (told,) = look_up(reader, model, ("locate_place", {"title": title}))
-    assert len(wiki.queries) == before + 2
-    assert told.startswith("ERROR: That is enough")
+    _, told = look_up(reader, model, *(("locate_place", {"title": title}) for title in titles))
+    assert len(wiki.queries) == before + MAX_WIKI_REQUESTS
+    assert told[0].startswith("ERROR: The wiki has no page")
+    assert told[1].startswith("ERROR: That is enough")
 
 
 @pytest.mark.parametrize("tool", ["locate_place", "read_wiki_summary"])
 def test_an_old_copy_will_do_when_the_wiki_was_asked_enough(
     reader: Client, model: ScriptedModel, wiki: FakeWiki, clock: FakeClock, tool: str
 ) -> None:
-    for name in ("One", "Two", "Three"):
+    names = ("One", "Two", "Three", "Four", "Five", "Six")
+    calls = [(tool, {"title": name}) for name in names]
+    for name in names:
         put(wiki, name, "<p>As it was.</p>")
-    look_up(reader, model, (tool, {"title": "One"}), (tool, {"title": "Two"}))
-    look_up(reader, model, (tool, {"title": "Three"}))
+    look_up(reader, model, *calls[:3])
+    look_up(reader, model, *calls[3:])
     clock.advance(days=60)
-    for name in ("One", "Two", "Three"):
+    for name in names:
         put(wiki, name, "<p>As it is now.</p>")
     before = len(wiki.queries)
-    calls = [(tool, {"title": name}) for name in ("One", "Two", "Three")]
     cards, _ = look_up(reader, model, *calls)
-    assert len(wiki.queries) == before + 2
+    assert len(wiki.queries) == before + MAX_WIKI_REQUESTS
     summaries = [card["ui_data"]["summary"] for card in cards]
-    assert summaries == ["As it is now.", "As it is now.", "As it was."]
+    assert summaries == ["As it is now."] * 5 + ["As it was."]
 
 
 @pytest.fixture
@@ -613,9 +625,10 @@ def test_trying_again_counts_too(
 ) -> None:
     upstream.handlers[WIKI] = lambda _: httpx.Response(503, headers={"Retry-After": "0"})
     cards, told = look_up(persistent, model, (tool, {"title": "Bob"}), (tool, {"title": "Ann"}))
-    assert to_wiki(upstream) == 2
+    # Four for the first, as for anybody, and what was left for the second.
+    assert to_wiki(upstream) == MAX_WIKI_REQUESTS
     assert cards == []
-    assert all(text.startswith("ERROR: That is enough") for text in told)
+    assert told[1].startswith("ERROR: That is enough")
     # That is only so for the AI: whoever opens the page has it tried as often as ever.
     upstream.requests.clear()
     persistent.get("/wiki/page", 502, title="Bob")
@@ -657,15 +670,17 @@ def test_items_and_pages_are_counted_together(
 ) -> None:
     wiki.buckets = {name: [] for name in BUCKETS}
     put(wiki, "Bob", "<p>Something there is.</p>")
-    _, (item, page) = look_up(
+    _, (item, page, _) = look_up(
         persistent,
         model,
         ("get_item_sources", {"item": "Nova"}),
         ("read_wiki_summary", {"title": "Bob"}),
+        ("get_item_sources", {"item": "Supernova"}),
     )
-    assert to_wiki(upstream) == 2
+    # Two for either item, neither of which there is, and one for the page in between.
+    assert to_wiki(upstream) == MAX_WIKI_REQUESTS
     assert "No source on record" in item
-    assert page.startswith("ERROR: That is enough")
+    assert "Something there is." in page
     services: Services = persistent.http.app.state.services  # type: ignore[attr-defined]
     with services.knowledge.read() as conn:
         for table in ("items", "recipes"):

@@ -6,6 +6,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from rs3_workbench.adapters.wiki_pages import (
+    QUICK_GUIDE_SUFFIX,
     GuideSection,
     QuestRequirements,
     QuickGuide,
@@ -27,7 +28,12 @@ from rs3_workbench.core.runs import (
 from rs3_workbench.core.steps import ItemNeed
 from rs3_workbench.db.connection import Database
 from rs3_workbench.db.guides import load_guide, removed_title
-from rs3_workbench.db.knowledge import is_removed_quest, normalise_name
+from rs3_workbench.db.knowledge import (
+    is_removed_quest,
+    normalise_name,
+    quest_key,
+    removed_quest_called,
+)
 from rs3_workbench.errors import (
     InvalidStateError,
     NotFoundError,
@@ -46,6 +52,12 @@ from rs3_workbench.sync.incremental import WikiSync
 
 MODULE_ID = "quests"
 STATE_VERSION = 1
+# Quests to choose from, when a name fits more than one.
+MAX_CANDIDATES = 10
+# What Jagex says about earlier quests and skills. Read as it stands, also by the AI, it must not
+# sound as if the quest itself weren't out yet.
+CAN_START = "RuneMetrics eligibility: eligible to start"
+CANNOT_START = "RuneMetrics eligibility: not yet eligible to start (missing prerequisites)"
 
 
 class QuestRunState(BaseModel):
@@ -142,21 +154,47 @@ class QuestService:
         found = [quest for quest in self._catalogue(ctx) if is_wanted(quest)]
         return sort_quests(found, sort, is_descending=order == "desc")[:limit]
 
-    def find(self, ctx: AccountContext, name: str, *, limit: int) -> list[QuestSummary]:
-        """Quests with this in their name, the closest first."""
-        wanted = normalise_name(name)
+    def find_pages(self, ctx: AccountContext, name: str) -> list[str]:
+        """The page of the quest with this name. If there is none, of all those with it in theirs,
+        the closest first: which of them is meant is not for us to say.
 
-        def distance(quest: QuestSummary) -> tuple[bool, bool, bool, bool]:
-            key = normalise_name(quest.name)
+        ``NotFoundError`` for a quest that was removed from the game, so that nobody takes another
+        one for it.
+        """
+        name = name.strip().removesuffix(QUICK_GUIDE_SUFFIX)
+        wanted, key = normalise_name(name), quest_key(name)
+        if not key:
+            return []
+        catalogue = self._catalogue(ctx)
+        # "Father and Son" is enough for "Father and Son (miniquest)", unless there are both.
+        for is_it in (
+            lambda q: q.page.casefold() == name.casefold(),
+            lambda q: wanted in (normalise_name(q.page), normalise_name(q.name)),
+            lambda q: key in (quest_key(q.page), quest_key(q.name)),
+        ):
+            if found := [quest for quest in catalogue if is_it(quest)]:
+                return _pages(found)
+        with self._db.read() as conn:
+            if removed := removed_quest_called(conn, name):
+                raise NotFoundError(f"{removed} was removed from the game")
+        self._refuse_saved(name)
+        if guide := self.cached_guide(name):
+            return [guide.quest_page]
+
+        def distance(quest: QuestSummary) -> tuple[bool, bool, bool]:
             return (
-                key != wanted,
-                not key.startswith(wanted),
+                not normalise_name(quest.name).startswith(wanted),
                 quest.progress == "COMPLETED",
                 not quest.has_guide,
             )
 
-        found = [q for q in self._catalogue(ctx) if wanted in normalise_name(q.name)]
-        return sorted(sort_quests(found, "name"), key=distance)[:limit]
+        found = [quest for quest in catalogue if wanted in normalise_name(quest.name)]
+        return _pages(sorted(sort_quests(found, "name"), key=distance))
+
+    def summary(self, ctx: AccountContext, page: str) -> QuestSummary | None:
+        """What the catalogue has on a quest."""
+        quests = self._catalogue(ctx)
+        return next((q for q in quests if q.page.casefold() == page.casefold()), None)
 
     def _catalogue(self, ctx: AccountContext) -> list[QuestSummary]:
         with self._db.read() as conn:
@@ -170,16 +208,13 @@ class QuestService:
                 return None
             return _without_removed(conn, found[0])
 
-    def find_saved_guide(self, ctx: AccountContext, name: str) -> QuickGuide | None:
-        """Also for a name that isn't quite right."""
-        if guide := self.cached_guide(name):
-            return guide
-        found = self.find(ctx, name, limit=1)
-        return self.cached_guide(found[0].page) if found else None
-
     def saved_guide(self, ctx: AccountContext, name: str) -> QuickGuide:
         """One that a run can be made of right away, without asking the wiki."""
-        guide = self.find_saved_guide(ctx, name)
+        pages = self.find_pages(ctx, name)
+        if len(pages) > 1:
+            some = ", ".join(pages[:MAX_CANDIDATES])
+            raise ValidationFailedError(f"That could be any of several quests: {some}. Say which")
+        guide = self.cached_guide(pages[0]) if pages else None
         if guide is None:
             raise NotFoundError(f"There is no saved guide for {name}. Open it under Quests first")
         if not guide.is_usable:
@@ -274,6 +309,10 @@ class QuestService:
         return _require_quest(self._runs.get(ctx, run_id))
 
 
+def _pages(quests: list[QuestSummary]) -> list[str]:
+    return list(dict.fromkeys(quest.page for quest in quests))
+
+
 def _without_removed(conn: sqlite3.Connection, guide: QuickGuide) -> QuickGuide:
     """Subquests can't be started either once they are gone from the game."""
     playable = [quest for quest in guide.subquests if not is_removed_quest(conn, quest.page)]
@@ -366,7 +405,7 @@ def _prerequisite_quests(ctx: AccountContext, quest: str) -> list[Requirement]:
     if progress is None or progress.eligible is None:
         label, status = "Earlier quests (sync the character to check)", Status.UNKNOWN
     elif progress.eligible or progress.status != "NOT_STARTED":
-        label, status = "Jagex says this quest can be started", Status.MET
+        label, status = CAN_START, Status.MET
     else:
-        label, status = "Jagex says this quest can't be started yet", Status.UNMET
+        label, status = CANNOT_START, Status.UNMET
     return [Requirement(kind="other", label=label, status=status)]

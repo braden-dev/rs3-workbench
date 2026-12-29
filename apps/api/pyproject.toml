@@ -1,6 +1,6 @@
 [project]
 name = "rs3-workbench"
-version = "0.4.1"
+version = "0.4.2"
 description = "Account-mode-aware RuneScape 3 companion workbench (API + static web host)"
 requires-python = ">=3.12"
 dependencies = [

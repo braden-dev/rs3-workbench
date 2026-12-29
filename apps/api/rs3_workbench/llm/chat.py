@@ -230,7 +230,8 @@ class ChatService:
     def _unfinished(self, turn: ChatTurn, reason: str) -> ThreadMessage:
         # The last word may be half a word, or the first digits of a figure.
         whole_words = re.sub(r"\S+$", "", turn.text)
-        answer = ground(whole_words, turn.cards)
+        before = [m.content for m in turn.earlier if m.role == "user"][-1:]
+        answer = ground(whole_words, turn.cards, "\n".join((turn.question.content, *before)))
         message = self._message(turn)
         message.content, message.cited, message.error = answer.text, answer.cited, reason
         return message

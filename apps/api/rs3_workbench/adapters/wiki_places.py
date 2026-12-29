@@ -11,7 +11,6 @@ import re
 from collections import Counter
 from collections.abc import Iterable, Iterator
 from copy import deepcopy
-from itertools import islice
 from typing import Any, Literal
 from urllib.parse import unquote, urlsplit, urlunsplit
 
@@ -20,6 +19,7 @@ from pydantic import BaseModel, Field
 
 from rs3_workbench.adapters.wiki_html import (
     WIKI_HOST,
+    clip,
     image_url,
     linked_page,
     parse_html,
@@ -163,13 +163,13 @@ def parse_place(payload: dict[str, Any]) -> WikiPlace:
     root = parse_html(source)
     if root is None:
         return place
-    _clear(root)
+    clear(root)
     if _find(root, "table", "disambig"):
         choices = _choices(root.iterfind(".//li"))
         return place.model_copy(update={"kind": "disambiguation", "choices": choices})
     if (notice := _removed_notice(root)) is not None:
         links = _choices(notice.iterfind(".//a[@href]"))
-        gone = {"kind": "not_found", "summary": _clip(_text(notice), MAX_SUMMARY_CHARS)}
+        gone = {"kind": "not_found", "summary": clip(_text(notice), MAX_SUMMARY_CHARS)}
         return place.model_copy(update={**gone, "choices": links})
     return place.model_copy(update=_describe(root, place, parsed.get("jsconfigvars")))
 
@@ -214,7 +214,7 @@ def _classes(node: etree._Element) -> list[str]:
     return (node.get("class") or "").split()
 
 
-def _clear(root: etree._Element) -> None:
+def clear(root: etree._Element) -> None:
     """Takes out what isn't for reading: footnotes, styles, and links to all that is related."""
     for tag, name in (("sup", "reference"), ("*", "navbox"), ("*", "infobox-bottom-links")):
         for node in _find(root, tag, name):
@@ -250,12 +250,6 @@ def _text(node: etree._Element) -> str:
     return re.sub(r"([,.;:])(?:,)+", r"\1", line).strip(" ,")
 
 
-def _clip(text: str, length: int) -> str:
-    if len(text) <= length:
-        return text
-    return text[: length - 1].rsplit(" ", 1)[0].rstrip(" ,;:–-") + "…"
-
-
 # ---------------------------------------------------------------------------- what it says
 
 
@@ -263,7 +257,7 @@ def _summary(root: etree._Element) -> str:
     body = next(iter(_find(root, "div", "mw-parser-output")), root)
     if text := next(_paragraphs(body), ""):
         end = _SENTENCE_END.search(text)
-        return _clip(text[: end.end()] if end else text, MAX_SUMMARY_CHARS)
+        return clip(text[: end.end()] if end else text, MAX_SUMMARY_CHARS)
     return ""
 
 
@@ -271,17 +265,6 @@ def _paragraphs(body: etree._Element) -> Iterator[str]:
     for paragraph in body.iterchildren("p"):
         if _WORD.search(text := _text(paragraph)):
             yield text
-
-
-def introduction(source: str, *, paragraphs: int, length: int) -> list[str]:
-    """How a sanitised article begins, as plain text: its first few paragraphs, each cut to a
-    length."""
-    if (root := parse_html(source)) is None:
-        return []
-    _clear(root)
-    # What is around all of it has no name any more, but is the first with paragraphs in it.
-    body = next((node for node in root.iter() if node.find("p") is not None), root)
-    return [_clip(text, length) for text in islice(_paragraphs(body), paragraphs)]
 
 
 def _location(root: etree._Element) -> str:
@@ -295,7 +278,7 @@ def _location(root: etree._Element) -> str:
         for cell in cells:
             text = _text(cell)
             if _WORD.search(text) and not _SAYS_NOTHING.fullmatch(text):
-                return _clip(text, _MAX_LOCATION_CHARS)
+                return clip(text, _MAX_LOCATION_CHARS)
     return ""
 
 
@@ -304,7 +287,7 @@ def _start_text(cell: etree._Element) -> str:
     for link in _maps_in(cell):
         text = text.replace(_text(link), "", 1)
     # What is left of "(via one place → another)" when both were links to a map.
-    return _clip(re.sub(r"\s*\((via)?[\s→,]*\)", "", text).strip(" ."), _MAX_LOCATION_CHARS)
+    return clip(re.sub(r"\s*\((via)?[\s→,]*\)", "", text).strip(" ."), _MAX_LOCATION_CHARS)
 
 
 def _picture(root: etree._Element, title: str) -> dict[str, Any]:
@@ -316,7 +299,7 @@ def _picture(root: etree._Element, title: str) -> dict[str, Any]:
                 return {
                     "image_url": src,
                     "image_large_url": _larger(src, picture.get("data-file-width")),
-                    "image_alt": _clip(picture.get("alt") or title, _MAX_LABEL_CHARS),
+                    "image_alt": clip(picture.get("alt") or title, _MAX_LABEL_CHARS),
                 }
     return {}
 
@@ -363,7 +346,7 @@ def _choices(nodes: Iterable[etree._Element]) -> list[PlaceChoice]:
         name, text = _text(link), "" if node is link else _text(_without_lists(node))
         description = text.removeprefix(name).lstrip(" ,:–-")
         if name:
-            choice = PlaceChoice(title=name, page=page, description=_clip(description, 120))
+            choice = PlaceChoice(title=name, page=page, description=clip(description, 120))
             found.setdefault(page, choice)
         if len(found) == MAX_CHOICES:
             break
@@ -463,7 +446,7 @@ def _heading(node: etree._Element) -> str:
 
 
 def _label(text: str) -> str:
-    text = _clip(text.rstrip(". "), _MAX_LABEL_CHARS)
+    text = clip(text.rstrip(". "), _MAX_LABEL_CHARS)
     return text[:1].upper() + text[1:]
 
 

@@ -20,6 +20,7 @@ from rs3_workbench.core.runs import (
     restore_step_in,
     set_step_checked_in,
 )
+from rs3_workbench.core.skills import SKILLS
 from rs3_workbench.core.steps import StepDraft
 from rs3_workbench.core.travel import TravelOption, TravelResolver
 from rs3_workbench.errors import NotFoundError, ValidationFailedError
@@ -34,6 +35,15 @@ from rs3_workbench.llm.tool_registry import (
 )
 
 STEPS_AHEAD = 5
+QUESTS_SHOWN = 10
+
+_MODES = {
+    "main": "Main",
+    "ironman": "Ironman",
+    "hardcore_ironman": "Hardcore Ironman",
+    "group_ironman": "Group Ironman",
+    "competitive_gim": "Competitive Group Ironman",
+}
 
 
 class SearchArgs(ToolArgs):
@@ -66,6 +76,20 @@ def register_core_tools(
         run = open_run(ctx, runs)
         return [run_card(run)] if run else []
 
+    def character_profile(ctx: ToolContext, args: NoArgs) -> list[EvidenceCard]:
+        return [profile_card(ctx.account)]
+
+    registry.add_tool(
+        Tool(
+            "get_character_profile",
+            "Read who is playing: every skill level, account type, membership, group and whom they "
+            "can trade with, quest points and which quests are under way. Look here before "
+            "recommending how to train or what to do.",
+            NoArgs,
+            character_profile,
+            progress="Reading your character",
+        )
+    )
     registry.add_tool(
         Tool(
             "search_names",
@@ -104,6 +128,89 @@ def open_run(ctx: ToolContext, runs: RunEngine) -> Run | None:
         return runs.get(ctx.account, ctx.run_id)
     active = next((r for r in runs.list_runs(ctx.account) if r.status == "active"), None)
     return runs.get(ctx.account, active.id) if active else None
+
+
+def describe_character(account: AccountContext) -> str:
+    membership = "Members" if account.account.is_members else "Free-to-play"
+    return f"{_MODES[account.account.account_mode]}, {membership}"
+
+
+def describe_trading(account: AccountContext) -> str:
+    """What kind of trading this account is allowed. A group can make all the difference."""
+    policy, group = account.policy, account.group
+    if not policy.is_ironman:
+        return "can use the Grand Exchange and trade with anyone"
+    if policy.has_transfer_group and group:
+        names = ", ".join(mate.rsn for mate in account.teammates)
+        return (
+            f"can trade with groupmates{f' ({names})' if names else ''} in the group {group.name}, "
+            "but with nobody else, and cannot use the Grand Exchange (except for bonds)"
+        )
+    if account.account.account_mode in ("group_ironman", "competitive_gim"):
+        return (
+            "can trade with groupmates, but the group isn't set up here; "
+            "cannot use the Grand Exchange (except for bonds) or trade with anyone else"
+            + (", including the members of the clan party" if group else "")
+        )
+    return "cannot use the Grand Exchange (except for bonds) or trade with other players"
+
+
+def describe_group(account: AccountContext) -> str | None:
+    """Whom the character plays with, and whether that means that they can trade."""
+    group = account.group
+    if group is None:
+        return None
+    names = ", ".join(mate.rsn for mate in account.teammates)
+    others = f" with {names}" if names else ", with nobody else in it here"
+    kind = "clan party" if group.mode == "clan_party" else _MODES[group.mode]
+    if account.policy.has_transfer_group:
+        return f"{group.name}, a {kind} group{others}. Its members can trade items with each other"
+    if not account.policy.is_ironman:
+        return f"{group.name}, a {kind}{others}"
+    return (
+        f"{group.name}, a {kind}{others}. This is not a trading group: "
+        "this character can't trade with its members"
+    )
+
+
+def _quests(count: int) -> str:
+    return f"{count} quest{'' if count == 1 else 's'}"
+
+
+def profile_card(account: AccountContext) -> EvidenceCard:
+    who = account.account
+    facts = [
+        f"Account: {describe_character(account)}",
+        f"Trading: {describe_trading(account)}",
+    ]
+    if together := describe_group(account):
+        facts.append(f"Group: {together}")
+    if who.skills is None:
+        facts.append("Skills: unknown, as this character was never synced")
+    else:
+        levels = {name: who.skill_level(name) for name in SKILLS}
+        known = {name: level for name, level in levels.items() if level is not None}
+        facts.append(f"Skills: {', '.join(f'{name} {level}' for name, level in known.items())}")
+        facts.append(f"Total level {sum(known.values()):,}")
+    if who.quests is None:
+        facts.append("Quests: unknown, as this character was never synced")
+    else:
+        quests = list(who.quests.values())
+        by_status = {
+            status: [quest.title for quest in quests if quest.status == status]
+            for status in ("COMPLETED", "STARTED", "NOT_STARTED")
+        }
+        completed, started, untouched = (len(titles) for titles in by_status.values())
+        facts.append(
+            f"Quests: {_quests(completed)} completed, {_quests(started)} in progress, "
+            f"{_quests(untouched)} not started"
+        )
+        if titles := by_status["STARTED"]:
+            more = " and others" if len(titles) > QUESTS_SHOWN else ""
+            facts.append(f"Quests in progress: {', '.join(titles[:QUESTS_SHOWN])}{more}")
+    if who.qp is not None:
+        facts.append(f"{who.qp} quest points" + (f", of {who.qp_max}" if who.qp_max else ""))
+    return EvidenceCard(kind="profile", title=f"Character: {who.rsn}", facts=facts)
 
 
 def travel_card(destination: str, options: list[TravelOption]) -> EvidenceCard:

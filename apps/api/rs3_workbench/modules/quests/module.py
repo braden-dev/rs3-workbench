@@ -5,7 +5,7 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Query
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 from rs3_workbench.adapters.quest_order import OPTIMAL_ORDER_PAGE
 from rs3_workbench.adapters.wiki_pages import QuickGuide, wiki_url
@@ -30,6 +30,9 @@ from rs3_workbench.llm.tool_registry import (
 from rs3_workbench.modules.base import PulseCard, RequestContext
 from rs3_workbench.modules.quests.catalogue import QuestSummary, QuestType, Sort
 from rs3_workbench.modules.quests.service import (
+    CAN_START,
+    CANNOT_START,
+    MAX_CANDIDATES,
     LaunchRequest,
     PrepReport,
     QuestHub,
@@ -47,7 +50,9 @@ class RefreshRequest(BaseModel):
 
 
 class QuestArgs(ToolArgs):
-    quest: str = Field(min_length=1, max_length=150)
+    quest: Annotated[str, StringConstraints(strip_whitespace=True)] = Field(
+        min_length=1, max_length=150
+    )
 
 
 class NextQuestsArgs(ToolArgs):
@@ -129,7 +134,9 @@ class QuestsModule:
         registry.add_tool(
             Tool(
                 "get_quest_requirements",
-                "What a quest needs (skills, items, fights) and what this character meets.",
+                "Whether this character has completed, started or can start a quest, and what it "
+                "needs (skills, items, fights). Also for checking access to a place that a quest "
+                "unlocks.",
                 QuestArgs,
                 self.lookup_quest,
                 progress="Checking what {quest} needs",
@@ -148,9 +155,19 @@ class QuestsModule:
         registry.add_proposal(LaunchQuestProposal(self._service))
 
     def lookup_quest(self, ctx: ToolContext, args: QuestArgs) -> list[EvidenceCard]:
-        """Saved guides only: a tool call must not wait on the wiki."""
-        guide = self._service.find_saved_guide(ctx.account, args.quest)
-        return [quest_card(self._service.prep(ctx.account, guide))] if guide else []
+        """From what is saved, as a tool call must not wait on the wiki. Without a guide there
+        is still the catalogue, with how far the character is."""
+        service, account = self._service, ctx.account
+        pages = service.find_pages(account, args.quest)
+        if not pages:
+            return []
+        if len(pages) > 1:
+            return [_which_quest_card(pages)]
+        guide = service.cached_guide(pages[0])
+        quest = service.summary(account, guide.quest_page if guide else pages[0])
+        if guide:
+            return [quest_card(account, service.prep(account, guide), quest)]
+        return [catalogue_card(account, quest)] if quest else []
 
     def suggest_next(self, ctx: ToolContext, args: NextQuestsArgs) -> list[EvidenceCard]:
         quests = self._service.search(ctx.account, hide_completed=True)
@@ -256,9 +273,31 @@ def _describe(quest: QuestSummary) -> str:
     return f"{quest.name} ({details})" if details else quest.name
 
 
-def quest_card(prep: PrepReport) -> EvidenceCard:
-    facts = [f"Start: {prep.start}", f"Difficulty: {prep.difficulty}, length: {prep.length}"]
-    facts += [f"Requirement ({check.status}): {check.label}" for check in prep.requirements]
+def _which_quest_card(pages: list[str]) -> EvidenceCard:
+    more = ["There are others. Ask for more of the name"] if len(pages) > MAX_CANDIDATES else []
+    return EvidenceCard(
+        kind="search",
+        title="Which quest?",
+        facts=[
+            "Several quests have that in their name. Ask again with the whole name of one",
+            *pages[:MAX_CANDIDATES],
+            *more,
+        ],
+    )
+
+
+def quest_card(
+    account: AccountContext, prep: PrepReport, quest: QuestSummary | None
+) -> EvidenceCard:
+    facts = [_describe_progress(account, quest)]
+    facts += [f"Start: {prep.start}", f"Difficulty: {prep.difficulty}, length: {prep.length}"]
+    is_done = quest is not None and quest.progress == "COMPLETED"
+    for check in prep.requirements:
+        if is_done and check.label in (CAN_START, CANNOT_START):
+            continue
+        level = account.account.skill_level(check.skill) if check.skill else None
+        has = f" (this character has {level} {check.skill})" if level is not None else ""
+        facts.append(f"Requirement ({check.status}): {check.label}{has}")
     facts += [f"Item: {item.text}" for item in prep.items]
     facts += [f"Fight: {kill}" for kill in prep.kills]
     facts += [f"Subquest, with a guide of its own: {part.page}" for part in prep.subquests]
@@ -269,3 +308,49 @@ def quest_card(prep: PrepReport) -> EvidenceCard:
         facts=facts,
         url=prep.url,
     )
+
+
+def catalogue_card(account: AccountContext, quest: QuestSummary) -> EvidenceCard:
+    """For a quest whose guide isn't saved: how far the character is, and what is known of it."""
+    facts = [_describe_progress(account, quest)]
+    if quest.progress != "COMPLETED":
+        if quest.eligibility_source == "jagex" and quest.progress == "NOT_STARTED":
+            facts.append(CAN_START if quest.eligible else CANNOT_START)
+        else:
+            facts += [f"In the way: {reason}" for reason in quest.locked_reasons]
+    about = {True: "Members only", False: "Free-to-play players can do it", None: None}
+    points = f"{quest.qp} quest point{'' if quest.qp == 1 else 's'}" if quest.qp else None
+    facts += filter(None, (about[quest.is_members], points))
+    for label, value in (
+        ("Difficulty", quest.difficulty),
+        ("Length", quest.length),
+        ("Series", quest.series),
+        ("Start area", quest.start_area),
+    ):
+        if value:
+            facts.append(f"{label}: {value}")
+    facts.append(
+        "The skills, items and quests that it needs aren't saved here. "
+        "They are in the section Overview of its wiki page"
+    )
+    return EvidenceCard(
+        kind="quest",
+        title=f"Quest: {quest.name}",
+        subject=quest.page,
+        facts=facts,
+        url=wiki_url(quest.page),
+    )
+
+
+def _describe_progress(account: AccountContext, quest: QuestSummary | None) -> str:
+    if account.account.quests is None:
+        return "Quest status: unknown, as this character was never synced"
+    match quest.progress if quest else None:
+        case "COMPLETED":
+            return "Quest status: Completed"
+        case "STARTED":
+            return "Quest status: In progress"
+        case "NOT_STARTED":
+            return "Quest status: Not started"
+        case _:
+            return "Quest status: unknown, as it isn't on this character's quest list"

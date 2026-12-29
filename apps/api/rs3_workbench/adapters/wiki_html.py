@@ -85,6 +85,8 @@ _NOT_IN_TITLE = re.compile(
     r"|%[0-9a-fA-F]{2}"
 )
 _MAX_TITLE_BYTES = 255
+# To show. What a page calls itself can be anything, unlike the name that it is saved under.
+MAX_TITLE_CHARS = 200
 
 
 # --------------------------------------------------------------------------- titles and URLs
@@ -190,9 +192,19 @@ def sanitise(source: str, page: str) -> str:
 
 
 def plain_text(source: str) -> str:
-    """For titles and headings, which can have markup in them."""
+    """For titles, headings and search results, which can have markup in them."""
     root = parse_html(source)
-    return "" if root is None else " ".join("".join(root.itertext()).split())
+    if root is None:
+        return ""
+    etree.strip_elements(root, *_DROPPED_TAGS, with_tail=False)
+    return " ".join("".join(root.itertext()).split())
+
+
+def clip(text: str, length: int) -> str:
+    """No longer than this, and not cut off within a word."""
+    if len(text) <= length:
+        return text
+    return text[: length - 1].rsplit(" ", 1)[0].rstrip(" ,;:–-") + "…"
 
 
 def parse_html(source: str) -> etree._Element | None:

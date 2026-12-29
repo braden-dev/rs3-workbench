@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 
 from rs3_workbench.adapters import wikitext
 from rs3_workbench.adapters.wiki_bucket import chunked
-from rs3_workbench.adapters.wiki_html import plain_text, sanitise, wiki_url
+from rs3_workbench.adapters.wiki_html import clip, plain_text, sanitise, wiki_url
 from rs3_workbench.adapters.wiki_http import PoliteClient
 from rs3_workbench.core.steps import DialogueChoice, ItemNeed, StepDraft
 from rs3_workbench.errors import NotFoundError, UpstreamError
@@ -23,6 +23,8 @@ MAX_TITLES_PER_REQUEST = 50
 MAX_EXTRACT_CHARS = 8000
 # Well past the longest lists on the wiki, and about as much as a phone can still scroll through.
 MAX_ARTICLE_CHARS = 6_000_000
+MAX_SEARCH_HITS = 6
+MAX_SNIPPET_CHARS = 240
 # How the wiki says that there is nothing to read under a title.
 NO_SUCH_PAGE = frozenset({"missingtitle", "invalidtitle", "pagecannotexist"})
 
@@ -126,6 +128,12 @@ class WikiSection(BaseModel):
     line: str
     # With "wiki-sec-" before it, the id of the heading in ``WikiArticle.html``.
     anchor: str
+
+
+class SearchHit(BaseModel):
+    title: str
+    # The words around what was found, as plain text. Can be empty.
+    snippet: str
 
 
 @dataclass(frozen=True)
@@ -358,6 +366,23 @@ def parse_rendered(payload: dict[str, Any]) -> RenderedPage:
     )
 
 
+def parse_search(payload: dict[str, Any]) -> list[SearchHit]:
+    """The answer to ``list=search``, the best first, and no more than were asked for."""
+    try:
+        return [
+            SearchHit(title=hit["title"], snippet=_snippet(hit.get("snippet") or ""))
+            for hit in payload["query"]["search"][:MAX_SEARCH_HITS]
+        ]
+    except (KeyError, TypeError, ValueError) as exc:
+        raise UpstreamError("The wiki sent search results that can't be read") from exc
+
+
+def _snippet(source: str) -> str:
+    """Without the markup around the words that were found."""
+    text = re.sub(r"\(\s+", "(", re.sub(r"\s+([,.;:)])", r"\1", plain_text(source)))
+    return clip(text, MAX_SNIPPET_CHARS)
+
+
 # -------------------------------------------------------------------------- fetching
 
 
@@ -485,6 +510,20 @@ class WikiPages:
                 raise NotFoundError(f"The wiki has no page called '{title}'") from exc
             raise
         return await asyncio.to_thread(parse_rendered, payload)
+
+    async def search(self, query: str) -> list[SearchHit]:
+        """Articles with these words in them, wherever they are. One request."""
+        payload = await self._client.wiki(
+            {
+                "action": "query",
+                "list": "search",
+                "srsearch": query,
+                "srnamespace": 0,
+                "srlimit": MAX_SEARCH_HITS,
+                "srprop": "snippet|titlesnippet",
+            }
+        )
+        return parse_search(payload)
 
 
 def _exists(page: dict[str, Any] | None, what: str) -> TypeGuard[dict[str, Any]]:

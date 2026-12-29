@@ -11,7 +11,15 @@ import pytest
 
 from rs3_workbench.adapters.wiki_bucket import load_snapshot
 from rs3_workbench.llm.schemas import ToolCall
-from rs3_workbench.llm.tool_registry import EvidenceCard, Tool, ToolArgs, ToolContext, ToolRegistry
+from rs3_workbench.llm.tool_registry import (
+    MAX_ITEM_CHECKS,
+    MAX_WIKI_REQUESTS,
+    EvidenceCard,
+    Tool,
+    ToolArgs,
+    ToolContext,
+    ToolRegistry,
+)
 from rs3_workbench.modules.items import tools
 from rs3_workbench.modules.items.tools import is_plain_name
 from rs3_workbench.sync.incremental import WikiSync
@@ -188,19 +196,20 @@ def test_one_answer_gets_one_item_from_the_wiki(
     wiki.queries.clear()
     told = ask(player, model, "Rune bar", "Steel bar")
     assert [NOTHING in card for card in told] == [False, True]
-    # Two to find out that there is one, four for all there is to know about it.
-    assert len(wiki.queries) == 6
+    # One to find out that there is one, five for all there is to know about it, and one to find
+    # out about the other. The two that are left then would only get some of that one.
+    assert len(wiki.queries) == 7
     assert NOTHING not in ask(player, model, "Steel bar")[0]  # a new question, a new allowance
 
 
 @pytest.mark.parametrize(
     ("failures", "is_found", "requests"),
     [
-        ({"infobox_item": 1}, False, 2),  # it took both to hear about its name
-        ({"infobox_item": 9}, False, 2),
-        ({"recipe": 1}, False, 6),  # so there is none left for its drops
-        ({"dropsline": 9}, False, 6),
-        ({}, True, 6),
+        ({"infobox_item": 1}, True, 8),
+        ({"infobox_item": 9}, False, 4),  # two for each of them, as nobody knows of either
+        ({"recipe": 1}, True, 8),  # its drops take one of those that are for anything
+        ({"dropsline": 9}, False, 9),
+        ({}, True, 7),
     ],
 )
 def test_an_item_that_takes_too_many_requests_is_not_saved_in_part(
@@ -222,12 +231,106 @@ def test_an_item_that_takes_too_many_requests_is_not_saved_in_part(
     upstream.handlers["runescape.wiki"] = answer
     server = boot(llm=model, upstream_max_retries=3)
     server.post("/llm/profiles/env/default")
-    # Whatever comes of the first, nothing is left for the second.
+    # Whatever comes of the first, there isn't enough left for the second.
     told = ask(server.add_account("Main A"), model, "Rune bar", "Steel bar")
     assert [NOTHING not in card for card in told] == [is_found, False]
     assert sum(r.url.host == "runescape.wiki" for r in upstream.requests) == requests
     buckets = server.get("/sync/status")["buckets"].values()
     assert any(bucket["rows"] for bucket in buckets) is is_found
+
+
+@pytest.mark.parametrize("failures", [0, 1, 2, 3])
+def test_two_attempts_are_all_that_an_unknown_item_gets(
+    boot: Callable[..., Client],
+    model: ScriptedModel,
+    upstream: FakeUpstream,
+    wiki: FakeWiki,
+    failures: int,
+) -> None:
+    def answer(request: httpx.Request) -> httpx.Response:
+        if len(upstream.requests) <= failures:
+            return httpx.Response(503, headers={"Retry-After": "0"})
+        return wiki.answer(request)
+
+    upstream.handlers["runescape.wiki"] = answer
+    server = boot(llm=model, upstream_max_retries=3)
+    server.post("/llm/profiles/env/default")
+    player = server.add_account("Main A")
+    upstream.requests.clear()
+    assert NOTHING in ask(player, model, "Imaginary plank")[0]
+    assert len(upstream.requests) == MAX_ITEM_CHECKS == 2
+    assert not any(b["rows"] for b in server.get("/sync/status")["buckets"].values())
+
+
+@pytest.mark.parametrize("failures", [0, 1, 2, 3])
+def test_nor_does_it_get_more_by_being_asked_for_again(
+    boot: Callable[..., Client],
+    model: ScriptedModel,
+    upstream: FakeUpstream,
+    wiki: FakeWiki,
+    failures: int,
+) -> None:
+    def answer(request: httpx.Request) -> httpx.Response:
+        if len(upstream.requests) <= failures:
+            return httpx.Response(503, headers={"Retry-After": "0"})
+        return wiki.answer(request)
+
+    upstream.handlers["runescape.wiki"] = answer
+    server = boot(llm=model, upstream_max_retries=3)
+    server.post("/llm/profiles/env/default")
+    player = server.add_account("Main A")
+    upstream.requests.clear()
+    plank = ("get_item_sources", {"item": "Imaginary plank"})
+    model.calls(plank, ("get_item_sources", {"item": " imaginary  PLANK", "quantity": 7}))
+    model.calls(plank)
+    model.calls(*(("search_wiki", {"query": query}) for query in ("one", "two", "three", "four")))
+    model.says("There is none.")
+    player.post("/ask", question="How do I get that?")
+    told = model.tool_results()
+    assert all(NOTHING in card for card in told[:3])
+    # So that the rest is there for other things.
+    asked = [request.url.params["action"] for request in upstream.requests]
+    assert asked == ["bucket"] * MAX_ITEM_CHECKS + ["query"] * (MAX_WIKI_REQUESTS - MAX_ITEM_CHECKS)
+    assert not told[3].startswith("ERROR")
+    assert told[-1] == "ERROR: That is enough looking up for one answer"
+
+
+def test_an_item_that_turned_up_in_the_meantime_is_read_from_here(
+    empty: Client, model: ScriptedModel, wiki: FakeWiki, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    everything, wiki.buckets = wiki.buckets, {name: [] for name in wiki.buckets}
+    player = empty.add_account("Main A")
+    ask_wiki = tools._ask_wiki
+    results = []
+
+    async def then_somebody_fetches_it(ctx: ToolContext, item: str, sync: WikiSync) -> bool:
+        results.append(await ask_wiki(ctx, item, sync))
+        if len(results) == 2:
+            wiki.buckets, ctx.wiki_requests_left = everything, 9  # as it isn't this answer's
+            await sync.fetch_item("Rune bar")
+        return results[-1]
+
+    monkeypatch.setattr(tools, "_ask_wiki", then_somebody_fetches_it)
+    told = ask(player, model, "Rune bar", "Rune bar", "Rune bar")
+    assert [NOTHING in card for card in told] == [True, True, False]
+    assert results == [True, False]  # the third time it was known
+
+
+def test_the_wiki_s_first_answer_can_be_enough_to_go_on(
+    boot: Callable[..., Client], model: ScriptedModel, upstream: FakeUpstream, wiki: FakeWiki
+) -> None:
+    """One failure and one page with the item on it: then the limit for unknown ones is over."""
+    upstream.handlers["runescape.wiki"] = lambda request: (
+        httpx.Response(503, headers={"Retry-After": "0"})
+        if len(upstream.requests) == 1
+        else wiki.answer(request)
+    )
+    server = boot(llm=model, upstream_max_retries=3)
+    server.post("/llm/profiles/env/default")
+    player = server.add_account("Main A")
+    upstream.requests.clear()
+    assert NOTHING not in ask(player, model, "Rune bar")[0]
+    assert len(upstream.requests) == 7
 
 
 @pytest.mark.parametrize(

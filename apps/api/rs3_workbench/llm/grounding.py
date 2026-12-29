@@ -5,13 +5,18 @@ must appear in a card that the sentence cites, measuring the same thing: 14 gp d
 "14 ore", nor do 14 bars. A sentence that fails, or that cites a card there isn't, is left out.
 This errs towards leaving things out: the evidence cards are always shown and hold every figure
 that is actually known.
+
+Numbers that measure nothing are no figures: "the first time", "the one in Varrock", "two ways to
+get there". That goes for ways and the like alone: "the 2 runite ore method" is about ore. Nor is
+the number of a choice, as in "option 4", a quantity. Whoever asks about "#1" may be told about
+"#1".
 """
 
 import html
 import re
 import unicodedata
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from fractions import Fraction
 from itertools import takewhile
 from typing import Literal
@@ -19,7 +24,7 @@ from typing import Literal
 from rs3_workbench.core.skills import SKILLS, canonical_skill
 from rs3_workbench.llm.tool_registry import EvidenceCard
 
-Kind = Literal["plain", "coins", "level", "percent", "odds", "vague"]
+Kind = Literal["plain", "label", "coins", "level", "percent", "odds", "vague"]
 
 PARTLY_WITHHELD = (
     "Parts of the AI's answer didn't match the evidence and were left out. "
@@ -39,8 +44,17 @@ class Claim:
     things: tuple[str, ...] = ()
     # How far off a rounded figure such as "1.2m" may be.
     tolerance: Fraction = Fraction(0)
+    # In a fact: words that may be added to ``things``, as it says where or of what they are.
+    where: frozenset[str] = frozenset()
+
+    @property
+    def is_bare(self) -> bool:
+        """Whether nothing says what it measures. It may be the number of a choice, "(4)"."""
+        return self.kind == "label" or (self.kind == "plain" and not self.things)
 
     def is_backed_by(self, fact: "Claim") -> bool:
+        if self.is_bare and fact.is_bare:
+            return self.value == fact.value
         if self.kind != fact.kind or self.kind == "vague":
             return False
         if abs(self.value - fact.value) > self.tolerance:
@@ -49,8 +63,12 @@ class Claim:
             return self.skill in (None, fact.skill)
         if not self.things or not fact.things:
             return self.things == fact.things
+        if self.things[-1] != fact.things[-1]:
+            return False
         # "Two ore" and "two runite ore" both fit 2 × Runite ore. "Two runite bars" doesn't.
-        return self.things[-1] == fact.things[-1] and {*self.things} <= {*fact.things}
+        mine, theirs = {*self.things}, {*fact.things}
+        # And "three Varrock shops" is what "three shops in Varrock" are.
+        return mine <= theirs or theirs <= mine <= theirs | fact.where
 
 
 @dataclass(frozen=True)
@@ -61,20 +79,24 @@ class GroundedAnswer:
     sentences_withheld: int
 
 
-def ground(text: str, evidence: Iterable[EvidenceCard]) -> GroundedAnswer:
-    """The answer without its unsupported figures and whatever cites unknown evidence."""
+def ground(text: str, evidence: Iterable[EvidenceCard], asked: str = "") -> GroundedAnswer:
+    """The answer without its unsupported figures and whatever cites unknown evidence.
+
+    ``asked`` is what the player wrote. It backs no figure but the numbers of choices in it.
+    """
     facts = {card.id: _facts(card) for card in evidence}
+    echoed = {claim.value for claim in find_claims(asked) if claim.kind == "label"}
     withheld = 0
     kept_blocks = []
-    for block in re.split(r"\n\s*\n", text.strip()):
-        nearby = _cited_ids(block)
+    blocks = re.split(r"\n\s*\n", text.strip())
+    for block, nearby in zip(blocks, _cited_around(blocks), strict=True):
         kept_lines = []
         for line in block.splitlines():
             kept = []
             marker = _LIST_MARKER.match(line)
             start = marker.end() if marker else 0
             for sentence in _SENTENCE_END.split(line[start:]):
-                if _is_supported(sentence, _cited_ids(sentence), nearby, facts):
+                if _is_supported(sentence, nearby, facts, echoed):
                     kept.append(sentence)
                 else:
                     withheld += 1
@@ -89,11 +111,16 @@ def ground(text: str, evidence: Iterable[EvidenceCard]) -> GroundedAnswer:
 
 
 def _is_supported(
-    sentence: str, own: list[str], nearby: list[str], facts: dict[str, list[Claim]]
+    sentence: str, nearby: list[str], facts: dict[str, list[Claim]], echoed: set[Fraction]
 ) -> bool:
+    own = _cited_ids(sentence)
     if any(card_id not in facts for card_id in own):
         return False  # whatever it says, it says so on made-up authority
-    claims = find_claims(sentence)
+    claims = [
+        claim
+        for claim in find_claims(sentence)
+        if claim.kind != "label" or claim.value not in echoed
+    ]
     if not claims:
         return True
     ids = own or nearby
@@ -104,20 +131,114 @@ def _is_supported(
 
 
 def _facts(card: EvidenceCard) -> list[Claim]:
-    lines = [card.title, *card.facts]
-    return [claim for line in lines for claim in find_claims(_STEP_ID.sub("", line))]
+    title = [] if card.kind in _TITLED_BY_THE_MODEL else [card.title]
+    claims = [c for line in (*title, *card.facts) for c in find_claims(_OUR_IDS.sub("", line))]
+    if card.kind != "wiki":
+        return claims
+    # What a page is about it needn't say again: "three stations" on the one about canoe stations.
+    subject = frozenset(_singular(word) for word in re.findall(_WORD, card.title))
+    claims = [replace(c, where=c.where | subject) for c in claims]
+    # "Levels 17-28" on a page about Farming are levels of that.
+    named = {name for name in SKILLS if re.search(rf"\b{name}\b", card.title)}
+    if len(named) != 1:
+        return claims
+    (skill,) = named
+    return [replace(c, skill=skill) if c.kind == "level" and not c.skill else c for c in claims]
+
+
+def _cited_around(blocks: list[str]) -> list[list[str]]:
+    """What the sentences of each block can go by if they cite nothing themselves: all that is
+    cited in it. A list counts as one with the line that leads up to it, and with the rest of
+    the list, though there may be blank lines between them."""
+    passages: list[list[str]] = []
+    before = ""
+    for block in blocks:
+        leads_up = _CITATION.sub("", before).rstrip(" *_").endswith(":")
+        if _BULLET.match(block) and (leads_up or _BULLET.match(before)):
+            passages[-1].append(block)
+        else:
+            passages.append([block])
+        before = block
+    return [
+        [card_id for part in passage for card_id in _cited_ids(part)]
+        for passage in passages
+        for _ in passage
+    ]
 
 
 # ------------------------------------------------------------------------------ citations
 
 _CITATION = re.compile(r"\[\s*(?P<ids>E\d+(?:\s*,\s*E\d+)*)\s*\]")
-_STEP_ID = re.compile(r"\[step_id [^\]]*\]")
+# For the model to pass on. Their digits say nothing about the game.
+_OUR_IDS = re.compile(r"\[(?:step_id|section) [^\]]*\]")
+# The titles of these cards repeat what the model asked for, down to how many of an item. If that
+# were evidence, it could look up "14 gp" and then say that something costs as much.
+_TITLED_BY_THE_MODEL = frozenset({"item", "search", "travel"})
 # A citation after the full stop still belongs to the sentence before it.
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?!\[\s*E\d)|(?<=[.!?]\])\s+")
 
 
 def _cited_ids(text: str) -> list[str]:
     return [part.strip() for match in _CITATION.finditer(text) for part in match["ids"].split(",")]
+
+
+# --------------------------------------------------------------------------------- words
+
+
+def _word_set(words: str) -> frozenset[str]:
+    return frozenset(words.split())
+
+
+def _any_of(words: Iterable[str]) -> str:
+    """As a part of a regular expression."""
+    return f"(?:{'|'.join(sorted(words))})"
+
+
+# Words that can stand between a number and what it counts...
+_FILLERS = _word_set("additional extra further more other each of the these those your")
+# ...and words that come after it, or show that nothing was named.
+_BREAKS = _word_set(
+    "a about across after again all along alongside already also although always an and any "
+    "apiece are around as aside at available away be because before behind below beside besides "
+    "between beyond both bring but buy by called can closest collect completed cost costs "
+    "currently do done down during each east either else every excluding finished first for from "
+    "full gather get gets getting have he here however if in including inside instead into is it "
+    "its just labelled left less like listed made make makes making marked may me more must near "
+    "nearby nearest need needed needs next nor north not now of off on once only onto opposite "
+    "or out over per plus possible required requires sell sells she shown since so south start "
+    "started starts still stored such take takes than that the them then there they this through "
+    "to together too total toward towards under unless until up us use uses using versus via was "
+    "were west when where whereas which while whose will with within without yet you your"
+)
+# What there can be a number of without it being a figure: "two ways".
+_IDEA = _any_of(
+    _word_set("way option method thing reason route approach possibility choice alternative")
+)
+_IDEAS = _any_of(
+    _word_set("ways options methods things reasons routes approaches possibilities")
+    | _word_set("choices alternatives")
+)
+# What they can be called without it being about anything in the game. No place for an item, a skill
+# or a kind of money: "the 2 runite ore method" needs that much ore.
+_KINDS_OF_IDEA = _word_set(
+    "alternative available bad basic best better big certain cheap cheaper cheapest clear close "
+    "closer closest common confirmed convenient decent different direct distinct early easier "
+    "easiest easy effective efficient entire fast faster fastest final free general good great "
+    "guaranteed helpful important indirect known last late little long longer longest main major "
+    "minor nearest necessary new next normal notable obvious old popular possible practical "
+    "quick quicker quickest real realistic reasonable recommended reliable remaining safe safer "
+    "safest sensible separate short shorter shortest similar simple simpler simplest single slow "
+    "slower slowest small solid specific standard such sure tricky unconfirmed useful usual "
+    "valid viable whole worst worthwhile"
+)
+_UP_TO_AN_IDEA = rf"^(?:\s+of)?(?:\s+{_any_of(_FILLERS | _KINDS_OF_IDEA)})*\s+"
+_SOME_IDEAS = re.compile(rf"{_UP_TO_AN_IDEA}{_IDEAS}\b(?!-)", re.IGNORECASE)
+# "One good way", "one side of it". But "one choice plank" is a plank.
+_ONE_IDEA = re.compile(
+    rf"{_UP_TO_AN_IDEA}(?:{_IDEA}|place|source|day|side|end|moment)\b(?!-)"
+    rf"(?:(?<!choice)(?<!alternative)|(?=\s*(?:$|[^\w\s]|{_any_of(_BREAKS)}\b)))",
+    re.IGNORECASE,
+)
 
 
 # -------------------------------------------------------------------------------- numbers
@@ -142,13 +263,15 @@ _NUMBER = re.compile(
 )
 _SKILL = "|".join(sorted([*SKILLS, "Defense", "Runecraft"], key=len, reverse=True))
 _LEVEL_BEFORE = re.compile(
-    rf"(?:\b(?P<skill>{_SKILL})\s*(?:level|lvl)?|\b(?:level|lvl)s?)\s*(?:of|is|at|to|:)?\s*$",
+    rf"(?:\b(?P<skill>{_SKILL})\s*(?:levels?|lvls?)?|\b(?:level|lvl)s?)\s*"
+    r"(?:of|is|at|to|from|:|-|\()?\s*"
+    r"(?:(?:at least|only|just|currently|now|still|already|about)\s+)?(?:(?:level|lvl)\s+)?$",
     re.IGNORECASE,
 )
 # "75 Magic" is a level, but in "75 Magic logs" the skill's name is part of an item's.
 _LEVEL_AFTER = re.compile(
-    rf"^\s*(?:levels?\s*)?(?:in\s+|of\s+)?(?P<skill>{_SKILL})(?=\s*(?:$|[^\w\s]|"
-    r"(?:levels?|and|or|to|is|are|for|but|with|before|required|needed|you|at|in|if|as)\b))",
+    rf"^\+?\s*(?:levels?\s*)?(?:in\s+|of\s+)?(?P<skill>{_SKILL})(?=\s*(?:$|[^\w\s]|"
+    rf"(?:levels?|minimum|{_any_of(_BREAKS)})\b))",
     re.IGNORECASE,
 )
 _COINS_AFTER = re.compile(r"^\s*(?:gp|coins?|gold(?! \w*(?:bar|ore)))\b", re.IGNORECASE)
@@ -158,8 +281,37 @@ _PRICE_BEFORE = re.compile(
     r"|(?:buy|buys|bought|sell|sells|sold|go|goes)\b[^.;:,\d]{0,40}\bfor)\b[^.;:,\d]{0,20}$",
     re.IGNORECASE,
 )
+# "17-28", "20 to 30": one range, so if one end of it is a level, both are.
+_RANGE = re.compile(rf"[-–]|\s*(?:{_SKILL})?\s*(?:→|\bto|\bup to)\s*", re.IGNORECASE)
+_SPACED_RANGE = re.compile(r"\s+[-–—]\s+")
+_AND_SO_ON = re.compile(r"\s*(?:,\s*(?:and|or)?|and|or|/)\s*", re.IGNORECASE)
+# "Your Hunter is 19, so you are short of the 32 that it needs."
+_WHAT_IT_TAKES = re.compile(
+    r"\s+(?:(?:that|which|it|you|is|are|it's|that's|you'll)\s+)*(?:needs?|needed|requires?|required)\b",
+    re.IGNORECASE,
+)
+# "You need 32 Hunter, but you only have 19."
+_HAS_INSTEAD = re.compile(
+    r"[^.;:\d]*\b(?:have|has|had|at|yours is|you're|you are)\s+"
+    r"(?:(?:only|just|at|currently|level)\s+)*",
+    re.IGNORECASE,
+)
+_SKILL_FIRST = re.compile(rf"^\s*(?:{_SKILL})\b", re.IGNORECASE)
+# The number of a choice, not of things.
+_LABEL_BEFORE = re.compile(r"(?:#|\b(?:options?|choices?|canoes?)\s)\s*[\"'“‘(]?$", re.IGNORECASE)
+_LABEL_IF_BARE = re.compile(
+    r"\b(?:number|key|press|pressing|button|slot|stop|station)\s*:?\s*[\"'“‘(]?$", re.IGNORECASE
+)
+_ORDINAL_AFTER = re.compile(r"^(?:st|nd|rd|th)\b", re.IGNORECASE)
+# "The northern half", "the second half", "halfway", but not "half a million" or "half the price".
+_HALF_OF_A_WHOLE = re.compile(
+    r"\b(?:first|second|other|northern|southern|eastern|western|upper|lower|top|bottom|left|right"
+    r"|latter|better)\s+$",
+    re.IGNORECASE,
+)
 _PERCENT_AFTER = re.compile(r"^\s*(?:%|per\s?cent\b)", re.IGNORECASE)
-_LIST_MARKER = re.compile(r"^\s*(?:[-*•]\s+)?\d{1,2}[.)]\s+(?=\D)")
+_BULLET = re.compile(r"\s*(?:[-*•+]|\d{1,2}[.)])\s")
+_LIST_MARKER = re.compile(r"^\s*(?:[-*•]\s+)?\d{1,2}[.)]\s+")
 _GAME_NAME = re.compile(r"\bRuneScape 3\b|\bRS3\b", re.IGNORECASE)
 
 
@@ -170,7 +322,49 @@ def find_claims(text: str) -> list[Claim]:
     text = text.replace("\N{FRACTION SLASH}", "/")  # what NFKC makes of "½"
     text = _GAME_NAME.sub("", re.sub(r"[*_`~]", "", text))
     text = _spelled_as_digits(text)
-    return [_claim(match, text) for match in _NUMBER.finditer(text)]
+    claims: list[Claim] = []
+    end = 0
+    for match in _NUMBER.finditer(text):
+        if _is_no_figure(match, text):
+            continue
+        claim = _claim(match, text)
+        if claims:
+            claims[-1], claim = _as_levels(
+                claims[-1], text[end : match.start()], claim, text[match.end() :]
+            )
+        claims.append(claim)
+        end = match.start() + len(match[0].rstrip(","))  # which "28, 35" has in the figure
+    return claims
+
+
+def _is_no_figure(match: re.Match[str], text: str) -> bool:
+    """A number that measures nothing: "the 1st time", "the northern half", "2 ways"."""
+    before, after = text[: match.start()], text[match.end() :]
+    if match["vague"]:
+        is_half = match["vague"].lower() == "half"
+        if is_half and (_HALF_OF_A_WHOLE.search(before) or re.match(r"[\s-]?way\b", after)):
+            return True
+        return match["vague"].lower() == "couple" and _SOME_IDEAS.match(after) is not None
+    if match["odds"] or match["letter"] or match["word"]:
+        return False
+    if _ORDINAL_AFTER.match(after):
+        return True
+    return _value(match["figure"]) < 10 and _SOME_IDEAS.match(after) is not None
+
+
+def _as_levels(earlier: Claim, between: str, later: Claim, after: str) -> tuple[Claim, Claim]:
+    """Both, but as levels if one is and the other goes with it."""
+    kinds = {earlier.kind, later.kind}
+    # In "40 Construction - 6 maple planks" that is no range.
+    is_range = _RANGE.fullmatch(between) or (_SPACED_RANGE.fullmatch(between) and later.is_bare)
+    if is_range and "level" in kinds and kinds <= {"level", "plain", "label"}:
+        skill = earlier.skill or later.skill
+        return Claim(earlier.value, "level", skill=skill), Claim(later.value, "level", skill=skill)
+    if earlier.kind == "level" and later.is_bare:
+        goes_on = _AND_SO_ON.fullmatch(between) or _WHAT_IT_TAKES.match(after)
+        if goes_on or _HAS_INSTEAD.fullmatch(_SKILL_FIRST.sub("", between)):
+            return earlier, Claim(later.value, "level", skill=earlier.skill)
+    return earlier, later
 
 
 def _claim(match: re.Match[str], text: str) -> Claim:
@@ -191,17 +385,21 @@ def _claim(match: re.Match[str], text: str) -> Claim:
     if found := _LEVEL_AFTER.match(after) or _LEVEL_BEFORE.search(before):
         skill = found["skill"]
         return Claim(value, "level", skill=canonical_skill(skill) if skill else None)
+    if _LABEL_BEFORE.search(before):
+        return Claim(value, "label")
     things = _things_counted(before, after)
     if not things and _PRICE_BEFORE.search(before):
         return Claim(value, "coins", tolerance=tolerance)
-    return Claim(value, "plain", tolerance=tolerance, things=things)
+    if not things and (_LABEL_IF_BARE.search(before) or _is_in_brackets(before, after)):
+        return Claim(value, "label")
+    return Claim(value, "plain", tolerance=tolerance, things=things, where=_where(after))
+
+
+def _is_in_brackets(before: str, after: str) -> bool:
+    return before.endswith("(") and after.startswith(")")
 
 
 # ------------------------------------------------------------------------- what is counted
-
-
-def _word_set(words: str) -> frozenset[str]:
-    return frozenset(words.split())
 
 
 _TIMES_AFTER = re.compile(r"^\s*[x×](?=\s)", re.IGNORECASE)
@@ -209,18 +407,6 @@ _TIMES_BEFORE = re.compile(r"\s*[(]?[x×]\s*$", re.IGNORECASE)
 _WORD = r"[^\W\d_][\w'’-]*"
 _WORDS_AFTER = re.compile(rf"^(?:\s+{_WORD})+")
 _WORDS_BEFORE = re.compile(rf"(?:{_WORD}\s+)*{_WORD}$")
-# Words that can stand between a number and what it counts...
-_FILLERS = _word_set("additional extra further more other each of the these those your")
-# ...and words that come after it, or show that nothing was named.
-_BREAKS = _word_set(
-    "a about after all also an and any are as at be because before below bring buy by can "
-    "collect cost costs do done each either else every first for from full gather get gets "
-    "getting have he here if in into is it its left less made make makes making may me more "
-    "must need needed needs next nor not of on onto or out over per plus required requires "
-    "sell sells she so take takes than that the them then there they this through to too "
-    "total under until us use uses using via was were when where which while will with within "
-    "without you your"
-)
 
 
 def _things_counted(before: str, after: str) -> tuple[str, ...]:
@@ -239,8 +425,19 @@ def _things_counted(before: str, after: str) -> tuple[str, ...]:
     return ()
 
 
+_WHERE = re.compile(
+    rf"^(?:\s+{_WORD}){{1,4}}?\s+(?:in|at|on|near|around|of)\s+(?:the\s+)?(?P<name>[A-Z][\w'’-]*)"
+)
+
+
+def _where(after: str) -> frozenset[str]:
+    """The place in "three shops in Varrock"."""
+    found = _WHERE.match(after)
+    return frozenset({_singular(found["name"])}) if found else frozenset()
+
+
 def _until_break(words: list[str]) -> tuple[str, ...]:
-    kept = takewhile(lambda word: word.lower() not in _BREAKS, words)
+    kept = takewhile(lambda word: word.lower().partition("-")[0] not in _BREAKS, words)
     return tuple(_singular(word) for word in kept)
 
 
@@ -279,9 +476,6 @@ _SPELLED = re.compile(
 _NOT_A_COUNT_BEFORE = re.compile(
     r"\b(?:this|that|which|any|each|every|no|another)\s+$", re.IGNORECASE
 )
-_NOT_COUNTED = _word_set(
-    "way option place method source thing reason alternative route approach possibility"
-)
 _ONE_IN = re.compile(rf"^\s+(?:in|out\s+of)\s+(?:every\s+)?(?:\d|{_SPELLED_PART})", re.IGNORECASE)
 _A_COIN = re.compile(
     r"\b(?:an?|a\s+single|a\s+lone)\s+(?=(?:gp|coin)\b(?!\s+(?:pouch|bag)))", re.IGNORECASE
@@ -296,11 +490,12 @@ def _is_count(before: str, after: str) -> bool:
         return False
     if _TIMES_AFTER.match(after) or _PERCENT_AFTER.match(after) or _LEVEL_AFTER.match(after):
         return True
-    things = _things_counted("", after)
-    if not things:
+    if _ONE_IDEA.match(after):
+        return False
+    if not _things_counted("", after):
         is_named = re.search(r"\bthe\s+$", before, re.IGNORECASE)
         return bool(_PRICE_BEFORE.search(before)) and not is_named
-    return _NOT_COUNTED.isdisjoint(things)
+    return True
 
 
 def _spelled_as_digits(text: str) -> str:

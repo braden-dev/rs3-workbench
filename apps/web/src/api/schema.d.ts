@@ -1467,7 +1467,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "item" | "travel" | "quest" | "run" | "routine" | "page" | "search" | "place" | "wiki";
+            kind: "item" | "travel" | "quest" | "run" | "routine" | "page" | "search" | "place" | "wiki" | "profile";
             /** Subject */
             subject?: string | null;
             /** Title */

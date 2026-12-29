@@ -149,7 +149,7 @@ def build_services(
 
     evidence = EvidenceFinder(entities, travel, runs, items, quests)
     orchestrator = AgentOrchestrator(
-        tools, evidence.gather, deadline_s=settings.llm_deadline_s, clock=clock
+        tools, evidence, deadline_s=settings.llm_deadline_s, clock=clock
     )
     threads = ThreadStore(workspace, clock)
     threads.give_up_pending()

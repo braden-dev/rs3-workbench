@@ -12,9 +12,17 @@ from rs3_workbench.adapters.wiki_pages import wiki_url
 from rs3_workbench.core.accounts import AccountContext, OwnerType
 from rs3_workbench.core.acquisition import AcquisitionResolver, AcquisitionResult, Route
 from rs3_workbench.core.entities import EntityResolver
-from rs3_workbench.errors import ValidationFailedError, WorkbenchError
+from rs3_workbench.db.knowledge import normalise_name
+from rs3_workbench.errors import NotFoundError, ValidationFailedError, WorkbenchError
 from rs3_workbench.llm.schemas import ProposalType
-from rs3_workbench.llm.tool_registry import AppliedAction, EvidenceCard, ToolArgs, ToolContext
+from rs3_workbench.llm.tool_registry import (
+    MAX_ITEM_CHECKS,
+    AppliedAction,
+    EnoughLookedUpError,
+    EvidenceCard,
+    ToolArgs,
+    ToolContext,
+)
 from rs3_workbench.llm.ui_data import ItemData, ItemRoute
 from rs3_workbench.modules.items.wishlist import WishlistDraft, add_item_in, delete_item_in
 from rs3_workbench.sync.incremental import WikiSync
@@ -95,16 +103,23 @@ async def _ask_wiki(ctx: ToolContext, item: str, sync: WikiSync) -> bool:
     # A running sync has the wiki to itself, and may be about to bring the item in anyway.
     if ctx.wiki_requests_left <= 0 or sync.is_running or not is_plain_name(name):
         return False
+    if (key := normalise_name(name)) in ctx.items_looked_for:
+        return False
+    ctx.items_looked_for.add(key)
+    ctx.item_checks_left = MAX_ITEM_CHECKS
     try:
         async with asyncio.timeout(WIKI_TIMEOUT_S):
-            await sync.fetch_item(name, when_found=ctx.allow_rest_of_item)
+            await sync.fetch_item(name, when_found=ctx.allow_rest_of_item, must_exist=True)
+    except (NotFoundError, EnoughLookedUpError) as exc:
+        log.info("Nothing about %r from the wiki: %s", name, exc)  # which is no trouble with it
     except Exception as exc:
         ctx.wiki_requests_left = 0  # don't keep the player waiting for the same thing twice
         is_expected = isinstance(exc, WorkbenchError | TimeoutError)
         reason = str(exc) or type(exc).__name__
         log.warning("Couldn't ask the wiki about %r: %s", name, reason, exc_info=not is_expected)
     finally:
-        ctx.item_requests_left = 0  # they were for this one alone
+        # They were for this one alone.
+        ctx.item_requests_left, ctx.item_checks_left = 0, None
     # Even then: what gets in the way may be a sync that has brought the item in.
     return True
 
@@ -132,6 +147,9 @@ def item_card(result: AcquisitionResult, lists: set[OwnerType]) -> EvidenceCard:
         facts.append(f"Buying costs {versus.buy_gp:,} gp, making it {versus.craft_gp:,} gp")
     if not facts:
         facts.append("No source on record. The local wiki data may not cover this item yet")
+    # The dose or tier of what was found. The title backs nothing, as the model may have made it up.
+    if root.page and any(c.isdigit() for c in root.item):
+        facts.insert(0, f"Exact name: {root.item}")
     if "group" in lists:
         facts.append("On the group's wishlist")
     if "account" in lists:

@@ -166,6 +166,8 @@ class FakeWiki(httpx.AsyncBaseTransport):
         self.buckets: dict[str, list[dict[str, Any]]] = {}
         # What ``action=parse`` answers, by title; see ``render``.
         self.rendered: dict[str, dict[str, Any]] = {}
+        # What ``list=search`` answers, by the words that are looked for.
+        self.found: dict[str, list[dict[str, Any]]] = {}
         self.page_size = 500
         self.fail_when: str | None = None
         self.queries: list[dict[str, str]] = []
@@ -223,6 +225,9 @@ class FakeWiki(httpx.AsyncBaseTransport):
             return httpx.Response(200, json=self._bucket(query["query"]))
         if query.get("meta") == "siteinfo":
             return httpx.Response(200, json={"curtimestamp": iso(self.clock())})
+        if query.get("list") == "search":
+            hits = self.found.get(query["srsearch"], [])[: int(query["srlimit"])]
+            return httpx.Response(200, json={"query": {"search": hits}})
         if query.get("list") == "recentchanges":
             return httpx.Response(200, json=self._recent_changes(query))
         return httpx.Response(200, json=self._revisions(query))

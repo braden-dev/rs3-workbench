@@ -185,7 +185,9 @@ export const withoutCitations = (text: string): string =>
   text.replace(new RegExp(`\\s*${CITATION.source}`, "g"), "");
 
 /**
- * The cards to draw in full, and the others. Those that were looked up to be shown always are.
+ * The cards to draw in full, and the others. A place that was looked up always is. So is a wiki
+ * page, once however many of its sections were read, unless the answer rests on other pages: a
+ * search goes past some that turn out not to matter.
  * Items lead if the answer rests on them, or if it was about finding one and doesn't say what it
  * rests on. The others were only there to begin with. Without an answer, all of them have to do.
  */
@@ -194,9 +196,15 @@ export function arrange({ cards, cited, text, steps }: Message): [EvidenceCard[]
   const known = new Set(cited ?? text.split(CITATION).flatMap((part, i) => (i % 2 ? idsIn(part) : [])));
   const wasAboutItems =
     cited?.length === 0 && steps.some(({ name }) => name === "get_item_sources");
+  const pages = cards.filter(({ ui_data }) => ui_data?.kind === "wiki");
+  const citedPages = pages.filter(({ id }) => known.has(id ?? ""));
+  const shownPages = (citedPages.length > 0 ? citedPages : pages).filter(
+    (card, at, all) => all.findIndex(({ subject }) => subject === card.subject) === at,
+  );
   const leads = (card: EvidenceCard) => {
     const kind = card.ui_data?.kind;
-    if (kind === "place" || kind === "wiki") return true;
+    if (kind === "place") return true;
+    if (kind === "wiki") return shownPages.includes(card);
     if (!text && cited !== null) return true;
     return kind === "item" && (wasAboutItems || known.has(card.id ?? ""));
   };

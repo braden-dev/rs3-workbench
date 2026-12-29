@@ -38,6 +38,7 @@ from rs3_workbench.adapters.wiki_pages import (
     QUICK_GUIDE_SUFFIX,
     QuickGuide,
     RenderedPage,
+    SearchHit,
     WikiPage,
     WikiPages,
     WikiSection,
@@ -614,22 +615,31 @@ class WikiSync:
     # ----------------------------------------------------------------- on demand
 
     async def fetch_item(
-        self, name: str, *, when_found: Callable[[], None] = lambda: None
+        self,
+        name: str,
+        *,
+        when_found: Callable[[], None] = lambda: None,
+        must_exist: bool = False,
     ) -> dict[str, int]:
         """Pull everything the wiki has about one item that the catalogues here may lack.
 
         ``when_found`` is called once the wiki is known to have such an item, before asking for the
         rest. Nothing is saved unless all of it could be had. Raises ``InvalidStateError`` if a
-        sync is running, or begins before this is done.
+        sync is running, or begins before this is done, and with ``must_exist`` a
+        ``NotFoundError`` for what is no item, without asking who sells or drops it.
         """
         self._refuse_if_running()
         generation = self._generation
         # "Super restore (4)" lives on the page "Super restore"; either may be asked for.
         variants = await self._buckets.fetch_where("infobox_item", "item_name", [name])
+        if variants:
+            when_found()
         pages = {row["page_name"] for row in variants} or {name}
         items = await self._buckets.fetch_where("infobox_item", "page_name", pages)
-        if items:
+        if items and not variants:
             when_found()
+        if must_exist and not items:
+            raise NotFoundError(f"The wiki has no item called '{name}'")
         # Recipes and disassembly go by page, shops and drops by item. All the page's variants
         # are wanted: from now on they count as known, and nobody will ask about them again.
         names = pages | {name} | {row["item_name"] for row in items if row.get("item_name")}
@@ -724,6 +734,10 @@ class WikiSync:
         """A page as the wiki shows it."""
         saved, from_cache = await self.articles.read(title)
         return _article(saved, from_cache=from_cache)
+
+    async def search(self, query: str) -> list[SearchHit]:
+        """What the wiki finds for these words. Nothing of it is kept."""
+        return await self._pages.search(query)
 
     async def read_place(self, title: str) -> tuple[Saved[WikiPlace], bool]:
         """Where a page says that its subject is, and whether that was known here already."""

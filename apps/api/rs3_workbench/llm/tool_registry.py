@@ -27,15 +27,24 @@ from rs3_workbench.llm.ui_data import UiData
 log = logging.getLogger(__name__)
 
 EvidenceKind = Literal[
-    "item", "travel", "quest", "run", "routine", "page", "search", "place", "wiki"
+    "item", "travel", "quest", "run", "routine", "page", "search", "place", "wiki", "profile"
 ]
 PROPOSE_TOOL = "propose_action"
 MAX_PROPOSALS = 4
-MAX_WIKI_REQUESTS = 2
+MAX_WIKI_REQUESTS = 5
+# Of those, to find out whether there is such an item at all. A failed attempt is one of them.
+MAX_ITEM_CHECKS = 2
 # To get the rest of an item, once those have shown that there is one: its recipes, shops,
 # disassembly and drops.
 MAX_ITEM_REQUESTS = 4
 MAX_PROGRESS_CHARS = 60
+
+
+class EnoughLookedUpError(UpstreamError):
+    """An answer has had its share of the wiki. There is nothing wrong with the wiki itself."""
+
+    def __init__(self) -> None:
+        super().__init__("That is enough looking up for one answer")
 
 
 class ToolArgs(BaseModel):
@@ -69,24 +78,37 @@ class ToolContext:
     # Slow and a burden on the wiki, so there are only so many in one answer.
     wiki_requests_left: int = MAX_WIKI_REQUESTS
     item_requests_left: int = 0
+    # While nobody knows whether the item that is being looked for exists. None at other times.
+    item_checks_left: int | None = None
+    # Those that were looked for on the wiki, as ``normalise_name`` has them. Asking again in the
+    # same answer gets nowhere: there is only ever less left to ask with.
+    items_looked_for: set[str] = field(default_factory=set)
     has_found_item: bool = False
     evidence: list[EvidenceCard] = field(default_factory=list)
     proposals: list[ActionProposal] = field(default_factory=list)
 
     def count_wiki_request(self) -> None:
         """Before each of them, since the wiki is just as busy when nothing comes of it."""
+        if self.item_checks_left is not None:
+            if self.item_checks_left <= 0:
+                raise EnoughLookedUpError
+            self.item_checks_left -= 1
         if self.item_requests_left > 0:
             self.item_requests_left -= 1
             return
         if self.wiki_requests_left <= 0:
-            raise UpstreamError("That is enough looking up for one answer")
+            raise EnoughLookedUpError
         self.wiki_requests_left -= 1
 
     def allow_rest_of_item(self) -> None:
-        """The wiki has the item that is being fetched. Only the first in an answer gets more."""
+        """The wiki has the item that is being fetched. Only the first in an answer gets more.
+        For another there have to be enough left, or asking for some of it would be for nothing."""
+        self.item_checks_left = None
         if not self.has_found_item:
             self.has_found_item = True
             self.item_requests_left = MAX_ITEM_REQUESTS
+        elif self.wiki_requests_left < MAX_ITEM_REQUESTS:
+            raise EnoughLookedUpError
 
     def cite(self, card: EvidenceCard) -> EvidenceCard:
         """Number a card for citation, reusing the number if it was already shown."""
