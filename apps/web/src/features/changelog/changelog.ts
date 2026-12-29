@@ -10,6 +10,10 @@ interface Release {
 
 export const releases: [Release, ...Release[]] = [
   {
+    version: "0.6.1",
+    Fixed: "Switching tabs after opening a completed quest's confirmation bar or subquest picker no longer crashes in modern Chromium.",
+  },
+  {
     version: "0.6.0",
     Added: "Search the Wiki from the top bar. Send feedback with an optional screenshot and track reports in Settings.",
     Improved: "See quest pictures, go back without losing ticks and choose whether to replay completed quests. Open routine guides and add notes, Wiki pages or targets to your own routines.",

@@ -19,7 +19,9 @@ export function SubquestPicker({ hub, quests, isDisabled, onStart, onClose }: Pr
   const [replay, setReplay] = useState<string | null>(null);
   const section = useRef<HTMLElement>(null);
   // It can open below what is on screen, at the end of a long list.
-  useEffect(() => section.current?.scrollIntoView?.({ block: "nearest" }), []);
+  useEffect(() => {
+    section.current?.scrollIntoView?.({ block: "nearest" });
+  }, []);
   return (
     <section ref={section} className="subquests" aria-label={`Subquests of ${hub.quest_page}`}>
       <header>

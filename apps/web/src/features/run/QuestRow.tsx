@@ -91,7 +91,9 @@ export function ReplayOptions({ page, isDisabled, onStart, onClose }: {
 }) {
   const { rsn } = useAccount();
   const bar = useRef<HTMLDivElement>(null);
-  useEffect(() => bar.current?.scrollIntoView?.({ block: "nearest" }), []);
+  useEffect(() => {
+    bar.current?.scrollIntoView?.({ block: "nearest" });
+  }, []);
   return (
     <div ref={bar} className="replay actions">
       <span>Already completed on {rsn}</span>

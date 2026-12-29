@@ -482,3 +482,19 @@ test("there are four tabs, and settings have one of their own", async () => {
   open("Quests & Run");
   await waitFor(() => expect(listed()).toHaveLength(5)); // filtered as it was left
 });
+
+test("leaving the quest browser while completed-quest options are open survives Promise-returning scrollIntoView", async () => {
+  const original = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = (() => Promise.resolve()) as unknown as typeof original;
+  try {
+    show();
+    await waitFor(() => expect(listed()).toHaveLength(6));
+    fireEvent.click(button(/Cook's Assistant/));
+    expect(screen.getByText(/Already completed on/)).toBeTruthy();
+    const tabs = screen.getByRole("navigation", { name: "Workspace" });
+    fireEvent.click(within(tabs).getByRole("button", { name: "Routines" }));
+    await screen.findByRole("heading", { name: "Daily" });
+  } finally {
+    Element.prototype.scrollIntoView = original;
+  }
+});

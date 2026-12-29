@@ -20,7 +20,9 @@ export function History({ threads, openId, onOpen, onDeleted, onClose }: {
   const panel = useRef<HTMLDivElement>(null);
   /** The one whose button for that was pressed once. It takes a second time. */
   const [doomed, setDoomed] = useState<string | null>(null);
-  useEffect(() => panel.current?.focus(), []);
+  useEffect(() => {
+    panel.current?.focus();
+  }, []);
   const remove = useAction(
     (thread_id: string) =>
       data(
