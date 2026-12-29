@@ -10,7 +10,7 @@ import { useNotify } from "../../state/toasts";
 import { Field, Segmented } from "../../ui/bits";
 import { Icon } from "../../ui/icons";
 import { Modal } from "../../ui/Modal";
-import { APP_VERSION } from "../changelog/changelog";
+import { APP_VERSION } from "../changelog/entries";
 import { captureView, readScreenshot } from "./screenshot";
 
 type Draft = components["schemas"]["ReportDraft"];

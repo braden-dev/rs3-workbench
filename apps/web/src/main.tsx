@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { desktop, isDesktop } from "./desktop/bridge";
 import { DesktopGate } from "./desktop/DesktopGate";
-import { prepareChangelog } from "./features/changelog/changelog";
+import { prepareChangelog } from "./features/changelog/entries";
 import { WhatsNew } from "./features/changelog/Changelog";
 import { AccountProvider } from "./state/account";
 import { IdentityProvider } from "./state/identity";

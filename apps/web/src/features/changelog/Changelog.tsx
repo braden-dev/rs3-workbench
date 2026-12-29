@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Modal } from "../../ui/Modal";
-import { APP_VERSION, markSeen, prepareChangelog, releases } from "./changelog";
+import { APP_VERSION, markSeen, prepareChangelog, releases } from "./entries";
 
 function Notes({ release }: { release: (typeof releases)[number] }) {
   return (

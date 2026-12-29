@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { WhatsNew } from "./Changelog";
-import { APP_VERSION, prepareChangelog, releases } from "./changelog";
+import { APP_VERSION, prepareChangelog, releases } from "./entries";
 
 const key = "rs3wb:lastSeenChangelogVersion";
 beforeEach(() => localStorage.clear());
