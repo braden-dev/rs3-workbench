@@ -401,12 +401,21 @@ summary > * {
   background-color: transparent;
 }
 
-.badge-update,
-.badge-update:hover:not(:disabled) {
+.topbar .badge-update,
+.topbar .badge-update:hover:not(:disabled) {
+  display: flex;
   flex: none;
+  align-items: center;
+  gap: 0.3rem;
   border-color: color-mix(in srgb, var(--gold) 55%, transparent);
   background-color: color-mix(in srgb, var(--gold) 13%, transparent);
   color: var(--gold);
+}
+
+/* Nothing happens by itself there, so it doesn't ask for as much attention. */
+.topbar .badge-update-by-hand:not(:hover) {
+  border-color: var(--line-strong);
+  background-color: transparent;
 }
 
 .updates {
@@ -582,7 +591,8 @@ summary > * {
 }
 
 @media (width < 50rem) {
-  .connection .host {
+  .connection .host,
+  .badge-update .version {
     display: none;
   }
 }
@@ -631,10 +641,6 @@ summary > * {
     min-width: 4rem;
     padding-inline: 0.65rem 1.6rem;
     text-overflow: ellipsis;
-  }
-
-  .badge-update .version {
-    display: none;
   }
 
   .connection {
@@ -874,6 +880,31 @@ summary > * {
   .topbar .tabs .icon,
   .topbar .badge-group,
   .topbar .connection .host {
+    display: none;
+  }
+}
+
+/* Where names and badges are at their longest for the room there is. The badges give way first, then
+   the name, or else the tabs would lie over the buttons and take their clicks. */
+@media (36rem < width < 50rem), (54rem <= width < 64rem) {
+  .topbar-end {
+    flex-shrink: 0;
+  }
+
+  .badges {
+    flex-shrink: 1000;
+  }
+
+  .account-select {
+    flex-shrink: 1;
+    min-width: 4rem;
+    text-overflow: ellipsis;
+  }
+}
+
+/* Nor does the version of an update, next to a long name and the tabs. */
+@media (54rem <= width < 64rem) {
+  .badge-update .version {
     display: none;
   }
 }

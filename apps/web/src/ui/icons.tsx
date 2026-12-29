@@ -35,6 +35,7 @@ const SHAPES = {
   ),
   pin: <path d="M12 16.5V22M8 3h8M9 3v6l-3 4.5V16h12v-2.5L15 9V3" />,
   refresh: <path d="M20 11a8 8 0 0 0-14.3-4L3 9.5M3 4v5.5h5.5M4 13a8 8 0 0 0 14.3 4l2.7-2.5M21 20v-5.5h-5.5" />,
+  download: <path d="M12 3.5v12M7 11l5 5 5-5M4 20.5h16" />,
   chevron: <path d="m6 9 6 6 6-6" />,
   minus: <path d="M5 12h14" />,
   plus: <path d="M12 5v14M5 12h14" />,

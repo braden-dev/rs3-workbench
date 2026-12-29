@@ -1,6 +1,7 @@
 /**
- * Whether this app is behind. It has the web client built in, so connecting to a server that has
- * a newer one means looking at an old client, possibly for a newer API.
+ * Whether this app is behind: a newer one has been released, or the server it is connected to has
+ * moved on. It has the web client built in, so that would mean looking at an old client, possibly
+ * for a newer API.
  */
 import { useIsMutating, useMutation, useQuery } from "@tanstack/react-query";
 import { api, data } from "../api/client";
@@ -51,31 +52,52 @@ export function isServerAhead(server: Build, own: Build = OWN_BUILD): boolean {
   return server.web_build !== own.web_build;
 }
 
+const APP_UPDATE = ["app-update"];
+const TWO_HOURS = 2 * 60 * 60_000;
+
+/**
+ * Looks for a newer app by itself, whichever workbench is in use. If that fails, only the settings
+ * say so: nobody asked, and there may just be no internet.
+ */
 export function useUpdate() {
   const isRemote = useDesktop()?.mode === "remote";
   const server = useQuery({
     queryKey: ["server-build"],
-    queryFn: async () => readBuild(await data(api.GET("/api/health"))),
+    queryFn: async ({ client, queryKey }) => {
+      const build = readBuild(await data(api.GET("/api/health")));
+      const before = client.getQueryData<Build | null>(queryKey);
+      const wasAhead = !!before && isServerAhead(before);
+      // It has moved on since it was last asked, probably to a release. If it never was, the app
+      // has only just started, and looks by itself.
+      if (before !== undefined && !wasAhead && build && isServerAhead(build)) {
+        void client.refetchQueries({ queryKey: APP_UPDATE }, { cancelRefetch: false });
+      }
+      return build;
+    },
     enabled: isRemote,
     staleTime: 10 * 60_000,
     refetchInterval: 30 * 60_000,
   }).data;
   const isServerUpdated = isRemote && !!server && isServerAhead(server);
   const check = useQuery({
-    queryKey: ["app-update"],
-    queryFn: desktop.checkForUpdate,
-    // By itself only if there is a reason to. It asks GitHub, not the workbench.
-    enabled: isServerUpdated,
-    staleTime: Infinity,
+    queryKey: APP_UPDATE,
+    queryFn: desktop.checkForUpdate, // which asks GitHub, not the workbench
+    staleTime: TWO_HOURS,
+    refetchInterval: TWO_HOURS,
+    refetchIntervalInBackground: true, // where it is for as long as the game covers it
+    refetchOnWindowFocus: false,
     retry: false,
+    retryOnMount: false, // or opening the settings would replace what went wrong
   });
   const info = check.data;
   return {
     isServerUpdated,
     serverVersion: server?.version,
     info,
-    /** One that can be installed right now. */
-    version: info?.available && info.configured && info.supported ? info.latest_version : null,
+    /** The newest one, if this isn't it. */
+    version: info?.available ? info.latest_version : null,
+    /** Or it has to be done by hand, as with an RPM. */
+    canInstall: !!info?.configured && info.supported,
     error: check.error,
     isChecking: check.isFetching,
     checkNow: () => void check.refetch(),

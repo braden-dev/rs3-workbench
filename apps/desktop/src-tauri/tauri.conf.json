@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "RS3 Workbench",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "identifier": "dev.braden.rs3workbench",
   "build": {
     "beforeBuildCommand": "pnpm parts",
@@ -50,7 +50,7 @@
   },
   "plugins": {
     "updater": {
-      "endpoints": ["https://rs3.bradenk.dev/releases/latest.json"],
+      "endpoints": ["https://github.com/braden-dev/rs3-workbench/releases/latest/download/latest.json"],
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDE2MjhCRUIzMTI4NUM2MkUKUldRdXhvVVNzNzRvRnZtempmZkR0VW5tSEZxbUNER2NTclVCalVMd0IrVDNUeHN4UHA2TUNQWkoK",
       "requireSignedVersion": true
     }

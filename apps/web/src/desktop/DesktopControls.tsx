@@ -12,7 +12,7 @@ export function DesktopControls() {
   if (!state) return null;
   return (
     <>
-      <UpdatePill />
+      <UpdatePill onOpenSettings={() => setTab("settings")} />
       <button
         type="button"
         className="badge badge-button connection"
@@ -47,11 +47,25 @@ export function DesktopControls() {
   );
 }
 
-/** Only for an update that one click can install. Everything else about them is in the settings. */
-function UpdatePill() {
-  const { version } = useUpdate();
+/** Only while there is a newer version. One click installs it, or leads to how that is done. */
+function UpdatePill({ onOpenSettings }: { onOpenSettings: () => void }) {
+  const { version, canInstall } = useUpdate();
   const { install, isInstalling } = useInstallUpdate();
   if (!version) return null;
+  if (!canInstall) {
+    return (
+      <button
+        type="button"
+        className="badge badge-button badge-update badge-update-by-hand"
+        aria-label={`Version v${version} is out`}
+        title={`Version ${version} is out. The settings say how to get it`}
+        onClick={onOpenSettings}
+      >
+        <Icon name="download" />
+        <span className="version">v{version}</span>
+      </button>
+    );
+  }
   return (
     <button
       type="button"
@@ -65,7 +79,10 @@ function UpdatePill() {
         "Updating…"
       ) : (
         <>
-          Update<span className="version"> v{version}</span>
+          <Icon name="download" />
+          <span>
+            Update<span className="version"> v{version}</span>
+          </span>
         </>
       )}
     </button>

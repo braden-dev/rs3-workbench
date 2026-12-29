@@ -396,8 +396,8 @@ test("nor of a place that can't be, and marks that can't be are left out", () =>
   expect(document.querySelectorAll(".map-area, .map-point")).toHaveLength(2);
 });
 
-function wheel(target: Element, deltaY: number) {
-  const event = createEvent.wheel(target, { deltaY });
+function wheel(target: Element, deltaY: number, more: WheelEventInit = {}) {
+  const event = createEvent.wheel(target, { deltaY, ...more });
   fireEvent(target, event);
   return event.defaultPrevented;
 }
@@ -414,6 +414,86 @@ test("the wheel scrolls the panel over the small map, and zooms the large one", 
   expect(wheel(surface(dialog), 100)).toBe(true);
   expect(zoomOf(dialog)).toBe(1);
   expect(zoomOf()).toBe(2);
+});
+
+/** Longer than one notch of the wheel goes on for. */
+const pause = () => new Promise((resolve) => setTimeout(resolve, 130));
+
+test.each(["ctrlKey", "metaKey"])("with %s, the wheel zooms the small map too", async (key) => {
+  render(<InteractiveMap spot={RELDO} version={VERSION} />);
+  const held = { [key]: true };
+  // Under the pointer, not in the middle.
+  expect(wheel(surface(), -100, { ...held, clientX: 160, clientY: 0 })).toBe(true);
+  expect(zoomOf()).toBe(3);
+  expect(pinAt()).toBe("translate(160 215)");
+  await pause();
+  expect(wheel(surface(), 100, held)).toBe(true);
+  expect(zoomOf()).toBe(2);
+  await pause();
+  expect(wheel(surface(), 100)).toBe(false); // and without, it is the panel's again
+  expect(wheel(surface(), 100, { shiftKey: true })).toBe(false);
+  expect(zoomOf()).toBe(2);
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+/** All that a click consists of, from one place to another. */
+function clickAt(from: [number, number], to = from, more: MouseEventInit = {}) {
+  const at = ([clientX, clientY]: [number, number]) => ({
+    ...{ clientX, clientY, isPrimary: true, button: 0, ...more },
+  });
+  fireEvent.pointerDown(surface(), at(from));
+  if (to !== from) fireEvent.pointerMove(surface(), at(to));
+  fireEvent.pointerUp(surface(), at(to));
+  fireEvent.click(surface(), at(to));
+}
+
+test("a click with Ctrl zooms in there and one with Shift zooms out, unless it was a drag", () => {
+  vi.spyOn(Element.prototype, "setPointerCapture").mockReturnValue();
+  render(<InteractiveMap spot={RELDO} version={VERSION} />);
+  const pin = pinAt();
+  clickAt([40, 30]);
+  expect(zoomOf()).toBe(2);
+  clickAt([40, 30], undefined, { shiftKey: true });
+  expect(zoomOf()).toBe(1);
+  clickAt([40, 30], undefined, { ctrlKey: true });
+  expect(zoomOf()).toBe(2);
+  expect(pinAt()).toBe(pin); // the same place stayed under the pointer both times
+  clickAt([160, 0], undefined, { ctrlKey: true });
+  expect(pinAt()).toBe("translate(160 215)");
+  clickAt([160, 0], undefined, { shiftKey: true });
+
+  for (const key of ["ctrlKey", "shiftKey"]) {
+    clickAt([100, 100], [140, 100], { [key]: true });
+    expect(zoomOf()).toBe(2);
+  }
+  // A hand that trembles isn't dragging, and what was dragged before doesn't matter.
+  clickAt([100, 100], [102, 101], { shiftKey: true });
+  expect(zoomOf()).toBe(1);
+});
+
+test("a drag that comes back to where it began is no click either", () => {
+  vi.spyOn(Element.prototype, "setPointerCapture").mockReturnValue();
+  render(<InteractiveMap spot={RELDO} version={VERSION} />);
+  const at = (x: number) => ({ clientX: x, clientY: 9, isPrimary: true, button: 0, ctrlKey: true });
+  fireEvent.pointerDown(surface(), at(10));
+  for (const x of [90, 10]) fireEvent.pointerMove(surface(), at(x));
+  fireEvent.pointerUp(surface(), at(10));
+  fireEvent.click(surface(), at(10));
+  expect(zoomOf()).toBe(2);
+});
+
+test("a double-click with a key held is the two clicks it consists of", () => {
+  render(<InteractiveMap spot={RELDO} version={VERSION} />);
+  for (const n of [1, 2]) fireEvent.click(surface(), { shiftKey: true, detail: n });
+  fireEvent.doubleClick(surface(), { shiftKey: true });
+  expect(zoomOf()).toBe(0);
+});
+
+test("the buttons say how else to zoom", () => {
+  render(<InteractiveMap spot={RELDO} version={VERSION} />);
+  const title = (name: string) => screen.getByRole("button", { name }).title;
+  expect(title("Zoom in")).toBe("Zoom in (Ctrl+Click or Ctrl+Scroll)");
+  expect(title("Zoom out")).toBe("Zoom out (Shift+Click or Ctrl+Scroll)");
 });
 
 test("the large map closes with Escape, to where one was", () => {

@@ -13,9 +13,9 @@ from pathlib import Path
 
 from signatures import BadSignatureError, PublicKey, app_config
 
-# Where the server hands them out. `latest.json` itself is directly under it, and the app looks
-# for it there (`plugins.updater.endpoints` in tauri.conf.json).
-BASE_URL = "https://rs3.bradenk.dev/releases"
+# Where GitHub has the packages of a published release, each under its tag. The app looks for the
+# newest one's `latest.json` (`plugins.updater.endpoints` in tauri.conf.json), which leads here.
+BASE_URL = "https://github.com/braden-dev/rs3-workbench/releases/download"
 
 APPIMAGE, RPM, SETUP, MSI = ".AppImage", ".rpm", "-setup.exe", ".msi"
 # What installs over what, by the names the updater looks under. An `.rpm` isn't here: the app

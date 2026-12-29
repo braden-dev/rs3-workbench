@@ -97,6 +97,12 @@ interface Shown {
 const PAN_PX = 60;
 /** One notch of a wheel, or a swipe over a touchpad, can send many events. */
 const WHEEL_PAUSE_MS = 120;
+/** Few hands hold still while they click. */
+const DRAG_PX = 4;
+
+/** `Meta` too, since `Ctrl` with a click asks for the menu on a Mac. */
+const isZoomKeyHeld = (event: { ctrlKey: boolean; metaKey: boolean }) =>
+  event.ctrlKey || event.metaKey;
 
 function GameMap({
   spot,
@@ -107,7 +113,7 @@ function GameMap({
   onDirections,
   onExpand,
 }: Props & {
-  /** Offered by the small one, which leaves the wheel to the panel that it scrolls with. */
+  /** Offered by the small one, which leaves the wheel by itself to the panel it scrolls with. */
   onExpand?: () => void;
 }) {
   const isLarge = !onExpand;
@@ -137,6 +143,8 @@ function GameMap({
   // Where it was taken hold of, and how it was then.
   const drag = useRef<{ x: number; y: number; view: View } | null>(null);
   const [isDragging, setDragging] = useState(false);
+  /** Since the button last went down. Letting go of it is a click all the same. */
+  const wasDragged = useRef(false);
   const letGo = () => {
     drag.current = null;
     setDragging(false);
@@ -155,10 +163,11 @@ function GameMap({
   });
   useEffect(() => {
     const element = surface.current;
-    if (!isLarge || !element) return;
+    if (!element) return;
     let last = -Infinity;
     const listener = (event: WheelEvent) => {
-      event.preventDefault();
+      if (!isLarge && !isZoomKeyHeld(event)) return;
+      event.preventDefault(); // with `Ctrl`, the browser would make the whole page larger
       if (event.deltaY === 0 || event.timeStamp - last < WHEEL_PAUSE_MS) return;
       last = event.timeStamp;
       onWheel.current?.(event);
@@ -212,16 +221,28 @@ function GameMap({
           if (event.button !== 0 || !event.isPrimary) return;
           event.currentTarget.setPointerCapture(event.pointerId);
           drag.current = { x: event.clientX, y: event.clientY, view };
+          wasDragged.current = false;
           setDragging(true);
         }}
         onPointerMove={(event) => {
           if (!drag.current || !event.isPrimary) return;
           const { x, y, view: before } = drag.current;
-          move(panned(before, event.clientX - x, event.clientY - y));
+          const [dx, dy] = [event.clientX - x, event.clientY - y];
+          if (Math.hypot(dx, dy) > DRAG_PX) wasDragged.current = true;
+          move(panned(before, dx, dy));
         }}
         onPointerUp={letGo}
         onPointerCancel={letGo}
-        onDoubleClick={(event) => move(zoomed(view, 1, size, placeOf(event)))}
+        onClick={(event) => {
+          if (wasDragged.current) return;
+          if (isZoomKeyHeld(event)) move(zoomed(view, 1, size, placeOf(event)));
+          else if (event.shiftKey) move(zoomed(view, -1, size, placeOf(event)));
+        }}
+        onDoubleClick={(event) => {
+          // With a key held, each of the two clicks has been a step already.
+          if (isZoomKeyHeld(event) || event.shiftKey) return;
+          move(zoomed(view, 1, size, placeOf(event)));
+        }}
       >
         <div
           className={view.zoom <= REGION_ZOOM ? "map-tiles map-tiles-far" : "map-tiles"}
@@ -286,6 +307,7 @@ function GameMap({
           type="button"
           className="icon-button"
           aria-label="Zoom in"
+          title="Zoom in (Ctrl+Click or Ctrl+Scroll)"
           disabled={view.zoom >= MAX_ZOOM}
           onClick={() => move(zoomed(view, 1, size))}
         >
@@ -295,6 +317,7 @@ function GameMap({
           type="button"
           className="icon-button"
           aria-label="Zoom out"
+          title="Zoom out (Shift+Click or Ctrl+Scroll)"
           disabled={view.zoom <= MIN_ZOOM}
           onClick={() => move(zoomed(view, -1, size))}
         >

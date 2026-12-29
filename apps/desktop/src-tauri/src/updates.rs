@@ -176,7 +176,8 @@ fn obstacle() -> Option<&'static str> {
     }
     Some(match bundle_type() {
         Some(BundleType::Rpm) => {
-            "Installed via RPM; update with dnf or switch to the AppImage for in-place updates"
+            "Installed via RPM; get newer ones from github.com/braden-dev/rs3-workbench/releases, \
+             or switch to the AppImage for in-place updates"
         }
         _ => "Only the AppImage can update itself on Linux",
     })
@@ -435,12 +436,10 @@ mod tests {
         assert_eq!(updater["requireSignedVersion"], true);
         let is_loosened = |name: &String| name.to_lowercase().contains("dangerous");
         assert!(!updater.as_object().unwrap().keys().any(is_loosened));
-        let endpoints = updater["endpoints"].as_array().unwrap();
-        assert!(!endpoints.is_empty());
-        for endpoint in endpoints {
-            let ours = "https://rs3.bradenk.dev/releases/";
-            assert!(endpoint.as_str().unwrap().starts_with(ours));
-        }
+        // Of the newest release that is published, and neither a draft nor a pre-release.
+        let latest =
+            "https://github.com/braden-dev/rs3-workbench/releases/latest/download/latest.json";
+        assert_eq!(updater["endpoints"], json!([latest]));
         serde_json::from_value::<tauri_plugin_updater::Config>(updater.clone()).unwrap();
     }
 }

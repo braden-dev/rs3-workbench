@@ -67,8 +67,8 @@ jobs:
             build-essential file libfuse2 libgtk-3-dev librsvg2-dev libssl-dev \
             libwebkit2gtk-4.1-dev patchelf rpm xdg-utils
 
-      # With the private key, the packages get the signatures that installed copies ask for. Without
-      # it this is the same build as at home. The public key is in tauri.conf.json; the secret is a
+      # With the private key, all packages but the RPM get the signatures that installed copies ask
+      # for. Without it this is the same build as at home. The public key is in tauri.conf.json; the secret is a
       # second opinion on it. See "Releases that update themselves" in README.md.
       - name: Set up signed updates
         id: signing
@@ -131,9 +131,9 @@ jobs:
           path: ${{ matrix.packages }}
           if-no-files-found: error
 
-  # Installed copies don't look here but on the home server. They see a release only once someone
-  # has downloaded it from the draft and run publish_homelab.py. This also makes sure that every
-  # package carries a valid signature, made with the key that the app knows.
+  # Installed copies look at the newest release that is published, so they see this one only once
+  # someone has published the draft. This also makes sure that all that copies can update to
+  # carries a valid signature, made with the key that the app knows. The RPM isn't signed.
   release:
     name: Draft release
     needs: build
@@ -153,7 +153,7 @@ jobs:
         run: >-
           uv run --project apps/api --locked --only-group release
           python apps/desktop/scripts/collect_release.py
-          "$GITHUB_REF_NAME" built release --base-url https://rs3.bradenk.dev/releases
+          "$GITHUB_REF_NAME" built release
       - name: Draft the release
         env:
           GH_TOKEN: ${{ github.token }}

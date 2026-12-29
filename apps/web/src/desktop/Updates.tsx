@@ -7,7 +7,8 @@ import { OWN_BUILD, useInstallUpdate, useUpdate } from "./updating";
 export function Updates() {
   const isRemote = useDesktop()?.mode === "remote";
   const notify = useNotify();
-  const { isServerUpdated, serverVersion, info, version, error, isChecking, checkNow } = useUpdate();
+  const { isServerUpdated, serverVersion, info, version, canInstall, error, isChecking, checkNow } =
+    useUpdate();
   const { install, isInstalling } = useInstallUpdate();
   const current = info?.current_version ?? OWN_BUILD.version;
   return (
@@ -34,7 +35,7 @@ export function Updates() {
         </p>
       )}
       <div className="actions">
-        {version && (
+        {version && canInstall && (
           <button
             type="button"
             className="primary-action"

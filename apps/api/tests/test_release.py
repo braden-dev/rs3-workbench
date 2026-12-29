@@ -22,7 +22,8 @@ from rs3_workbench.config import REPO_ROOT
 
 DESKTOP = REPO_ROOT / "apps" / "desktop"
 TAG = f"v{__version__}"
-BASE_URL = "https://rs3.bradenk.dev/releases"
+RELEASES = "https://github.com/braden-dev/rs3-workbench/releases"
+BASE_URL = f"{RELEASES}/download"
 APPIMAGE = f"Linux/appimage/RS3 Workbench_{__version__}_amd64.AppImage"
 RPM = f"Linux/rpm/RS3 Workbench-{__version__}-1.x86_64.rpm"
 SETUP = f"Windows/nsis/RS3 Workbench_{__version__}_x64-setup.exe"
@@ -123,7 +124,8 @@ def desk(tmp_path: Path) -> Desk:
 def test_the_apps_own_key_and_address_are_what_the_scripts_expect() -> None:
     config = json.loads((DESKTOP / "src-tauri" / "tauri.conf.json").read_text("utf-8"))
     updater = config["plugins"]["updater"]
-    assert updater["endpoints"] == [f"{BASE_URL}/latest.json"]
+    # GitHub leads from there to the one under BASE_URL, of the newest release that is published.
+    assert updater["endpoints"] == [f"{RELEASES}/latest/download/latest.json"]
     code = "from signatures import PublicKey; print(PublicKey.of_the_app().key_id.hex())"
     command = [sys.executable, "-c", code]
     done = subprocess.run(command, cwd=DESKTOP / "scripts", capture_output=True, text=True)
@@ -418,7 +420,7 @@ APPIMAGE_NAME = f"RS3-Workbench_{__version__}_amd64.AppImage"
 @pytest.mark.parametrize(
     "url",
     [
-        f"http://rs3.bradenk.dev/releases/{TAG}/{APPIMAGE_NAME}",
+        f"{BASE_URL.replace('https', 'http')}/{TAG}/{APPIMAGE_NAME}",
         f"https://rs3.example/releases/{TAG}/{APPIMAGE_NAME}",
         f"{BASE_URL}/v0.0.1/{APPIMAGE_NAME}",
         f"{BASE_URL}/{TAG}/x/../{APPIMAGE_NAME}",

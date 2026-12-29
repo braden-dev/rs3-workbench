@@ -8,7 +8,7 @@ A cross-platform (Linux Wayland, Windows, mobile PWA) companion workbench for **
 - **Account-mode-aware (with first-class GIM niceties):** Switch effortlessly between Main, Ironman, HCIM, and Group Ironman characters. Mains see GE instant buy/sell & craft-vs-buy insights first; Ironmen get ranked shop/craft/disassembly/drop trees; Group Ironman accounts layer on teammate capability checks (*"Teammate has 82 Smithing"*) and a shared Group Wishlist.
 - **Dual-mode transportability:** Runs as a single Docker container on a home server (syncing across Linux, Windows, and teammates) **or** standalone locally with zero external databases or brokers. The desktop app does both: it runs its own workbench, or connects to the one on your server.
 - **The wiki, inside the app:** Links to the RuneScape Wiki open the article next to what you are doing, with Back, Forward and a table of contents. Drag the line between them to resize. A middle click, or `Ctrl`+click, opens a tab of its own, up to eight. **Lookup & AI** or `Esc` puts the wiki aside, **Wiki (2)** brings its tabs back, and **Live wiki** opens the real page.
-- **Where it is, and the way there:** People, buildings, shops, quest starts and rocks open in **Lookup** with their picture and a map of the game to drag and zoom: **Building** shows the very spot, **Route** the way from the best teleport this character has. `⤢` makes it large, with every teleport nearby to compare. **Directions** switches the way there off and on again, for when you are in town already. Drag the edge of the side panel to make it and its map wider; a double-click resets it.
+- **Where it is, and the way there:** People, buildings, shops, quest starts and rocks open in **Lookup** with their picture and a map of the game to drag and zoom: **Building** shows the very spot, **Route** the way from the best teleport this character has. `Ctrl`+scroll zooms at the pointer, `Ctrl`+click and `Shift`+click zoom in and out there. `⤢` makes it large, with every teleport nearby to compare. **Directions** switches the way there off and on again, for when you are in town already. Drag the edge of the side panel to make it and its map wider; a double-click resets it.
 - **What you have unlocked:** Jagex doesn't publish which lodestones are active or which travel items you own. **Settings → Lodestones & Travel Unlocks** marks every lodestone this character can have in one click, and **I have this** next to any unconfirmed teleport does it for that one. Until then they are still suggested if they are close, marked **Unconfirmed**.
 - **Pluggable activity modules:** Shared core primitives (`Entity`, `Run`, `AcquisitionResolver`, `TravelResolver`) extended by self-contained modules (`quests`, `items`, `routines`, and later `skilling`, `minigames`, `pvm`).
 - **Hexagonal LLM architecture:** Clean `LLMPort` boundary supporting local OpenAI-compatible servers (`llama-swap` / Qwen 4 35B-A3B, `llama.cpp`, Ollama, LM Studio), cloud APIs (Anthropic, OpenAI, OpenRouter), an optional, fail-closed local `claude` CLI adapter, and a `NullLLMAdapter` fallback so every deterministic feature works with AI off.
@@ -19,16 +19,16 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full design.
 ## Desktop app
 
 For Linux (`.rpm`, `.AppImage`) and Windows (`.exe` installer, `.msi`). It needs no Python, Docker or
-terminal. Get a package from the **Desktop app** workflow under GitHub Actions, or
+terminal. Get a package from the [newest release](https://github.com/braden-dev/rs3-workbench/releases/latest), or
 [build it](#building-the-desktop-app).
 
 ```sh
-sudo dnf install ./"RS3 Workbench-0.3.1-1.x86_64.rpm"                          # Fedora
-chmod +x RS3*.AppImage && ./"RS3 Workbench_0.3.1_amd64.AppImage"               # any other Linux
+sudo dnf install ./RS3-Workbench-0.3.2-1.x86_64.rpm                            # Fedora
+chmod +x RS3*.AppImage && ./RS3-Workbench_0.3.2_amd64.AppImage                 # any other Linux
 ```
 
-On Windows, run `RS3 Workbench_0.3.1_x64-setup.exe`. The packages aren't signed, so SmartScreen warns
-you the first time.
+On Windows, run `RS3-Workbench_0.3.2_x64-setup.exe`. It has no certificate that Windows knows, so
+SmartScreen warns you the first time: **More info**, then **Run anyway**.
 
 It has two modes. Switch under **Settings › Desktop & Connection**, or with the connection
 button in the top bar:
@@ -60,16 +60,19 @@ app runs through XWayland. Setting `GDK_BACKEND=wayland` turns that off, and the
 
 ### Updates
 
-**Settings › Desktop & Connection** shows the app's version and has **Check for update**. When you are
-connected to a server that is newer than the app, the top bar offers **Update vX.Y.Z** if there is a
-release to install: one click downloads it, checks its signature, installs it and restarts the app.
-If there is none, the settings say **Server updated**, and **Open web app** opens the server's own page,
-which is always up to date.
+The app looks for a newer release on GitHub when it starts and every two hours, and at once when the
+server it is connected to turns out to be newer. If there is one, the top bar offers **Update vX.Y.Z**:
+one click downloads it, checks its signature, installs it and restarts the app. Without internet
+nothing happens.
+
+**Settings › Desktop & Connection** shows the app's version and what came of the last look, and has
+**Check for update**. If the server is newer but there is no release yet, it says **Server updated**, and
+**Open web app** opens the server's own page, which is always up to date.
 
 | | Updates itself |
 | --- | --- |
 | AppImage, Windows `.exe` and `.msi` | Yes, to a newer [signed release](#releases-that-update-themselves) |
-| `.rpm` | No. Install the new one with `dnf`, or switch to the AppImage. |
+| `.rpm` | No. An icon in the top bar tells you, and leads to the settings. Install the new one from [the releases](https://github.com/braden-dev/rs3-workbench/releases/latest) with `dnf`, or switch to the AppImage. |
 
 ## Quickstart: on this computer
 
@@ -263,15 +266,72 @@ can build for another system, so the Windows packages come from Windows or from 
 ### Releases that update themselves
 
 Every desktop app, also one built at home, looks for updates at
-`https://rs3.bradenk.dev/releases/latest.json`, and installs only what is signed with the key whose
-public half is in `src-tauri/tauri.conf.json`. The home server hands the releases out itself, so the
-repository can stay private. To run your own, make a key pair (`pnpm tauri signer generate`) and
-change `pubkey` and `endpoints` there and `BASE_URL` in `scripts/collect_release.py`.
+`https://github.com/braden-dev/rs3-workbench/releases/latest/download/latest.json`, and installs only what
+is signed with the key whose public half is in `src-tauri/tauri.conf.json`. That needs no account, but **the
+repository has to be public**: the updater can't sign in. Your own server can [hand releases
+out](#optional-hand-them-out-yourself) as well.
+
+For releases of your own, make a key pair (`pnpm tauri signer generate`) and change `pubkey` and
+`endpoints` there and `BASE_URL` in `scripts/collect_release.py`.
 
 **Back up the private key and its password** (`~/.tauri/rs3-workbench.key` and `.key.pass`). Without them,
 no copy that is already installed can ever be updated again. Never commit them.
 
-#### Once: let the server hand them out
+#### For each release
+
+Raise the version everywhere it stands. A test fails if one was missed: `apps/api/pyproject.toml`,
+`apps/api/rs3_workbench/__init__.py`, `package.json` in `apps/web` and `apps/desktop`, and `Cargo.toml` and
+`tauri.conf.json` in `apps/desktop/src-tauri`. Then run `uv lock` in `apps/api` and `cargo check` in
+`apps/desktop/src-tauri`, which put it in their lock files.
+
+Always raise it, even for a small fix. Copies that have a version don't look at it again, and packages may
+be cached for a year, so never replace what is published under a tag, or add to it later.
+
+**Linux and Windows, with GitHub Actions.** Push a tag with that version. The workflow builds the
+packages (`.AppImage`, `.rpm`, `-setup.exe` and `.msi`), signs all but the `.rpm`, and drafts a release with
+them and `latest.json`. Nobody else sees a draft. Look at it, then publish it, which is when installed
+copies hear of it:
+
+```sh
+git tag v0.3.2 && git push origin v0.3.2
+gh release edit v0.3.2 --draft=false --latest   # once the workflow is done
+```
+
+The workflow needs the secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. It
+stops if `TAURI_UPDATER_PUBKEY`, which is optional, isn't the key in `tauri.conf.json`, or if a package
+was signed with another one. Without the secrets it builds unsigned packages and drafts nothing.
+
+**Linux alone, on this computer.** The key is only given to the second command, which packages what the
+first one built:
+
+```sh
+cd apps/desktop
+rm -rf src-tauri/target/release/bundle
+signed='{"bundle":{"createUpdaterArtifacts":true}}'
+pnpm tauri build --no-bundle --config "$signed"
+TAURI_SIGNING_PRIVATE_KEY="$HOME/.tauri/rs3-workbench.key" \
+TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$(cat ~/.tauri/rs3-workbench.key.pass)" \
+  pnpm tauri bundle --bundles rpm,appimage --config "$signed"
+cd ../..
+uv run --project apps/api python apps/desktop/scripts/collect_release.py --allow-partial \
+  v0.3.2 apps/desktop/src-tauri/target/release/bundle release
+gh release create v0.3.2 release/* --verify-tag --title "RS3 Workbench v0.3.2"
+```
+
+Such a release has nothing for Windows: copies there say so until there is one that does. And an AppImage
+built here needs a glibc as new as this computer's, so use the workflow for older systems.
+
+**Only the AppImage, the `.exe` and the `.msi` carry a signature**, which the app checks before it installs
+them. The `.rpm` has none, since no copy updates itself to it. `collect_release.py` checks the three against
+the key in `tauri.conf.json`, as the app will. The folder `release` has to be gone before
+the next one (`rm -r release`).
+
+Copies from before the app knew the key have to be replaced by hand, once.
+
+#### Optional: hand them out yourself
+
+A home server can be a mirror, or the only place there is. It is also how copies up to 0.3.1 hear of a
+newer version, since they look at `https://rs3.bradenk.dev/releases/latest.json`.
 
 On the server, next to `docker-compose.yml`:
 
@@ -289,62 +349,25 @@ On the server, next to `docker-compose.yml`:
 4. `docker compose up -d --build`
 
 `/releases/` needs no sign-in, because the updater can't sign in: **whoever can reach the server can
-download the app.** Only `latest.json` and the packages in folders such as `v0.3.1` are handed out,
+download the app.** Only `latest.json` and the packages in folders such as `v0.3.2` are handed out,
 whatever else is in there. If a proxy in front of the server signs people in, it has to let `/releases/`
-through, and `RS3WB_ALLOWED_HOSTS` has to list the name the app uses, `rs3.bradenk.dev`.
+through, and `RS3WB_ALLOWED_HOSTS` has to list the name the app uses, such as `rs3.bradenk.dev`.
 
-#### For each release
-
-Raise the version everywhere it stands. A test fails if one was missed: `apps/api/pyproject.toml`,
-`apps/api/rs3_workbench/__init__.py`, `package.json` in `apps/web` and `apps/desktop`, and `Cargo.toml` and
-`tauri.conf.json` in `apps/desktop/src-tauri`. Then run `uv lock` in `apps/api` and `cargo check` in
-`apps/desktop/src-tauri`, which put it in their lock files.
-
-Always raise it, even for a small fix. Packages may be cached for a year under their version, so what is
-published under a tag can't be replaced, or added to later.
-
-**Linux and Windows, with GitHub Actions.** Push a tag with that version. The workflow builds and signs the
-packages, and drafts a release with them and `latest.json`. Look at the draft, then get it and put it on
-the server:
+Then, for each release, once it is published on GitHub:
 
 ```sh
-git tag v0.3.1 && git push origin v0.3.1
-gh release download v0.3.1 --dir release        # once the workflow is done
-uv run --project apps/api python apps/desktop/scripts/publish_homelab.py v0.3.1 release
+gh release download v0.3.2 --dir release
+uv run --project apps/api python apps/desktop/scripts/publish_homelab.py v0.3.2 release
 ```
 
-The workflow needs the secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. It
-stops if `TAURI_UPDATER_PUBKEY`, which is optional, isn't the key in `tauri.conf.json`, or if the packages
-were signed with another one. Without the secrets it builds unsigned packages and drafts nothing.
+The server then has the packages too, but its `latest.json` still names those on GitHub. For one that
+needs nothing from GitHub, give `collect_release.py` and `publish_homelab.py` the same
+`--base-url https://rs3.bradenk.dev/releases`, and build the app with `endpoints` that lead there.
 
-**Linux alone, on this computer.** The key is only given to the second command, which packages what the
-first one built:
-
-```sh
-cd apps/desktop
-rm -rf src-tauri/target/release/bundle
-signed='{"bundle":{"createUpdaterArtifacts":true}}'
-pnpm tauri build --no-bundle --config "$signed"
-TAURI_SIGNING_PRIVATE_KEY="$HOME/.tauri/rs3-workbench.key" \
-TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$(cat ~/.tauri/rs3-workbench.key.pass)" \
-  pnpm tauri bundle --bundles rpm,appimage --config "$signed"
-cd ../..
-uv run --project apps/api python apps/desktop/scripts/collect_release.py --allow-partial \
-  v0.3.1 apps/desktop/src-tauri/target/release/bundle release
-uv run --project apps/api python apps/desktop/scripts/publish_homelab.py v0.3.1 release
-```
-
-Such a release has nothing for Windows: copies there say so until there is one that does. And an AppImage
-built here needs a glibc as new as this computer's, so use the workflow for older systems.
-
-Both scripts check every package against its signature and the key in `tauri.conf.json`, as the app will.
-Only the `.rpm` has none, since nothing updates to it. `publish_homelab.py` then sends the release over
-`ssh`, compares what arrived by its SHA-256, puts it in place, and only then replaces `latest.json`, so
-installed copies never hear of half a release. If it is interrupted, run it again. It publishes to
-`/opt/rs3-workbench/releases` on the host `rs3`; `--host` and `--remote-dir` change that, and `--check` only
-looks for problems. The folder `release` has to be gone before the next one (`rm -r release`).
-
-Copies from before the app knew the key have to be replaced by hand, once.
+`publish_homelab.py` checks the release again and sends it over `ssh`, compares what arrived by its
+SHA-256, puts it in place, and only then replaces `latest.json`, so installed copies never hear of half
+a release. If it is interrupted, run it again. It publishes to `/opt/rs3-workbench/releases` on the host
+`rs3`; `--host` and `--remote-dir` change that, and `--check` only looks for problems.
 
 ### Working on the desktop app
 
