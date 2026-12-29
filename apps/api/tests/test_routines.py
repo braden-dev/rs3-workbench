@@ -1,5 +1,6 @@
 """UTC resets, World Pulse and the daily/weekly tracker."""
 
+import json
 from datetime import UTC, datetime, timedelta
 
 import httpx
@@ -152,3 +153,42 @@ def test_custom_routines_are_private(client: Client) -> None:
     b.request("DELETE", f"/routines/{mine['id']}", 404)
     a.request("DELETE", "/routines/sinkholes", 404)
     a.request("DELETE", f"/routines/{mine['id']}", 204)
+
+
+def test_routine_pages_and_custom_details(client: Client) -> None:
+    player = client.add_account("Main A")
+    daily, weekly = player.get("/routines")
+    pages = {r["id"]: r["wiki_page"] for b in (daily, weekly) for r in b["routines"]}
+    assert len(pages) == 20
+    assert all(pages.values())
+    assert pages["sinkholes"] == "Sinkhole"
+    assert pages["jadinkos"] == "Herblore Habitat"
+    draft = dict(title="Check trees", cadence="daily", target_count=4, note="Bring seeds")
+    mine = player.post(
+        "/routines", 201, **draft, wiki_page="https://runescape.wiki/w/Tree_patch#Locations"
+    )
+    assert mine["wiki_page"] == "Tree patch"
+    assert mine in player.get("/routines")[0]["routines"]
+    assert mine["note"] == "Bring seeds"
+    assert mine["target_count"] == 4
+    assert (
+        player.post("/routines", 201, **draft, wiki_page="fruit_tree")["wiki_page"] == "Fruit tree"
+    )
+    for bad in ("https://other.example/w/Test", "http://runescape.wiki/w/Ore", "x" * 201):
+        player.post("/routines", 422, **draft, wiki_page=bad)
+    player.post("/routines", 422, **{**draft, "title": "   "})
+    json_headers = {"Content-Type": "application/json"}
+    for bad_body in (
+        {**draft, "wiki_page": "\ud800"},
+        {**draft, "wiki_page": "Ore\udfff"},
+        {**draft, "wiki_page": "https://runescape.wiki/w/\ud800"},
+        {**draft, "title": "Bad\ud800title"},
+        {**draft, "note": "Bad\ud800note"},
+    ):
+        player.request(
+            "POST",
+            "/routines",
+            422,
+            content=json.dumps(bad_body),
+            headers=json_headers,
+        )

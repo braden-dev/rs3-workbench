@@ -47,7 +47,7 @@ def test_answers_cite_real_evidence_only(player: Client, model: ScriptedModel) -
 def test_tool_loop_stops_after_four_rounds(player: Client, model: ScriptedModel) -> None:
     model.calls(("search_names", {"query": "steel"}))  # repeated for ever
     answer = player.post("/ask", question="What now?")
-    assert [request["tool_choice"] for request in model.requests] == [*["auto"] * 4, "none"]
+    assert [request["tool_choice"] for request in model.requests[:-1]] == [*["auto"] * 4, "none"]
     assert answer["tool_rounds"] == 4
     assert answer["mode"] == "deterministic"
     assert answer["error"]
@@ -202,3 +202,90 @@ def test_profiles_can_be_saved_and_never_hold_keys(boot: Callable[..., Client]) 
     client.request("PUT", "/llm/profiles/off", 422, json=draft)
     client.request("DELETE", f"/llm/profiles/{saved['id']}", 204)
     client.request("DELETE", f"/llm/profiles/{saved['id']}", 404)
+
+
+def test_empty_final_turn_gets_one_tool_free_answer(player: Client, model: ScriptedModel) -> None:
+    for _ in range(4):
+        model.calls(("get_character_profile", {}))
+    model.says("")
+    model.says("Your skills have not been synced [E1].")
+    answer = player.post("/ask", question="What light source can/should I use?")
+    assert answer["tool_rounds"] == 4
+    assert answer["error"] is None
+    assert answer["text"] == "Your skills have not been synced [E1]."
+    assert len(model.requests) == 6
+    assert "Lookups are finished" in model.requests[-2]["messages"][-1]["content"]
+    last = model.requests[-1]
+    assert "tools" not in last
+    assert "tool_choice" not in last
+    assert [m["role"] for m in last["messages"]] == ["system", "user"]
+    assert "Skills: unknown" in last["messages"][-1]["content"]
+
+
+def test_category_does_not_prefetch_light(player: Client, model: ScriptedModel) -> None:
+    from rs3_workbench.db.knowledge import add_entity
+
+    with player.http.app.state.services.knowledge.write() as conn:
+        add_entity(conn, kind="item", page_name="Light", name="Light", source="test")
+    model.says("Try a lantern.")
+    for question in ("what light source can/should I use?", "Which light sources work?"):
+        assert player.post("/ask", question=question)["evidence"] == []
+
+
+def test_charge_alternative_is_explicit(
+    player: Client, model: ScriptedModel, tmp_path: Any
+) -> None:
+    from rs3_workbench.sync.seed import import_snapshot
+
+    base = "Games necklace"
+    full = f"{base} (8)"
+    snapshot = tmp_path / "necklaces.json"
+    snapshot.write_text(
+        json.dumps(
+            {
+                "infobox_item": [
+                    {
+                        "page_name": base,
+                        "item_name": f"{base} ({n})",
+                        "version_anchor": f"({n})",
+                        "item_id": [50000 + n],
+                        "tradeable": True,
+                    }
+                    for n in (3, 8)
+                ],
+                "recipe": [
+                    {
+                        "page_name": base,
+                        "production_json": json.dumps(
+                            {
+                                "outputs": [{"page": base, "name": full, "quantity": "1"}],
+                                "materials": [
+                                    {
+                                        "page": "Sapphire necklace",
+                                        "name": "Sapphire necklace",
+                                        "quantity": "1",
+                                    }
+                                ],
+                            }
+                        ),
+                    }
+                ],
+            }
+        )
+    )
+    import_snapshot(player.http.app.state.services.knowledge, snapshot, origin="test")
+    model.calls(("get_item_sources", {"item": "Games necklace (3)"}))
+    model.says("Make a fully charged necklace [E1].")
+    (card,) = player.post("/ask", question="What can I use?")["evidence"]
+    assert card["subject"] == full
+    assert "different charge count" in card["facts"][0]
+    assert card["ui_data"]["best_route"]["method"] == "craft"
+
+
+def test_routine_reset_time_is_readable(player: Client, model: ScriptedModel) -> None:
+    model.calls(("get_routines", {}))
+    model.says("Check the weekly reset.")
+    answer = player.post("/ask", question="When is reset?")
+    weekly = next(c for c in answer["evidence"] if c["title"] == "Weekly routines")
+    assert weekly["facts"][0].startswith("Resets Wednesday, ")
+    assert "at 00:00 UTC (in " in weekly["facts"][0]

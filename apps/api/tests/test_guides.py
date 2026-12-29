@@ -133,3 +133,52 @@ def test_first_launch_of_an_unsaved_quest_fetches_it(
     asked = len(upstream.requests)
     player.post("/quests/launch", 201, quest="Demon Slayer")
     assert len(upstream.requests) == asked  # from the cache this time
+
+
+def test_reference_images_stay_with_their_step() -> None:
+    text = """==Puzzle==
+{{Checklist|
+* Talk to [[Bob]]. [[File:Bob's map.png|thumb|300px|Go to [[Varrock|the city]].]]
+*: [[Image:Gate.jpg|right|Entrance]]
+* See picture for reference.
+<gallery widths="200">
+File:Solution 1.png|Before
+Image:Solution 2.png|After
+Exit.webp
+</gallery>
+* Walk out.
+}}
+[[File:Route.png]]
+Some other text
+[[File:Unrelated.png]]
+"""
+    guide = parse_quick_guide(None, PageSource("Test/Quick guide", 1, 1, text))
+    assert guide.parser_version == 2
+    first, second, last = guide.steps
+    assert first.title == "Talk to Bob."
+    assert first.detail["links"] == [{"page": "Bob", "label": "Bob"}]
+    url = "https://runescape.wiki/w/Special:FilePath/Bob%27s%20map.png"
+    assert first.detail["images"][0] == {
+        "file": "Bob's map.png",
+        "caption": "Go to the city.",
+        "url": url,
+        "thumb_url": url + "?width=640",
+    }
+    assert first.detail["images"][1]["caption"] == "Entrance"
+    assert [i["file"] for i in second.detail["images"]] == [
+        "Solution 1.png",
+        "Solution 2.png",
+        "Exit.webp",
+    ]
+    assert [i["file"] for i in last.detail["images"]] == ["Route.png"]
+
+
+def test_badges_and_unsafe_file_names_are_not_references() -> None:
+    text = """==One==
+{{Checklist|
+* Go. [[File:Badge.png|link=]] [[File:Coins.png|32px]] [[Image:Bob chathead.png]]
+[[File:Mining_icon.png]] [[File:Key.png|link=Key]] [[File:X.png|x20px]]
+[[File:../escape.png]] [[File:https://elsewhere/evil.png]] [[File:bad.png?url=evil.png]]
+}}"""
+    (step,) = parse_quick_guide(None, PageSource("Test/Quick guide", 1, 1, text)).steps
+    assert (step.title, step.detail) == ("Go.", {})

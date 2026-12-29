@@ -84,8 +84,49 @@ async def find_item(
     result, is_known = await asyncio.to_thread(_resolve, ctx, args, entities, resolver)
     if not is_known and await _ask_wiki(ctx, args.item, sync):
         result, _ = await asyncio.to_thread(_resolve, ctx, args, entities, resolver)
-    lists = await asyncio.to_thread(wanted_by, ctx.account, result.root.item)
-    return [item_card(result, lists)]
+    alternative = None
+    if not result.root.routes and not result.root.blocked_routes:
+        alternative = await asyncio.to_thread(_charged_alternative, ctx, args, entities, resolver)
+    found = alternative or result
+    lists = await asyncio.to_thread(wanted_by, ctx.account, found.root.item)
+    card = item_card(found, lists)
+    if alternative:
+        card.facts.insert(
+            0,
+            "No direct source for the requested charge count. "
+            "These sources are for a different charge count.",
+        )
+    return [card]
+
+
+# Keep the fallback out of the acquisition tree. A fully charged necklace is useful
+# advice, but its recipe, cost and transferability never apply to a partly used one.
+_CHARGED = re.compile(
+    r"(.+?\b(?:necklace|amulet|ring|bracelet)|(?:ring|amulet|necklace|bracelet) of .+?)"
+    r"\s*\((\d{1,5})\)",
+    re.I,
+)
+
+
+def _charged_alternative(
+    ctx: ToolContext, args: ItemArgs, entities: EntityResolver, resolver: AcquisitionResolver
+) -> AcquisitionResult | None:
+    match = _CHARGED.fullmatch(args.item.strip())
+    if not match:
+        return None
+    base, asked = match.groups()
+    candidates = []
+    for item in entities.search(base, {"item"}, limit=32):
+        variant = _CHARGED.fullmatch(item.ref.name)
+        if variant and variant[1].casefold() == base.casefold() and int(variant[2]) > int(asked):
+            candidates.append((int(variant[2]), item.ref.name))
+    for _, name in [*sorted(candidates, reverse=True)[:1], (0, base)]:
+        found = resolver.resolve(ctx.account, name, args.quantity)
+        if found.root.item.casefold() == name.casefold() and (
+            found.root.routes or found.root.blocked_routes
+        ):
+            return found
+    return None
 
 
 def _resolve(
@@ -169,7 +210,7 @@ def _item_data(result: AcquisitionResult, lists: set[OwnerType]) -> ItemData:
     best = next(iter(root.routes), None)
     able = {
         mate.account_id: mate
-        for route in [*root.routes, *root.blocked_routes]
+        for route in root.blocked_routes
         for mate in route.teammates
         if mate.status == "met"
     }
@@ -213,7 +254,10 @@ def _describe_blocked(route: Route) -> str:
         for pattern, told in _AS_A_NEED:
             reason = pattern.sub(told, reason)
         needs.append(reason)
-    return f"{route.title}: blocked — needs {'; '.join(needs)}"
+    told = f"{route.title}: blocked — needs {'; '.join(needs)}"
+    if able := [mate for mate in route.teammates if mate.status == "met"]:
+        told += f"; {', '.join(m.rsn for m in able)} could {able[0].action} it"
+    return told
 
 
 def _nearest(travel: RouteTravel) -> str:
@@ -221,7 +265,7 @@ def _nearest(travel: RouteTravel) -> str:
     if travel.distance_tiles and travel.direction:
         parts.append(f"walk {travel.distance_tiles} tiles {travel.direction} from there")
     if travel.status == "unknown":
-        parts.append("unconfirmed for this character")
+        parts.append("teleport unlock unconfirmed")
     elif travel.status == "unmet":
         parts.append("this character doesn't have it")
     return f"nearest: {travel.name}{f' ({", ".join(parts)})' if parts else ''}"
@@ -252,8 +296,6 @@ def _describe(route: Route) -> str:
         parts.append(nearest)
     if route.risk.warn or (route.method == "spawn" and route.risk.level == "dangerous"):
         parts.append(f"risk {route.risk.level.replace('_', ' ')}")
-    if able := [mate.rsn for mate in route.teammates if mate.status == "met"]:
-        parts.append(f"{', '.join(able)} could make it")
     return "; ".join(parts)
 
 

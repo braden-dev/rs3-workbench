@@ -170,6 +170,11 @@ def _facts(card: EvidenceCard) -> list[Claim]:
         return [c for line in card.facts for c in _xp_facts(line, skill[1])]
     title = [] if card.kind in _TITLED_BY_THE_MODEL else [card.title]
     claims = [c for line in (*title, *card.facts) for c in find_claims(_OUR_IDS.sub("", line))]
+    if card.kind == "item" and card.subject:
+        # A recorded pickup count is about the item that spawns. Never take a number
+        # from the subject itself (it can repeat a model-supplied title).
+        names = frozenset(_singular(word) for word in re.findall(_WORD, card.subject))
+        return [replace(c, where=names) if c.things == ("spawn",) else c for c in claims]
     if card.kind != "wiki":
         return claims
     # What a page is about it needn't say again: "three stations" on the one about canoe stations.
@@ -267,8 +272,8 @@ _BREAKS = _word_set(
     "coming completed cost costs currently do done down due during each east either else "
     "every excluding finished first for from full gather get gets getting have he here "
     "however if in including inside instead into is it its just labelled left less like "
-    "listed made make makes making marked may me more must near nearby nearest need needed "
-    "needs next nor north not now of off on once only onto opposite or out over per plus "
+    "lie lies listed made make makes making marked may me more must near nearby nearest need "
+    "needed needs next nor north not now of off on once only onto opposite or out over per plus "
     "possible required requires sell sells she shown since so south start started starts "
     "still stored such take takes than that the them then there they this through to together "
     "too total toward towards under unless until up us use uses using versus via was were "
@@ -360,6 +365,10 @@ _HAS_INSTEAD = re.compile(
     r"(?:(?:only|just|at|currently|level)\s+)*",
     re.IGNORECASE,
 )
+_BELOW_REQUIRED = re.compile(
+    r"[,\s(–—-]*(?:below|under|short of|less than)\s+(?:the\s+)?(?:required|needed|minimum)\s+",
+    re.IGNORECASE,
+)
 _SKILL_FIRST = re.compile(rf"^\s*(?:{_SKILL})\b", re.IGNORECASE)
 # The number of a choice, not of things.
 _LABEL_BEFORE = re.compile(r"(?:#|\b(?:options?|choices?|canoes?)\s)\s*[\"'“‘(]?$", re.IGNORECASE)
@@ -431,7 +440,9 @@ def _as_levels(earlier: Claim, between: str, later: Claim, after: str) -> tuple[
         return Claim(earlier.value, "level", skill=skill), Claim(later.value, "level", skill=skill)
     if earlier.kind == "level" and later.is_bare:
         goes_on = _AND_SO_ON.fullmatch(between) or _WHAT_IT_TAKES.match(after)
-        if goes_on or _HAS_INSTEAD.fullmatch(_SKILL_FIRST.sub("", between)):
+        apart = _SKILL_FIRST.sub("", between)
+        below = earlier.value < later.value and _BELOW_REQUIRED.fullmatch(apart)
+        if goes_on or _HAS_INSTEAD.fullmatch(apart) or below:
             return earlier, Claim(later.value, "level", skill=earlier.skill)
     return earlier, later
 
@@ -457,7 +468,11 @@ def _claim(match: re.Match[str], text: str) -> Claim:
     if _LABEL_BEFORE.search(before):
         return Claim(value, "label")
     things = _things_counted(before, after)
-    if things and things[0] in _DISTANCE and _DISTANCE_WORDS.issuperset(things):
+    if _TILE_WALK.match(after) or (
+        things
+        and things[0] in _DISTANCE
+        and (_DISTANCE_WORDS.issuperset(things) or _HEADING_AFTER.match(after))
+    ):
         heading = _heading(before, after)
         return Claim(value, "plain", tolerance=tolerance, things=("tile",), heading=heading)
     if things and things[-1] == "xp" and (into := _SKILLS_OF_XP.match(after)):
@@ -474,6 +489,7 @@ def _claim(match: re.Match[str], text: str) -> Claim:
 
 # ------------------------------------------------------------------------------- distances
 
+_TILE_WALK = re.compile(r"^[-‐‑](?:tile|square) walk\b", re.IGNORECASE)
 _DISTANCE = frozenset({"tile", "square"})
 # "57 tiles W" isn't about a kind of tile.
 _DISTANCE_WORDS = _DISTANCE | _word_set("n ne e se s sw w nw walk")
@@ -483,7 +499,8 @@ _POINT = (
 )
 # "57 tiles W of there", "57 tiles to the north-west", "57 tiles due west", "57 tiles away, west".
 _HEADING_AFTER = re.compile(
-    rf"^\s*(?:tiles?|squares?)\b[\s,(]*(?:(?:away|further|farther|or so|directly|due|just|to"
+    r"^(?:\s+|[-‐‑])(?:tiles?|squares?)\b[\s,(]*"
+    r"(?:(?:away|further|farther|or so|directly|due|just|to"
     rf"|toward|towards|the|roughly|about|walk|direction|going|heading)[\s,]+)*(?P<point>{_POINT})\b",
     re.IGNORECASE,
 )
@@ -522,6 +539,7 @@ def _things_counted(before: str, after: str) -> tuple[str, ...]:
     """What a number counts: "2 × Runite ore", "two more runite ores" and "Runite ore × 2" are
     all ("runite", "ore")."""
     after = _TIMES_AFTER.sub("", after)
+    after = re.sub(r"^\s+qp\b", " quest point", after, flags=re.I)
     if match := _WORDS_AFTER.match(after):
         words = match[0].split()
         while words and words[0].lower() in _FILLERS:
@@ -547,7 +565,16 @@ def _where(after: str) -> frozenset[str]:
 
 def _until_break(words: list[str]) -> tuple[str, ...]:
     kept = takewhile(lambda word: word.lower().partition("-")[0] not in _BREAKS, words)
-    return tuple(_singular(word) for word in kept)
+    units = tuple(_singular(word) for word in kept)
+    # "7,000 Farming XP immediately" ends at the unit. Keep XP lamps as objects:
+    # their number and the amount of experience they give are different claims.
+    if (
+        len(units) >= 2
+        and units[-2] == "xp"
+        and units[-1] in {"immediately", "directly", "earned", "gained"}
+    ):
+        return units[:-1]
+    return units
 
 
 _EXPERIENCE = frozenset({"xp", "exp", "experience"})

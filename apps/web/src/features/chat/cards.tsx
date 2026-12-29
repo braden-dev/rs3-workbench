@@ -149,7 +149,12 @@ function ItemFound({ found }: { found: ItemData }) {
       )}
       {able.length > 0 ? (
         <p className="teammates">
-          {able.map((mate) => `${mate.rsn} can make it (${mate.summary})`).join(" · ")}
+          {able.map((mate) => {
+            // Older servers did not say which route the teammate can help with.
+            const action = mate.action ?? (mate.summary.includes("Farming") ? "grow"
+              : route?.method === "gather" ? "gather" : "make");
+            return `${mate.rsn} can ${action} it (${mate.summary})`;
+          }).join(" · ")}
         </p>
       ) : (
         found.teammate_can_craft && <p className="teammates">A teammate could make this</p>

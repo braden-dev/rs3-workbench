@@ -1,9 +1,12 @@
 """Daily and weekly routines, and the World Pulse."""
 
+from datetime import datetime
+
 from fastapi import APIRouter, Response
 from pydantic import BaseModel
 
 from rs3_workbench.api.deps import AccountDep
+from rs3_workbench.clock import parse_iso
 from rs3_workbench.llm.tool_registry import EvidenceCard, Tool, ToolArgs, ToolContext, ToolRegistry
 from rs3_workbench.modules.base import PulseCard, RequestContext
 from rs3_workbench.modules.routines.pulse import pulse_cards
@@ -69,7 +72,7 @@ class RoutinesModule:
             EvidenceCard(
                 kind="routine",
                 title=f"{board.cadence.capitalize()} routines",
-                facts=[f"Resets at {board.resets_at}"]
+                facts=[_reset_time(parse_iso(board.resets_at), ctx.now)]
                 + [
                     f"{routine.title}: {routine.count}/{routine.target_count}"
                     + (f" (requires {routine.requirement})" if routine.requirement else "")
@@ -84,3 +87,15 @@ class RoutinesModule:
 
     def get_pulse_cards(self, ctx: RequestContext) -> list[PulseCard]:
         return pulse_cards(ctx.account.policy, ctx.now, self._voice.current(ctx.now))
+
+
+def _reset_time(reset: datetime, now: datetime) -> str:
+    minutes = max(0, int((reset - now).total_seconds() // 60))
+    hours, minutes = divmod(minutes, 60)
+    parts = [
+        f"{n} {unit}{'s' if n != 1 else ''}"
+        for n, unit in [(hours, "hour"), (minutes, "minute")]
+        if n
+    ]
+    left = " ".join(parts) or "less than a minute"
+    return f"Resets {reset:%A, %d %B %Y at %H:%M UTC} (in {left})"

@@ -374,3 +374,103 @@ def test_figures_from_a_tool_call_count_as_evidence(player: Client, model: Scrip
     (card,) = answer["evidence"]
     assert any("63" in fact for fact in card["facts"])
     assert answer["text"] == f"It takes 63 Herblore [E1].\n\n{PARTLY_WITHHELD}"
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Pick up five Dwellberry spawns in McGrubor's Wood [E1].",
+        "It's a 57-tile walk west from the lodestone [E1].",
+        "Walk 57 tiles directly west [E1].",
+        "Your Farming is 20, below the required 36 [E1].",
+        "At 20 Farming [E1], Rum Deal gives 7,000 Farming XP immediately [E3].",
+        "Walk 57 tiles westward to the five spawns and do Rum Deal for 7,000 XP [E1, E3].",
+    ],
+)
+def test_pickups_and_quest_rewards_together(said: str) -> None:
+    assert ground(said, BERRIES).text == said
+
+
+BERRIES = [
+    EvidenceCard(
+        id="E1",
+        kind="item",
+        title="Getting Dwellberries",
+        subject="Dwellberries",
+        facts=[
+            "Pick up in McGrubor's Wood (5 spawns) — free, nearest: Seers' Village lodestone "
+            "(walk 57 tiles W from there, teleport unlock unconfirmed)",
+            "Grow Dwellberries (Farming): blocked — needs 36 Farming (you have 20)",
+        ],
+    ),
+    EvidenceCard(
+        id="E3",
+        kind="quest",
+        title="Quests that give Farming XP",
+        facts=[
+            "Rum Deal: 7,000 Farming XP; can start now",
+            "Back to my Roots: 24,000 Farming XP; missing prerequisites",
+        ],
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Pick up five onion spawns [E1].",
+        "Pick up six Dwellberry spawns [E1].",
+        "It's a 57-tile walk east [E1].",
+        "Walk 57 tiles directly southwest [E1].",
+        "Your Farming is 20, below the required 35 [E1].",
+        "At 20 Farming [E1], Rum Deal gives 24,000 Farming XP immediately [E3].",
+        "Walk 57 tiles westward and do Rum Deal for 7,000 XP [E3].",
+    ],
+)
+def test_another_count_direction_or_quest_still_fails(said: str) -> None:
+    assert ground(said, BERRIES).text == ""
+
+
+def test_tears_weekly_requirements_have_their_own_units() -> None:
+    cards = [
+        EvidenceCard(
+            id="E1",
+            kind="wiki",
+            title="Tears of Guthix",
+            facts=[
+                "Gain 100,000 experience or one quest point since the last visit.",
+            ],
+        ),
+        EvidenceCard(
+            id="E4",
+            kind="routine",
+            title="Weekly routines",
+            facts=[
+                "Resets Wednesday, 30 December 2026 at 00:00 UTC (in 8 hours)",
+            ],
+        ),
+    ]
+    said = "Gain 100k XP or 1 QP [E1]. Reset is in 8 hours [E4]."
+    assert ground(said, cards).text == said
+    for wrong in ("Earn 100k quest points [E1].", "Earn 2 QP [E1].", "Reset is in 9 hours [E4]."):
+        assert ground(wrong, cards).text == ""
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Buy 43 quest point capes [E1].",
+        "Get 43 quest point lamps [E1].",
+        "It costs 43 qp coins [E1].",
+        "Your Farming is 36, below the required 20 [E1].",
+    ],
+)
+def test_quest_points_are_not_items_and_level_comparisons_have_direction(said: str) -> None:
+    card = EvidenceCard(
+        id="E1",
+        kind="quest",
+        title="Requirements",
+        facts=["43 quest points", "Needs 36 Farming, you have 20"],
+    )
+    assert ground(said, [card]).text == ""
+    assert ground("You need 43 QP [E1].", [card]).text

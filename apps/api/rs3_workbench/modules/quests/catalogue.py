@@ -73,7 +73,8 @@ def load_catalogue(conn: sqlite3.Connection, ctx: AccountContext) -> list[QuestS
             QuestRequirements.model_validate_json(row["requirements_json"]),
         )
         for row in conn.execute(
-            "SELECT quest_page, requirements_json FROM quest_quick_guides WHERE parser_version = ?",
+            "SELECT quest_page, requirements_json FROM quest_quick_guides"
+            " WHERE parser_version BETWEEN 1 AND ?",
             (PARSER_VERSION,),
         )
     }

@@ -23,6 +23,7 @@ from rs3_workbench.api.routes import (
     accounts,
     ai,
     chat,
+    feedback,
     places,
     releases,
     runs,
@@ -62,7 +63,7 @@ def create_app(
 
     app.include_router(world.public_router, prefix="/api")
     api = APIRouter(prefix="/api", dependencies=[Depends(get_principal)])
-    for routes in (session, world, places, accounts, runs, ai, chat, sync, wiki):
+    for routes in (session, world, places, accounts, runs, ai, chat, feedback, sync, wiki):
         api.include_router(routes.router)
     for module in services.modules:
         router = APIRouter(tags=[module.module_id])

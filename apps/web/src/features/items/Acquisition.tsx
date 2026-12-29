@@ -268,7 +268,7 @@ function CraftVersusBuy({ result }: { result: AcquisitionResult }) {
 
 function RouteCard({ route, path, isBest }: { route: Route; path: string[]; isBest?: boolean }) {
   const open = route.requirements.filter((r) => r.status !== "met");
-  const able = route.teammates.filter((mate) => mate.status === "met");
+  const able = route.status === "unmet" ? route.teammates.filter((mate) => mate.status === "met") : [];
   const isRecommended = isBest && route.status === "met";
   // A server from before 0.2 doesn't say where, and the desktop app can be connected to one.
   const places = Array.isArray(route.locations) ? route.locations : [];

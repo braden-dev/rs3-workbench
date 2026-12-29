@@ -4,8 +4,9 @@ import sqlite3
 from dataclasses import astuple, dataclass
 from uuid import uuid4
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
+from rs3_workbench.adapters.wiki_html import page_title
 from rs3_workbench.clock import Clock, iso, utcnow
 from rs3_workbench.core.accounts import AccountContext
 from rs3_workbench.db.connection import Database
@@ -23,18 +24,40 @@ class _BuiltIn:
     allows_ironman: bool = True
     requirement: str = ""
     note: str = ""
+    wiki_page: str = ""
+
+    def __post_init__(self) -> None:
+        if not self.wiki_page:
+            object.__setattr__(self, "wiki_page", self.title)
 
 
 # Checked against the wiki in December 2026, after the Dailyscape Overhaul of 16 March 2026.
 BUILT_INS = (
     _BuiltIn("daily-challenge", "Daily Challenge", "daily", is_members=False),
-    _BuiltIn("sinkholes", "Sinkholes", "daily", 2, note="Every hour at half past"),
+    _BuiltIn(
+        "sinkholes", "Sinkholes", "daily", 2, note="Every hour at half past", wiki_page="Sinkhole"
+    ),
     _BuiltIn("big-chinchompa", "Big Chinchompa", "daily", 2, note="Every hour at half past"),
-    _BuiltIn("supply-run", "Supply Run", "daily", allows_ironman=False, note="00:05 and 12:05 UTC"),
+    _BuiltIn(
+        "supply-run",
+        "Supply Run",
+        "daily",
+        allows_ironman=False,
+        note="00:05 and 12:05 UTC",
+        wiki_page="Supply run",
+    ),
     _BuiltIn("arc-contracts", "Arc contracts", "daily", requirement="Impressing the Locals"),
-    _BuiltIn("soul-obelisks", "Soul obelisks", "daily", requirement="The Jack of Spades"),
+    _BuiltIn(
+        "soul-obelisks",
+        "Soul obelisks",
+        "daily",
+        requirement="The Jack of Spades",
+        wiki_page="Soul obelisk",
+    ),
     _BuiltIn("nemi-forest", "Nemi Forest", "daily"),
-    _BuiltIn("gielinor-bounties", "Heart of Gielinor bounties", "daily"),
+    _BuiltIn(
+        "gielinor-bounties", "Heart of Gielinor bounties", "daily", wiki_page="Heart of Gielinor"
+    ),
     _BuiltIn("penguins", "Penguin Hide and Seek", "weekly"),
     _BuiltIn("tears-of-guthix", "Tears of Guthix", "weekly", requirement="Tears of Guthix"),
     _BuiltIn("agoroth", "Agoroth", "weekly", 2, requirement="A Shadow over Ashdale"),
@@ -42,7 +65,13 @@ BUILT_INS = (
     _BuiltIn("meg", "Meg", "weekly"),
     _BuiltIn("big-top", "Balthazar Beauregard's Big Top Bonanza", "weekly"),
     _BuiltIn("familiarisation", "Familiarisation", "weekly"),
-    _BuiltIn("jadinkos", "Herblore Habitat jadinkos", "weekly", requirement="81 Hunter"),
+    _BuiltIn(
+        "jadinkos",
+        "Herblore Habitat jadinkos",
+        "weekly",
+        requirement="81 Hunter",
+        wiki_page="Herblore Habitat",
+    ),
     _BuiltIn("wisps-of-the-grove", "Wisps of the Grove", "weekly"),
     _BuiltIn("skeletal-horror", "Skeletal Horror", "weekly"),
     _BuiltIn("rush-of-blood", "Rush of Blood", "weekly", requirement="Plague's End and 85 Slayer"),
@@ -59,6 +88,7 @@ class Routine(BaseModel):
     is_custom: bool
     requirement: str
     note: str
+    wiki_page: str
 
 
 class RoutineBoard(BaseModel):
@@ -74,6 +104,29 @@ class RoutineDraft(BaseModel):
     cadence: Cadence
     target_count: int = Field(1, ge=1, le=100)
     note: str = Field("", max_length=300)
+    wiki_page: str = Field("", max_length=200)
+
+    @field_validator("title", "note")
+    @classmethod
+    def valid_utf8(cls, value: str) -> str:
+        try:
+            value.encode("utf-8")
+        except UnicodeEncodeError as exc:
+            raise ValueError("Text must be valid UTF-8") from exc
+        return value
+
+    @field_validator("title")
+    @classmethod
+    def non_blank_title(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Title cannot be blank")
+        return cleaned
+
+    @field_validator("wiki_page")
+    @classmethod
+    def normalise_page(cls, value: str) -> str:
+        return page_title(value) if value.strip() else ""
 
 
 class RoutineTracker:
@@ -87,13 +140,13 @@ class RoutineTracker:
             for order, routine in enumerate(BUILT_INS):
                 conn.execute(
                     "INSERT INTO routine_definitions (id, title, cadence, target_count,"
-                    " is_members, allows_ironman, requirement, note, sort_order)"
-                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                    " is_members, allows_ironman, requirement, note, wiki_page, sort_order)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
                     " ON CONFLICT (id) DO UPDATE SET title = excluded.title,"
                     " cadence = excluded.cadence, target_count = excluded.target_count,"
                     " is_members = excluded.is_members, allows_ironman = excluded.allows_ironman,"
                     " requirement = excluded.requirement, note = excluded.note,"
-                    " sort_order = excluded.sort_order",
+                    " wiki_page = excluded.wiki_page, sort_order = excluded.sort_order",
                     (*astuple(routine), order),
                 )
             marks = ", ".join("?" for _ in BUILT_INS)
@@ -145,7 +198,7 @@ class RoutineTracker:
         with self._db.write() as conn:
             conn.execute(
                 "INSERT INTO routine_definitions (id, account_id, title, cadence, target_count,"
-                " is_members, note) VALUES (?, ?, ?, ?, ?, 0, ?)",
+                " is_members, note, wiki_page) VALUES (?, ?, ?, ?, ?, 0, ?, ?)",
                 (
                     routine_id,
                     ctx.account.id,
@@ -153,6 +206,7 @@ class RoutineTracker:
                     draft.cadence,
                     draft.target_count,
                     draft.note.strip(),
+                    draft.wiki_page,
                 ),
             )
             return _get(conn, ctx, routine_id, reset_key(draft.cadence, self._clock()))
@@ -168,7 +222,7 @@ class RoutineTracker:
 
 
 _SELECT = """
-SELECT d.id, d.title, d.cadence, d.target_count, d.requirement, d.note,
+SELECT d.id, d.title, d.cadence, d.target_count, d.requirement, d.note, d.wiki_page,
        d.account_id IS NOT NULL AS is_custom,
        min(coalesce(c.count, 0), d.target_count) AS count
 FROM routine_definitions d

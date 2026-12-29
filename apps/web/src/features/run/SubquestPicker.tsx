@@ -1,8 +1,8 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Quest, QuestHub } from "../../api/client";
 import { Icon } from "../../ui/icons";
 import { WikiLink } from "../wiki/WikiLink";
-import { STATE_LABELS } from "./QuestRow";
+import { ReplayOptions, STATE_LABELS } from "./QuestRow";
 import { questState } from "./quests";
 
 interface Props {
@@ -16,6 +16,7 @@ interface Props {
 
 /** For a quest such as Recipe for Disaster, whose guide only leads to those of its subquests. */
 export function SubquestPicker({ hub, quests, isDisabled, onStart, onClose }: Props) {
+  const [replay, setReplay] = useState<string | null>(null);
   const section = useRef<HTMLElement>(null);
   // It can open below what is on screen, at the end of a long list.
   useEffect(() => section.current?.scrollIntoView?.({ block: "nearest" }), []);
@@ -50,10 +51,22 @@ export function SubquestPicker({ hub, quests, isDisabled, onStart, onClose }: Pr
                 type="button"
                 disabled={isDisabled}
                 aria-label={`Start run: ${title}`}
-                onClick={() => onStart(page)}
+                aria-expanded={state === "done" ? replay === page : undefined}
+                onClick={() => {
+                  if (state === "done") setReplay(replay === page ? null : page);
+                  else onStart(page);
+                }}
               >
                 Start run
               </button>
+              {state === "done" && replay === page && (
+                <ReplayOptions
+                  page={page}
+                  isDisabled={isDisabled}
+                  onStart={() => onStart(page)}
+                  onClose={() => setReplay(null)}
+                />
+              )}
             </li>
           );
         })}

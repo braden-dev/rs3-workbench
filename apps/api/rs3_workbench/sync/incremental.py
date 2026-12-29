@@ -35,6 +35,7 @@ from rs3_workbench.adapters.wiki_catalogues import CATALOGUES, CatalogueClient, 
 from rs3_workbench.adapters.wiki_html import wiki_url
 from rs3_workbench.adapters.wiki_http import PoliteClient
 from rs3_workbench.adapters.wiki_pages import (
+    MAX_SEARCH_HITS,
     PARSER_VERSION,
     QUICK_GUIDE_SUFFIX,
     QuickGuide,
@@ -768,9 +769,9 @@ class WikiSync:
         saved, from_cache = await self.articles.read(title)
         return _article(saved, from_cache=from_cache)
 
-    async def search(self, query: str) -> list[SearchHit]:
+    async def search(self, query: str, limit: int = MAX_SEARCH_HITS) -> list[SearchHit]:
         """What the wiki finds for these words. Nothing of it is kept."""
-        return await self._pages.search(query)
+        return await self._pages.search(query, limit)
 
     async def read_place(self, title: str) -> tuple[Saved[WikiPlace], bool]:
         """Where a page says that its subject is, and whether that was known here already."""

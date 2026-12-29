@@ -1,12 +1,15 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { accountKey, useAccountParam, useRunChanges } from "../../api/hooks";
+import { accountKey, useAccountParam, useQuests, useRunChanges } from "../../api/hooks";
 import { api, data, type Run, type RunStep } from "../../api/client";
+import { useAccount } from "../../state/account";
 import { useWorkspace } from "../../state/workspace";
 import { Progress } from "../../ui/bits";
 import { formatPercent } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { TravelList } from "../aside/Travel";
+import { wikiUrl } from "../wiki/links";
+import { WikiLink } from "../wiki/WikiLink";
 import { Checklist } from "./Checklist";
 import { DetourForm, PinForm, Pins } from "./DetourAndPins";
 import { GuideRefresh } from "./GuideRefresh";
@@ -25,6 +28,11 @@ export function RunView({ run }: { run: Run }) {
   const path = { run_id: run.id };
   const isDetour = run.parent_run_id !== null;
   const isOpen = run.status === "active" || run.status === "paused";
+  const { rsn } = useAccount();
+  const quests = useQuests(isOpen && run.module_id === "quests");
+  const completed = isOpen && run.module_id === "quests" && quests.data?.find(
+    (quest) => quest.page === run.target_entity && quest.progress === "COMPLETED",
+  );
   const canEdit = isOpen && !run.open_detour_id;
   const position = run.steps.findIndex((step) => step.id === run.active_step_id);
   const current = run.steps[position];
@@ -80,6 +88,7 @@ export function RunView({ run }: { run: Run }) {
       <Breadcrumbs run={run} />
       <header className="run-head">
         <h1>{run.title}</h1>
+        {completed && <span className="badge completed-in-game">Completed in-game</span>}
         {!isOpen && <span className="badge">{run.status === "completed" ? "Completed" : "Abandoned"}</span>}
         {run.steps_total > 0 && (
           <div className="progress">
@@ -91,6 +100,12 @@ export function RunView({ run }: { run: Run }) {
         )}
       </header>
 
+      {completed && (
+        <p className="notice notice-done">
+          <span>{rsn} has already completed this quest in-game.</span>{" "}
+          <WikiLink url={wikiUrl(completed.page)}>Read on Wiki</WikiLink>
+        </p>
+      )}
       {run.open_detour_id && (
         <p className="notice">
           Paused while you&rsquo;re on a detour.{" "}
@@ -110,23 +125,23 @@ export function RunView({ run }: { run: Run }) {
 
       <Pins run={run} change={change} />
 
-      {isFinished ? (
+      {isFinished && (
         <p className="notice notice-done">
           <span>
             <Icon name="check" /> Every step is done.
           </span>
         </p>
-      ) : (
-        current && (
-          <CurrentStep
-            run={run}
-            step={current}
-            number={position + 1}
-            upcoming={run.steps.slice(position + 1).filter((s) => !s.checked).slice(0, STEPS_AHEAD)}
-            canEdit={canEdit}
-            onDone={() => check(current, true)}
-          />
-        )
+      )}
+      {current && (!isFinished || canEdit) && (
+        <CurrentStep
+          run={run}
+          step={current}
+          number={position + 1}
+          upcoming={run.steps.slice(position + 1).filter((s) => !s.checked).slice(0, STEPS_AHEAD)}
+          canEdit={canEdit}
+          onCheck={(checked) => check(current, checked)}
+          onActivate={activate}
+        />
       )}
 
       {isOpen && (
@@ -197,13 +212,14 @@ function Breadcrumbs({ run }: { run: Run }) {
   );
 }
 
-function CurrentStep({ run, step, number, upcoming, canEdit, onDone }: {
+function CurrentStep({ run, step, number, upcoming, canEdit, onCheck, onActivate }: {
   run: Run;
   step: RunStep;
   number: number;
   upcoming: RunStep[];
   canEdit: boolean;
-  onDone: () => void;
+  onCheck: (checked: boolean) => void;
+  onActivate: (step: RunStep) => void;
 }) {
   const { account_id } = useAccountParam();
   // Which step it was opened for, so that it's closed again at the next one.
@@ -213,6 +229,8 @@ function CurrentStep({ run, step, number, upcoming, canEdit, onDone }: {
     queryFn: () =>
       data(api.GET("/api/travel/for-text", { params: { query: { account_id, text: step.title } } })),
   });
+  const previous = run.steps[number - 2];
+  const next = run.steps[number];
   const routes = travel.data ?? [];
   const isTravelOpen = travelStepId === step.id && routes.length > 0;
   return (
@@ -223,10 +241,33 @@ function CurrentStep({ run, step, number, upcoming, canEdit, onDone }: {
           Step {number} of {run.steps.length}
         </span>
       </header>
-      <StepText step={step} isProminent />
+      <StepText key={step.id} step={step} isProminent />
+      {step.checked && (
+        <div className="step-completed">
+          <Icon name="check" /> Completed
+          {canEdit && (
+            <button type="button" className="link" onClick={() => onCheck(false)}>
+              Mark incomplete
+            </button>
+          )}
+        </div>
+      )}
       <div className="actions">
-        <button type="button" className="primary-action" disabled={!canEdit} onClick={onDone}>
-          Done, next step
+        <button
+          type="button"
+          className="quiet"
+          disabled={!canEdit || !previous}
+          onClick={() => previous && onActivate(previous)}
+        >
+          <Icon name="arrow-left" /> Previous
+        </button>
+        <button
+          type="button"
+          className="primary-action"
+          disabled={!canEdit || (step.checked && !next)}
+          onClick={() => step.checked ? next && onActivate(next) : onCheck(true)}
+        >
+          {step.checked ? "Next step" : "Done, next step"}
           <Icon name="arrow-right" />
         </button>
         {routes.length > 0 && (

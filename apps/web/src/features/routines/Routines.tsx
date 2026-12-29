@@ -2,7 +2,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type CSSProperties } from "react";
 import { accountKey, useAccountParam, useAction } from "../../api/hooks";
 import { api, data, type Routine, type RoutineBoard } from "../../api/client";
-import { Pending, Progress } from "../../ui/bits";
+import { wikiUrl } from "../wiki/links";
+import { WikiLink } from "../wiki/WikiLink";
+import { Field, Pending, Progress } from "../../ui/bits";
 import { capitalise, formatCountdown, useNow } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 
@@ -83,7 +85,8 @@ function RoutineRow({ routine, resetKey }: { routine: Routine; resetKey: string 
         {isDone ? <Icon name="check" size={18} /> : `${routine.count}/${routine.target_count}`}
       </button>
       <div>
-        <span>{routine.title}</span>
+        <span>{routine.title}</span>{" "}
+        {routine.wiki_page && <WikiLink url={wikiUrl(routine.wiki_page)} about={routine.title} />}
         <small>
           {[routine.note, routine.requirement && `Needs ${routine.requirement}`].filter(Boolean).join(" · ")}
         </small>
@@ -107,31 +110,61 @@ function RoutineRow({ routine, resetKey }: { routine: Routine; resetKey: string 
 function AddRoutine({ cadence }: { cadence: RoutineBoard["cadence"] }) {
   const query = useAccountParam();
   const [title, setTitle] = useState("");
+  const [details, setDetails] = useState(false);
+  const [note, setNote] = useState("");
+  const [wiki, setWiki] = useState("");
+  const [target, setTarget] = useState("1");
   const add = useAction(
     () =>
       data(
-        api.POST("/api/routines", { params: { query }, body: { title, cadence, target_count: 1, note: "" } }),
+        api.POST("/api/routines", {
+          params: { query },
+          body: { title, cadence, target_count: Number(target), note, wiki_page: wiki.trim() },
+        }),
       ),
-    { onSuccess: () => setTitle("") },
+    { onSuccess: () => {
+      setTitle("");
+      setDetails(false);
+      setNote("");
+      setWiki("");
+      setTarget("1");
+    } },
   );
   return (
     <form
-      className="add-row"
+      className="add-routine"
       onSubmit={(event) => {
         event.preventDefault();
         if (title.trim()) add.mutate();
       }}
     >
-      <input
-        aria-label={`New ${cadence} routine`}
-        placeholder={`Add a ${cadence} routine`}
-        maxLength={120}
-        value={title}
-        onChange={(event) => setTitle(event.target.value)}
-      />
-      <button type="submit" disabled={add.isPending || !title.trim()}>
-        Add
-      </button>
+      <div className="add-row">
+        <input
+          aria-label={`New ${cadence} routine`}
+          placeholder={`Add a ${cadence} routine`}
+          maxLength={120}
+          value={title}
+          onChange={(event) => setTitle(event.target.value)}
+        />
+        <button type="button" className="quiet" aria-expanded={details}
+          onClick={() => setDetails(!details)}>Details</button>
+        <button type="submit" disabled={add.isPending || !title.trim()}>
+          Add
+        </button>
+      </div>
+      <div className="routine-details" hidden={!details}>
+        <Field label="Note">
+          <input maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} />
+        </Field>
+        <Field label="Wiki page">
+          <input maxLength={200} placeholder="Page title or runescape.wiki URL"
+            value={wiki} onChange={(e) => setWiki(e.target.value)} />
+        </Field>
+        <Field label="Target count">
+          <input type="number" min={1} max={100} required value={target}
+            onInvalid={() => setDetails(true)} onChange={(e) => setTarget(e.target.value)} />
+        </Field>
+      </div>
     </form>
   );
 }

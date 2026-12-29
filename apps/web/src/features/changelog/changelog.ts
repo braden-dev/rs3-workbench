@@ -1,0 +1,71 @@
+export const APP_VERSION = import.meta.env.VITE_APP_VERSION;
+const LAST_SEEN = "rs3wb:lastSeenChangelogVersion";
+
+interface Release {
+  version: string;
+  Added?: string;
+  Improved?: string;
+  Fixed?: string;
+}
+
+export const releases: [Release, ...Release[]] = [
+  {
+    version: "0.6.0",
+    Added: "Search the Wiki from the top bar. Send feedback with an optional screenshot and track reports in Settings.",
+    Improved: "See quest pictures, go back without losing ticks and choose whether to replay completed quests. Open routine guides and add notes, Wiki pages or targets to your own routines.",
+    Fixed: "Safe routes come before Wilderness trips. Teammates are suggested only for missing unlocks. Ask AI handles more answers about travel and quest XP.",
+  },
+  {
+    version: "0.5.0",
+    Added: "Find free spawns, crops, mining spots, fishing spots and quest XP rewards.",
+    Improved: "Item sources show nearby teleports and the requirements for reaching shops and resources.",
+  },
+  {
+    version: "0.4.2",
+    Added: "Ask AI can search the wiki, read specific sections and check your character profile.",
+    Improved: "More accurate checks on quoted figures and better quest information without a saved guide.",
+  },
+  {
+    version: "0.4.1",
+    Improved: "Switch between Lookup and Ask AI in the sidebar. Follow desktop update progress and get faster checks when the server is ahead.",
+  },
+  {
+    version: "0.4.0",
+    Added: "Optional streaming AI chat with saved conversations and interactive item, wiki and place cards.",
+  },
+  {
+    version: "0.3.2",
+    Added: "Desktop checks GitHub Releases for updates in the background.",
+    Improved: "Zoom small maps with Ctrl or Shift and a click.",
+  },
+  {
+    version: "0.3.1",
+    Added: "Manage lodestone unlocks together, toggle directions and resize the sidebar.",
+    Fixed: "Nearby teleports are ranked more accurately.",
+  },
+  {
+    version: "0.3.0",
+    Added: "Explore an interactive world map and preview places with wiki pictures.",
+    Improved: "Directions use map coordinates to find nearby travel options.",
+  },
+  {
+    version: "0.2.0",
+    Added: "Choose subquests and keep several wiki pages open alongside your run.",
+    Improved: "Item selections stay put between tabs and scrolling is smoother on Linux.",
+  },
+];
+
+export function markSeen() {
+  localStorage.setItem(LAST_SEEN, APP_VERSION);
+}
+
+/** Run before sign-in or character selection can create the first bit of local state. */
+export function prepareChangelog() {
+  const seen = localStorage.getItem(LAST_SEEN);
+  if (seen !== null) return seen !== APP_VERSION;
+  for (let i = 0; i < localStorage.length; i++) {
+    if (/^rs3wb[.:]/.test(localStorage.key(i) ?? "")) return true;
+  }
+  markSeen();
+  return false;
+}

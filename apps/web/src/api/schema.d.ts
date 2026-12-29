@@ -176,6 +176,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inbox */
+        get: operations["inbox_api_feedback_get"];
+        put?: never;
+        /** Submit */
+        post: operations["submit_api_feedback_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/feedback/{report_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update */
+        patch: operations["update_api_feedback__report_id__patch"];
+        trace?: never;
+    };
+    "/api/feedback/{report_id}/screenshot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Screenshot */
+        get: operations["screenshot_api_feedback__report_id__screenshot_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/groups": {
         parameters: {
             query?: never;
@@ -1015,6 +1067,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/wiki/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search
+         * @description Search article text. A failed wiki request remains distinct from no matches.
+         */
+        get: operations["search_api_wiki_search_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/wishlist": {
         parameters: {
             query?: never;
@@ -1499,6 +1571,48 @@ export interface components {
             run_id?: string | null;
             /** Wishlist Item Id */
             wishlist_item_id?: string | null;
+        };
+        /** FeedbackInbox */
+        FeedbackInbox: {
+            /** Open Count */
+            open_count: number;
+            /** Reports */
+            reports: components["schemas"]["FeedbackReport"][];
+        };
+        /** FeedbackReport */
+        FeedbackReport: {
+            /** Account Id */
+            account_id: string | null;
+            /** Admin Note */
+            admin_note: string | null;
+            /** Context */
+            context: {
+                [key: string]: string;
+            };
+            /** Created At */
+            created_at: string;
+            /** Has Screenshot */
+            has_screenshot: boolean;
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "bug" | "feedback";
+            /** Message */
+            message: string;
+            /** Principal Id */
+            principal_id: string;
+            /** Rsn */
+            rsn: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "open" | "resolved" | "dismissed";
+            /** Updated At */
+            updated_at: string;
         };
         /** FinishRun */
         FinishRun: {
@@ -2196,7 +2310,7 @@ export interface components {
             overview_page?: string | null;
             /**
              * Parser Version
-             * @default 1
+             * @default 2
              */
             parser_version: number;
             /** Quest Page */
@@ -2240,6 +2354,34 @@ export interface components {
             approval?: components["schemas"]["PreviewApproval"] | null;
             /** Expected Version */
             expected_version: number;
+        };
+        /** ReportDraft */
+        ReportDraft: {
+            /** Account Id */
+            account_id?: string | null;
+            /** Context */
+            context?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "bug" | "feedback";
+            /** Message */
+            message: string;
+            /** Screenshot Data Url */
+            screenshot_data_url?: string | null;
+        };
+        /** ReportUpdate */
+        ReportUpdate: {
+            /** Admin Note */
+            admin_note?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "open" | "resolved" | "dismissed";
         };
         /** Requirement */
         Requirement: {
@@ -2377,6 +2519,8 @@ export interface components {
             target_count: number;
             /** Title */
             title: string;
+            /** Wiki Page */
+            wiki_page: string;
         };
         /** RoutineBoard */
         RoutineBoard: {
@@ -2411,6 +2555,11 @@ export interface components {
             target_count: number;
             /** Title */
             title: string;
+            /**
+             * Wiki Page
+             * @default
+             */
+            wiki_page: string;
         };
         /** Run */
         Run: {
@@ -2528,6 +2677,13 @@ export interface components {
             updated_at: string;
             /** Version */
             version: number;
+        };
+        /** Screenshot */
+        Screenshot: {
+            /** Data Url */
+            data_url: string;
+            /** Mime Type */
+            mime_type: string;
         };
         /** Session */
         Session: {
@@ -2677,6 +2833,12 @@ export interface components {
         TeammateCapability: {
             /** Account Id */
             account_id: string;
+            /**
+             * Action
+             * @default make
+             * @enum {string}
+             */
+            action: "make" | "grow" | "gather";
             /** Rsn */
             rsn: string;
             status: components["schemas"]["Status"];
@@ -2957,6 +3119,15 @@ export interface components {
             sections: string[];
             /** Summary */
             summary: string;
+            /** Title */
+            title: string;
+            /** Url */
+            url: string;
+        };
+        /** WikiSearchResult */
+        WikiSearchResult: {
+            /** Snippet */
+            snippet: string;
             /** Title */
             title: string;
             /** Url */
@@ -3424,6 +3595,139 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    inbox_api_feedback_get: {
+        parameters: {
+            query?: {
+                status?: ("open" | "resolved" | "dismissed") | null;
+                kind?: ("bug" | "feedback") | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedbackInbox"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    submit_api_feedback_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportDraft"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedbackReport"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_api_feedback__report_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedbackReport"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    screenshot_api_feedback__report_id__screenshot_get: {
+        parameters: {
+            query?: {
+                format?: "raw" | "data_url";
+            };
+            header?: never;
+            path: {
+                report_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Screenshot"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -5091,6 +5395,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WikiArticle"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    search_api_wiki_search_get: {
+        parameters: {
+            query: {
+                q: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WikiSearchResult"][];
                 };
             };
             /** @description Validation Error */

@@ -1,7 +1,7 @@
 import type { CSSProperties } from "react";
 import type { Run, RunStep } from "../../api/client";
 import { Icon } from "../../ui/icons";
-import { stepDetail, StepText } from "./StepText";
+import { stepDetail, stepImages, StepText } from "./StepText";
 
 interface Props {
   run: Run;
@@ -43,6 +43,11 @@ export function Checklist({ run, canEdit, onCheck, onActivate }: Props) {
                     onChange={(event) => onCheck(step, event.target.checked)}
                   />
                   <div>
+                    {stepImages(step).length > 0 && (
+                      <span className="step-image-mark" role="img" aria-label="Reference image" title="Reference image">
+                        <Icon name="image" />
+                      </span>
+                    )}
                     <StepText step={step} />
                   </div>
                   {canEdit && step.id !== run.active_step_id && (

@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { App } from "./App";
+import * as screenshot from "./features/feedback/screenshot";
 import { AccountProvider } from "./state/account";
 import { IdentityProvider } from "./state/identity";
 import { SessionProvider } from "./state/session";
@@ -25,7 +26,11 @@ const server = vi.hoisted(() => {
     const key = `${request.method} ${pathname}`;
     server.sent.push(key);
     const answer = server.answers[key];
-    if (typeof answer === "function") return Response.json(answer(searchParams));
+    if (answer instanceof Response) return answer.clone();
+    if (typeof answer === "function") {
+      const body = request.body ? await request.json() : null;
+      return Response.json(answer(searchParams, body));
+    }
     if (key in server.answers) return Response.json(answer);
     return Response.json({ error: { code: "not_found", message: "No such thing" } }, { status: 404 });
   };
@@ -54,7 +59,7 @@ const syncStatus = (changes: object = {}) => ({
   ...changes,
 });
 
-async function show() {
+async function show(ready = "Cook's Assistant") {
   render(
     <IdentityProvider>
       <ToastProvider>
@@ -66,7 +71,7 @@ async function show() {
       </ToastProvider>
     </IdentityProvider>,
   );
-  await screen.findByText("Cook's Assistant");
+  await screen.findByText(ready);
 }
 
 const openTab = (name: string) => {
@@ -92,6 +97,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 // ------------------------------------------------------------------------- background syncs
@@ -788,3 +794,231 @@ test("a World Pulse with nothing to act on takes no room, until there is somethi
   server.answers["GET /api/pulse"] = [voice("live", "Hefin", 60)];
   await screen.findByText("Hefin", undefined, SOON);
 }, 15_000);
+
+test("Previous and Next keep ticks, and only the current step loads a reference", async () => {
+  const run = {
+    id: "r", title: "A puzzle", version: 1, status: "active", module_id: "core",
+    active_step_id: "b", open_detour_id: null, parent_run_id: null, pins: [], breadcrumbs: [],
+    steps_checked: 1, steps_total: 2, steps: [
+      { id: "a", section: "Puzzle", title: "Find the gate.", checked: true, detail: { images: [
+        { file: "Gate map.png", caption: "The gate", url: "https://example.org", thumb_url: "https://example.org" },
+        { file: "../bad.png" },
+      ] } },
+      { id: "b", section: "Puzzle", title: "Open it.", checked: false, detail: {} },
+    ],
+  };
+  server.answers["GET /api/runs"] = [run];
+  server.answers["GET /api/runs/r"] = run;
+  const cursor = vi.fn((_: unknown, body: { step_id: string }) => ({
+    ...run, active_step_id: body.step_id, version: ++run.version,
+  }));
+  server.answers["PUT /api/runs/r/active-step"] = cursor;
+  const toggle = vi.fn(() => ({ ...run, active_step_id: "a", steps_checked: 0,
+    steps: run.steps.map((step) => ({ ...step, checked: false })) }));
+  server.answers["PUT /api/runs/r/steps/a"] = toggle;
+  await show("A puzzle");
+  expect(screen.getByLabelText("Reference image")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Enlarge/ })).toBeNull();
+  fireEvent.click(screen.getByText("Previous"));
+  await screen.findByText("Mark incomplete");
+  expect(screen.getByText("Previous").hasAttribute("disabled")).toBe(true);
+  const image = screen.getByRole("button", { name: "Enlarge The gate" });
+  const url = "https://runescape.wiki/w/Special:FilePath/Gate%20map.png";
+  expect(image.querySelector("img")?.src).toBe(url + "?width=640");
+  fireEvent.click(image);
+  const dialog = screen.getByRole("dialog", { name: "Step reference" });
+  expect(dialog.querySelector("img")?.src).toBe(url);
+  fireEvent.keyDown(dialog, { key: "Escape" });
+  fireEvent.click(screen.getByText("Next step"));
+  await screen.findByText("Done, next step");
+  await waitFor(() => expect(cursor).toHaveBeenCalledTimes(2));
+  expect(cursor.mock.calls.map(([, body]) => body.step_id)).toEqual(["a", "b"]);
+  expect(toggle).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText("Previous"));
+  fireEvent.click(await screen.findByText("Mark incomplete"));
+  await waitFor(() => expect(toggle).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ checked: false })));
+});
+
+const feedback = {
+  id: "f", kind: "bug", status: "open", message: "The gate is missing.",
+  principal_id: "me", rsn: "Lima", created_at: "2026-12-29T00:00:00Z",
+  context: { app_version: "0.6.0", tab: "run" }, has_screenshot: true, admin_note: "",
+};
+
+test("any player can review, replace or omit a screenshot and see their own reports", async () => {
+  server.answers["GET /api/session"] = { principal_id: "me", is_admin: false };
+  const submit = vi.fn(() => feedback);
+  server.answers["POST /api/feedback"] = submit;
+  server.answers["GET /api/feedback"] = { reports: [feedback], open_count: 1 };
+  vi.spyOn(screenshot, "captureView").mockResolvedValue("data:image/jpeg;base64,YQ==");
+  vi.spyOn(screenshot, "readScreenshot").mockResolvedValue("data:image/jpeg;base64,Yg==");
+  await show();
+  fireEvent.click(screen.getByLabelText("Send feedback or report a bug"));
+  const dialog = await screen.findByRole("dialog", { name: "Send feedback" });
+  const form = within(dialog);
+  expect(form.getByText("Send report").hasAttribute("disabled")).toBe(true);
+  expect(form.getByRole("img").getAttribute("src")).toContain("YQ==");
+  fireEvent.click(form.getByText("Feedback / idea"));
+  expect(form.queryByRole("img")).toBeNull();
+  const file = new File(["custom"], "custom.png", { type: "image/png" });
+  fireEvent.paste(dialog, { clipboardData: { files: [file] } });
+  expect((await form.findByRole("img")).getAttribute("src")).toContain("Yg==");
+  fireEvent.click(form.getByText("Remove"));
+  expect(form.queryByRole("img")).toBeNull();
+  fireEvent.change(form.getByLabelText("Upload screenshot"), { target: { files: [file] } });
+  await form.findByRole("img");
+  fireEvent.click(form.getByLabelText("Include screenshot"));
+  fireEvent.change(form.getByLabelText("Details"), { target: { value: " More maps " } });
+  fireEvent.click(form.getByText("Send report"));
+  await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.anything(), {
+    kind: "feedback", account_id: "a", message: "More maps", screenshot_data_url: null,
+    context: { app_version: import.meta.env.VITE_APP_VERSION, web_build: import.meta.env.VITE_WEB_BUILD,
+      tab: "run", mode: "web", viewport: expect.any(String) },
+  }));
+  openTab("Settings");
+  expect(await screen.findByText(feedback.message)).toBeTruthy();
+  expect(screen.getByText("My feedback & bug reports")).toBeTruthy();
+  expect(screen.queryByLabelText("Admin note")).toBeNull();
+  fireEvent.click(screen.getByText("View changelog"));
+  expect(screen.getByText("v0.2.0")).toBeTruthy();
+});
+
+test("admins can filter, inspect a data URL and resolve a report", async () => {
+  const filter = vi.fn(() => ({ reports: [feedback], open_count: 1 }));
+  server.answers["GET /api/feedback"] = filter;
+  const save = vi.fn(() => feedback);
+  server.answers["PATCH /api/feedback/f"] = save;
+  server.answers["GET /api/feedback/f/screenshot"] = (query: URLSearchParams) => {
+    expect(query.get("format")).toBe("data_url");
+    return { mime_type: "image/png", data_url: "data:image/png;base64,YQ==" };
+  };
+  await show();
+  openTab("Settings");
+  await screen.findByText("1 open");
+  fireEvent.change(screen.getByLabelText("Filter reports"), { target: { value: "all" } });
+  fireEvent.click(await screen.findByText("View screenshot"));
+  expect((await screen.findByAltText("Attached screenshot")).getAttribute("src")).toContain("data:image/png;");
+  fireEvent.change(screen.getByLabelText("Report status"), { target: { value: "resolved" } });
+  fireEvent.change(screen.getByLabelText("Admin note"), { target: { value: "Fixed" } });
+  fireEvent.click(screen.getByText("Save changes"));
+  await waitFor(() => expect(save).toHaveBeenCalledWith(expect.anything(), { status: "resolved", admin_note: "Fixed" }));
+});
+
+test("a completed quest offers reading or an explicit replay, then flags the open run", async () => {
+  const page = "Cook's Assistant";
+  const run = {
+    id: "r", title: page, version: 1, status: "active", module_id: "quests", target_entity: page,
+    open_detour_id: null, parent_run_id: null, pins: [], breadcrumbs: [], steps_checked: 0,
+    steps_total: 1, active_step_id: "a",
+    steps: [{ id: "a", section: "Start", title: "Talk to the cook.", checked: false, detail: {} }],
+  };
+  server.answers["GET /api/quests"] = [{ ...quest(page), progress: "COMPLETED" }];
+  server.answers["GET /api/wiki/page"] = article;
+  server.answers["GET /api/runs/r"] = run;
+  server.answers["POST /api/quests/launch"] = () => {
+    server.answers["GET /api/runs"] = [run];
+    return run;
+  };
+  await show();
+  const row = screen.getByRole("button", { name: /Cook's Assistant.*Done/ });
+  fireEvent.click(row);
+  expect(screen.getByText("Already completed on Lima")).toBeTruthy();
+  fireEvent.click(screen.getByLabelText("Close replay options"));
+  expect(screen.queryByText("Start guide run anyway")).toBeNull();
+  fireEvent.click(row);
+  fireEvent.click(screen.getByText("Read on Wiki"));
+  await screen.findByText("All about Cook's Assistant");
+  expect(asked("POST /api/quests/launch")).toBe(0);
+  fireEvent.click(screen.getByText("Start guide run anyway"));
+  await screen.findByText("Completed in-game");
+  expect(screen.getByText("Lima has already completed this quest in-game.")).toBeTruthy();
+  expect(screen.getByText("Read on Wiki")).toBeTruthy();
+  expect(asked("POST /api/quests/launch")).toBe(1);
+});
+
+test("routines open wiki articles and save optional details alongside the name", async () => {
+  const routine = { title: "Sinkholes", wiki_page: "Sinkhole", target_count: 2, count: 0, id: "s" };
+  server.answers["GET /api/routines"] = [{
+    cadence: "daily", reset_key: "day", resets_at: "2026-12-31T00:00:00Z", routines: [routine],
+  }];
+  const submit = vi.fn(() => routine);
+  server.answers["POST /api/routines"] = submit;
+  server.answers["GET /api/wiki/page"] = article;
+  await show();
+  openTab("Routines");
+  fireEvent.click(await screen.findByLabelText("Sinkholes on the wiki"));
+  await screen.findByText("All about Sinkhole");
+  const name = screen.getByLabelText("New daily routine");
+  const form = within(name.closest("form")!);
+  fireEvent.change(name, { target: { value: "Tree run" } });
+  fireEvent.click(form.getByText("Details"));
+  fireEvent.change(form.getByLabelText("Note"), { target: { value: "Bring seeds" } });
+  fireEvent.change(form.getByLabelText("Wiki page"), { target: { value: "https://runescape.wiki/w/Tree_patch" } });
+  fireEvent.change(form.getByLabelText("Target count"), { target: { value: "4" } });
+  fireEvent.click(form.getByText("Add"));
+  await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.anything(), {
+    title: "Tree run", cadence: "daily", note: "Bring seeds", target_count: 4,
+    wiki_page: "https://runescape.wiki/w/Tree_patch",
+  }));
+  await waitFor(() => expect(form.getByText("Details").getAttribute("aria-expanded")).toBe("false"));
+  fireEvent.change(name, { target: { value: "Bank" } });
+  fireEvent.click(form.getByText("Add"));
+  await waitFor(() => expect(submit).toHaveBeenLastCalledWith(expect.anything(), {
+    title: "Bank", cadence: "daily", note: "", target_count: 1, wiki_page: "",
+  }));
+});
+
+test("the Wiki button opens search, keeps tabs and supports a direct title", async () => {
+  const search = vi.fn(() => [
+    { title: "Light sources", snippet: "Lamps and candles", url: "https://runescape.wiki/w/Light_sources" },
+    { title: "Candle", snippet: "A light source", url: "https://runescape.wiki/w/Candle" },
+  ]);
+  server.answers["GET /api/wiki/search"] = search;
+  server.answers["GET /api/wiki/page"] = article;
+  await show();
+  const open = screen.getByLabelText("Open Wiki");
+  fireEvent.click(open);
+  const input = () => screen.getByLabelText("Search RS3 Wiki");
+  expect(document.activeElement).toBe(input());
+  expect(asked("GET /api/wiki/page")).toBe(0);
+  fireEvent.change(input(), { target: { value: "li" } });
+  fireEvent.change(input(), { target: { value: "light" } });
+  fireEvent.click(await screen.findByText("Lamps and candles"));
+  expect(search).toHaveBeenCalledTimes(1);
+  await screen.findByText("All about Light sources");
+  fireEvent.change(input(), { target: { value: "light" } });
+  fireEvent.click(await screen.findByLabelText("Open Candle in new tab"));
+  expect(screen.getByText("All about Light sources")).toBeTruthy();
+  fireEvent.click(screen.getByRole("tab", { name: "Candle" }));
+  await screen.findByText("All about Candle");
+  fireEvent.change(input(), { target: { value: "Bank" } });
+  fireEvent.submit(input().closest("form")!);
+  await screen.findByText("All about Bank");
+  fireEvent.click(screen.getByTitle("Put the wiki aside for now"));
+  fireEvent.click(open);
+  expect(screen.getByText("All about Bank")).toBeTruthy();
+  expect(screen.getAllByRole("tab")).toHaveLength(2);
+  fireEvent.change(input(), { target: { value: "light" } });
+  const result = await screen.findByText("A light source");
+  fireEvent(result, new MouseEvent("auxclick", { button: 1, bubbles: true }));
+  expect(screen.getAllByRole("tab")).toHaveLength(3);
+  expect(screen.getByText("All about Bank")).toBeTruthy();
+  fireEvent.click(screen.getByLabelText("Close the wiki"));
+  expect(screen.queryByLabelText("Search RS3 Wiki")).toBeNull();
+});
+
+test("a server without feedback explains how to enable it in both views", async () => {
+  const missing = Response.json({ detail: "Not Found" }, { status: 404 });
+  server.answers["GET /api/feedback"] = missing;
+  server.answers["POST /api/feedback"] = missing;
+  vi.spyOn(screenshot, "captureView").mockResolvedValue(null);
+  await show();
+  openTab("Settings");
+  const hint = /Update the workbench server/;
+  await screen.findByText(hint);
+  fireEvent.click(screen.getByLabelText("Send feedback or report a bug"));
+  const form = within(await screen.findByRole("dialog", { name: "Send feedback" }));
+  fireEvent.change(form.getByLabelText("Details"), { target: { value: "Try this" } });
+  fireEvent.click(form.getByText("Send report"));
+  expect(await form.findByText(hint)).toBeTruthy();
+});

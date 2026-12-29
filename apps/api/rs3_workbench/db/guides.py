@@ -49,7 +49,7 @@ def save_guide(
 
 def load_guide(conn: sqlite3.Connection, quest: str) -> tuple[QuickGuide, datetime] | None:
     row = conn.execute(
-        "SELECT * FROM quest_quick_guides WHERE quest_page = ? AND parser_version = ?",
+        "SELECT * FROM quest_quick_guides WHERE quest_page = ? AND parser_version BETWEEN 1 AND ?",
         (quest, PARSER_VERSION),
     ).fetchone()
     if row is None:

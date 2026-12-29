@@ -2,6 +2,20 @@ import type { ReactNode } from "react";
 
 /** Drawn on a 24 × 24 grid with strokes only, so they take the size and colour of the text. */
 const SHAPES = {
+  image: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <circle cx="9" cy="9" r="1.5" />
+      <path d="m4 17 5-4 3 2 4-5 5 6" />
+    </>
+  ),
+  feedback: <path d="M6 4h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H9l-5 4v-5a3 3 0 0 1-1-2V7a3 3 0 0 1 3-3ZM8 9h8M8 13h5" />,
+  bug: (
+    <>
+      <rect x="7" y="6" width="10" height="15" rx="5" />
+      <path d="M7 11h10M12 12v9M9 6 7 3M15 6l2-3M7 10 3 8M7 14H2M7 17l-4 3M17 10l4-2M17 14h5M17 17l4 3" />
+    </>
+  ),
   scroll: (
     <>
       <path d="M8 21h11a2 2 0 0 0 2-2v-2H10v2a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v3h4" />

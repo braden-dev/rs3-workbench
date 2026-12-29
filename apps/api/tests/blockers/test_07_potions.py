@@ -127,10 +127,14 @@ def test_the_other_variant_claims_nothing(
     main = client.add_account("Main A")
     assert (look_up(main, "Test amulet (3)")["craft_vs_buy"] or {}).get("craft_gp") is None
 
-    serve_players(upstream, {"Mate A": player_payload({"crafting": 99})})
+    serve_players(
+        upstream,
+        {"Mate A": player_payload({"crafting": 99}), "Asker A": player_payload({"crafting": 5})},
+    )
     group = client.post("/groups", 201, name="Bois", mode="group_ironman")["id"]
     asker = client.add_account("Asker A", "group_ironman", group_id=group)
     mate = client.add_account("Mate A", "group_ironman", group_id=group)
+    asker.post(f"/accounts/{asker.account_id}/sync")
     mate.post(f"/accounts/{mate.account_id}/sync")
     assert look_up(asker, "Test amulet (4)")["teammate_can_craft"] is True
     assert look_up(asker, "Test amulet (3)")["teammate_can_craft"] is False

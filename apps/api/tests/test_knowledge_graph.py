@@ -1428,3 +1428,18 @@ def test_what_each_gives_is_true_of_every_one(
     model.calls(("get_quest_xp_rewards", {"skill": "Farming"}))
     model.says(answer)
     assert (answer in player.post("/ask", question="Quests?")["text"]) is is_kept
+
+
+def test_mining_level_survives_the_ore_to_mine_join() -> None:
+    from rs3_workbench.adapters.wiki_catalogues import _mines
+
+    page = {"page_name": "Drakolith rock"}
+    for level in (60, "60", [60]):
+        (mine,) = _mines(
+            {
+                "infobox_ore": [{**page, "ore": ["Drakolith"], "level": level}],
+                "infobox_mine_location": [{**page, "site": "Wilderness (level 14) volcano mine"}],
+                "resource_locations": [],
+            }
+        )
+        assert (mine["item_name"], mine["skill"], mine["level"]) == ("Drakolith", "Mining", 60)

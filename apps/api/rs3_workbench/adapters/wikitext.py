@@ -171,3 +171,74 @@ def plain_text(text: str) -> str:
     text = _EXTERNAL_LINK.sub(r"\1", _LINK.sub(label, text))
     text = _TAG.sub("", _BREAK.sub(" ", text)).replace("'''", "").replace("''", "")
     return re.sub(r"\s+([.,;:!?])", r"\1", " ".join(text.split()))
+
+
+# Gallery rows use the same options as file links, but neither the brackets nor the
+# namespace is compulsory. Keep the whole gallery on its checklist line.
+_GALLERY = re.compile(r"<gallery\b[^>]*>(.*?)</gallery\s*>", re.I | re.S)
+_FILE = re.compile(r"\[\[\s*(?:file|image)\s*:\s*((?:[^\[\]]|\[\[[^\[\]]*\]\])*)\]\]", re.I)
+_SIZE = re.compile(r"(\d{0,5})(?:x(\d{1,5}))?\s*px", re.I)
+_DECORATION = re.compile(r"\b(?:icons?|chatheads?|badges?)\b", re.I)
+_OPTIONS = {
+    "thumb",
+    "thumbnail",
+    "frame",
+    "framed",
+    "frameless",
+    "border",
+    "left",
+    "right",
+    "center",
+    "centre",
+    "none",
+    "upright",
+    "baseline",
+    "middle",
+    "top",
+    "bottom",
+    "text-top",
+}
+
+
+def expand_galleries(text: str) -> str:
+    def links_for(match: re.Match[str]) -> str:
+        links = []
+        for line in match[1].splitlines():
+            entry = re.sub(r"^(?:file|image)\s*:", "", line.strip(), flags=re.I)
+            if entry:
+                links.append(f"[[File:{entry}]]")
+        return " ".join(links)
+
+    return _GALLERY.sub(links_for, text)
+
+
+def take_images(text: str) -> tuple[str, list[tuple[str, str]]]:
+    """Remove embedded files, keeping only reference pictures and plain captions."""
+    images: list[tuple[str, str]] = []
+
+    def collect(match: re.Match[str]) -> str:
+        file, *options = (part.strip() for part in split_top_level(match[1], "|"))
+        if (
+            len(file) > 255
+            or not re.fullmatch(
+                r"[^\x00-\x1f\x7f/\\:#?%<>|{}\[\]]+\.(?:png|jpe?g|gif|webp|svg)", file, re.I
+            )
+            or _DECORATION.search(file.replace("_", " "))
+        ):
+            return ""
+        caption = ""
+        linked = sized = False
+        for part in options:
+            if size := _SIZE.fullmatch(part):
+                if int(size[1] or size[2] or 0) <= 32:
+                    return ""
+                sized = True
+            elif _NAMED_ARG.match(part):
+                linked |= part.partition("=")[0].strip().casefold() == "link"
+            elif part.casefold() not in _OPTIONS:
+                caption = plain_text(part)[:300]
+        if not linked or sized or caption:
+            images.append((file, caption))
+        return ""
+
+    return _FILE.sub(collect, text), images

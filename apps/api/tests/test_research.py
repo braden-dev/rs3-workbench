@@ -682,13 +682,11 @@ def test_a_quest_without_a_saved_guide_is_still_known(
     assert (card["title"], card["kind"]) == (f"Quest: {QUEST}", "quest")
     assert card["facts"][:3] == [
         "Quest status: Not started",
-        "RuneMetrics eligibility: not yet eligible to start (missing prerequisites)",
+        "Quest eligibility: not yet eligible to start (missing skill or quest prerequisites)",
         "1 quest point",  # as the wiki's list has it, which goes before Jagex's
     ]
     assert "section Overview" in card["facts"][-1]
-    assert quest(braids, model, "Plague City")["facts"][1] == (
-        "RuneMetrics eligibility: eligible to start"
-    )
+    assert quest(braids, model, "Plague City")["facts"][1] == ("Quest eligibility: ready to start")
     started = quest(braids, model, "Hearts of Sanguine")["facts"]
     assert started[0] == "Quest status: In progress"
     completed = quest(braids, model, "Visions of Havenhythe")["facts"]
@@ -717,8 +715,8 @@ def test_a_quest_with_a_guide_says_how_far_it_is(
     facts = quest(player, model, "Plague's End")["facts"]
     assert facts[0] == "Quest status: Not started"
     assert (
-        "Requirement (unmet): RuneMetrics eligibility: not yet eligible to start "
-        "(missing prerequisites)" in facts
+        "Requirement (unmet): Quest eligibility: not yet eligible to start "
+        "(missing skill or quest prerequisites)" in facts
     )
     assert "Requirement (unmet): 75 Mining (this character has 60 Mining)" in facts
     assert not any("Jagex says" in fact for fact in facts)
@@ -1031,7 +1029,7 @@ def test_how_to_train_farming_and_whether_amberfell_is_open(
     )
     assert kept_whole(message, says)
     assert "Plague City" not in json.dumps(message["cards"])
-    assert "not yet eligible to start (missing prerequisites)" in told[3]
+    assert "not yet eligible to start (missing skill or quest prerequisites)" in told[3]
     assert "Jagex says" not in json.dumps(message)
 
     says = (

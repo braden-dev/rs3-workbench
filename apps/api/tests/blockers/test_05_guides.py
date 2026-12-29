@@ -206,3 +206,18 @@ def test_an_unchanged_list_keeps_repeated_steps(quester: Client, guide: GuideWik
     report = refresh(quester, run)
     assert report["applied"] is True
     assert [s["checked"] for s in report["run"]["steps"]] == [True, False, False]
+
+
+def test_v1_guide_survives_offline_and_reparses_on_next_launch(
+    quester: Client, guide: GuideWiki, upstream: FakeUpstream
+) -> None:
+    guide.says("Old step.")
+    launch(quester)
+    with quester.http.app.state.services.knowledge.write() as conn:
+        conn.execute("UPDATE quest_quick_guides SET parser_version=1")
+    del upstream.handlers["runescape.wiki"]
+    assert launch(quester.add_account("Offline"))["steps"][0]["title"] == "Old step."
+    upstream.handlers["runescape.wiki"] = guide.answer
+    guide.says("New step. [[File:Map.png]]")
+    step = launch(quester.add_account("Online"))["steps"][0]
+    assert step["detail"]["images"][0]["file"] == "Map.png"

@@ -108,6 +108,8 @@ class EvidenceFinder:
 
     def _mentions(self, question: str) -> list[EntityRef]:
         """Names of known things in the question, longest first, without overlaps."""
+        # "Light" can itself be an item. A category isn't a request for that item.
+        question = re.sub(r"\blight[ -]+sources?\b", " / ", question, flags=re.I)
         words = re.findall(r"[\w'’()+-]+", question)
         found: dict[str, EntityRef] = {}
         used: set[int] = set()

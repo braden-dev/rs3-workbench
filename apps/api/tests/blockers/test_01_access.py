@@ -69,7 +69,14 @@ def people(server: Client) -> People:
 def test_nobody_gets_in_without_proving_who_they_are(server: Client) -> None:
     server.get("/health")  # the only thing that answers strangers
     for client in (server, server.with_token("guess"), server.with_token("")):
-        for path in ("/accounts", "/session", "/llm/status", "/sync/status", "/runs"):
+        for path in (
+            "/accounts",
+            "/session",
+            "/llm/status",
+            "/sync/status",
+            "/runs",
+            "/wiki/search",
+        ):
             assert client.get(path, 401)["error"]["code"] == "unauthenticated"
         client.post("/accounts", 401, rsn="Mine", account_mode="main", is_members=True)
     # A header naming somebody means nothing unless that has been set up.

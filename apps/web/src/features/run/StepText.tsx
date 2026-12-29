@@ -1,6 +1,16 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import type { RunStep } from "../../api/client";
 import { useWorkspace } from "../../state/workspace";
+import { Modal } from "../../ui/Modal";
+import { WikiLink } from "../wiki/WikiLink";
+import { wikiUrl } from "../wiki/links";
+
+interface ReferenceImage {
+  file: string;
+  caption: string;
+  url: string;
+  thumb_url: string;
+}
 
 interface DialogueChoice {
   option?: number;
@@ -12,6 +22,7 @@ interface Link {
 }
 /** What the guide parser puts in a step; plain runs have none of it. */
 interface StepDetail {
+  images?: ReferenceImage[];
   dialogue?: DialogueChoice[];
   links?: Link[];
   indent?: number;
@@ -28,6 +39,7 @@ export function StepText({ step, isProminent }: { step: RunStep; isProminent?: b
       <p className={isProminent ? "step-title step-title-prominent" : "step-title"}>
         <Linked text={step.title} links={links} />
       </p>
+      {isProminent && <StepImages images={stepImages(step)} />}
       {dialogue.length > 0 && (
         <ol className="dialogue" aria-label="Chat options">
           {dialogue.map((choice, index) => (
@@ -68,5 +80,52 @@ function Linked({ text, links }: { text: string; links: Link[] }) {
       {parts}
       {rest}
     </>
+  );
+}
+
+// A server can be untrusted. Build both addresses locally from a single filename.
+export function stepImages(step: RunStep): ReferenceImage[] {
+  const { images } = stepDetail(step);
+  if (!Array.isArray(images)) return [];
+  return images.slice(0, 12).flatMap((image) => {
+    const file = image?.file;
+    if (typeof file !== "string" || file.length > 255 || /[\ud800-\udfff]/u.test(file) ||
+        !/^[^\x00-\x1f\x7f/\\:#?%<>|{}\[\]]+\.(png|jpe?g|gif|webp|svg)$/iu.test(file)) return [];
+    const name = encodeURIComponent(file).replace(/[!'()*]/g, (ch) =>
+      "%" + ch.charCodeAt(0).toString(16).toUpperCase(),
+    );
+    const url = "https://runescape.wiki/w/Special:FilePath/" + name;
+    const caption = typeof image.caption === "string" ? image.caption.slice(0, 300) : "";
+    return [{ file, caption, url, thumb_url: url + "?width=640" }];
+  });
+}
+
+function StepImages({ images }: { images: ReferenceImage[] }) {
+  const [shown, setShown] = useState<ReferenceImage | null>(null);
+  if (!images.length) return null;
+  const close = () => setShown(null);
+  return (
+    <div className="step-images">
+      {images.map((image) => (
+        <button key={image.file} type="button" onClick={() => setShown(image)}
+          aria-label={`Enlarge ${image.caption || image.file}`}>
+          <img src={image.thumb_url} alt={image.caption || image.file} />
+          {image.caption && <small>{image.caption}</small>}
+        </button>
+      ))}
+      {shown && (
+        <Modal title="Step reference" className="step-lightbox" onClose={close}>
+          <div className="step-full-image">
+            <img src={shown.url} alt={shown.caption || shown.file} />
+          </div>
+          <footer>
+            {shown.caption && <p>{shown.caption}</p>}
+            <span onClick={close}>
+              <WikiLink url={wikiUrl("File:" + shown.file)}>View file on the wiki</WikiLink>
+            </span>
+          </footer>
+        </Modal>
+      )}
+    </div>
   );
 }

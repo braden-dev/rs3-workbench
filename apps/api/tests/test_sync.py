@@ -238,3 +238,24 @@ async def test_client_paces_and_honours_retry_after() -> None:
     assert await client.get_json("https://example.org/x") == 1
     assert 7 in slept
     assert any(0 < seconds <= 1 for seconds in slept)
+
+
+async def test_older_guide_parser_is_refreshed_without_an_edit(
+    sync: WikiSync, knowledge: Database, wiki: FakeWiki, clock: FakeClock
+) -> None:
+    hold_guides(knowledge, wiki, clock)
+    await sync.run_incremental()
+    with knowledge.write() as conn:
+        conn.execute("UPDATE quest_quick_guides SET parser_version=1 WHERE quest_page=?", (GUIDE,))
+        assert load_guide(conn, GUIDE)[0].parser_version == 1
+    title = f"{GUIDE}/Quick guide"
+    wiki.pages[title] = (
+        wiki.pages[title][0],
+        GUIDE_TEXT.replace("step.", "step. [[File:Map.png]]"),
+    )
+    clock.advance(hours=1)
+    assert (await sync.run_incremental()).guides_refreshed == [GUIDE]
+    with knowledge.read() as conn:
+        guide, _ = load_guide(conn, GUIDE)
+        assert guide.parser_version == 2
+        assert guide.steps[-1].detail["images"][0]["file"] == "Map.png"

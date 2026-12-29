@@ -5,7 +5,7 @@ import { useAccount } from "../../state/account";
 import { useWorkspace } from "../../state/workspace";
 import { Empty, Pending } from "../../ui/bits";
 import { Icon } from "../../ui/icons";
-import { QuestRow } from "./QuestRow";
+import { QuestRow, ReplayOptions } from "./QuestRow";
 import { QuestStats } from "./QuestStats";
 import { SubquestPicker } from "./SubquestPicker";
 import {
@@ -32,6 +32,7 @@ const NO_QUESTS: Quest[] = [];
 /** Every quest there is, to find the next one in and start it. */
 export function Launcher({ parent, onDone }: Props) {
   const query = useAccountParam();
+  const [replay, setReplay] = useState<string | null>(null);
   const { questView: view, changeQuestView: change } = useWorkspace();
   const [asDetour, setAsDetour] = useState(false);
   // The last one asked for that turned out to have only subquests, by the name it was asked by.
@@ -76,6 +77,7 @@ export function Launcher({ parent, onDone }: Props) {
   const isBusy = launch.isPending || startPlain.isPending;
   const title = view.text.trim();
   const start = (quest: string) => {
+    setReplay(null);
     setOpened(null);
     // Opening what is open already is how it is closed.
     if (quest !== opened?.quest) launch.mutate(quest);
@@ -169,9 +171,23 @@ export function Launcher({ parent, onDone }: Props) {
                 key={quest.page}
                 quest={quest}
                 isDisabled={isBusy}
-                onStart={() => start(quest.page)}
+                onStart={() => {
+                  if (quest.progress !== "COMPLETED" || opened?.quest === quest.page) {
+                    start(quest.page);
+                  } else {
+                    setOpened(null);
+                    setReplay(replay === quest.page ? null : quest.page);
+                  }
+                }}
               >
-                {quest.page === opened?.quest && picker}
+                {quest.page === opened?.quest ? picker : quest.page === replay && quest.progress === "COMPLETED" && (
+                  <ReplayOptions
+                    page={quest.page}
+                    isDisabled={isBusy}
+                    onStart={() => start(quest.page)}
+                    onClose={() => setReplay(null)}
+                  />
+                )}
               </QuestRow>
             ))}
           </ul>

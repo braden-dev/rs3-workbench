@@ -1,3 +1,5 @@
+import { AboutChangelog } from "../changelog/Changelog";
+import { FeedbackInbox } from "../feedback/Inbox";
 import { ConnectionSettings } from "../../desktop/ConnectionSettings";
 import { useSession } from "../../state/session";
 import { AccountSettings } from "./AccountSettings";
@@ -16,6 +18,8 @@ export function SettingsTab() {
       <AssistantSettings />
       {is_admin && <ProviderSettings />}
       <WikiSettings />
+      <AboutChangelog />
+      <FeedbackInbox />
     </>
   );
 }

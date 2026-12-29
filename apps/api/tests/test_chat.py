@@ -1018,7 +1018,7 @@ async def test_silence_is_broken_now_and_then(
 # --------------------------------------------------------------------------- upgrading
 
 
-@pytest.mark.parametrize("version", [1, 2])
+@pytest.mark.parametrize("version", [1, 2, 3, 4])
 def test_an_older_workspace_gets_the_tables_and_keeps_everything(
     tmp_path: Path, boot: Callable[..., Client], version: int
 ) -> None:
@@ -1048,9 +1048,10 @@ def test_an_older_workspace_gets_the_tables_and_keeps_everything(
     assert player.get("/runs/r")["steps_checked"] == 1
     assert [i["quantity"] for i in player.get("/wishlist")] == [3]
     assert player.get("/chat/threads") == []
+    assert player.get("/feedback") == {"open_count": 0, "reports": []}
     thread = chat(player, "Hello?", run_id="r")[0]["thread"]["id"]
     assert player.get(f"/chat/threads/{thread}")["thread"]["run_id"] == "r"
-    (backup,) = (tmp_path / "data" / "backups").glob("*-pre-v3-*.db")
+    (backup,) = (tmp_path / "data" / "backups").glob("*-pre-v5-*.db")
     with contextlib.closing(sqlite3.connect(backup)) as copy:
         assert copy.execute("SELECT count(*) FROM accounts").fetchone() == (1,)
 

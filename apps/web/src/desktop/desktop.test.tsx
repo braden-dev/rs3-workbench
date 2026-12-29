@@ -132,6 +132,7 @@ const commands = {
     if (pathname === "/api/groups") return json([]);
     if (pathname === "/api/session") return json({ principal_id: principal, is_admin: true });
     if (pathname === "/api/accounts") {
+      if (!character) return json([]);
       return json([{ id: `id-${character}`, rsn: character, account_mode: "main" }]);
     }
     if (pathname === "/api/runs") {
@@ -584,4 +585,12 @@ test("the connection in the top bar leads to its settings", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Local" }));
   expect(screen.getByRole("button", { name: "Settings" }).getAttribute("aria-current")).toBe("page");
   expect(screen.getAllByRole("heading", { level: 2 })[0]?.textContent).toBe("Desktop & Connection");
+});
+
+test("a new desktop can connect to a home server before adding a character", async () => {
+  app.workbenches.local!.character = "";
+  await show(<App />);
+  await screen.findByText(/Add a character to start/);
+  expect(screen.getByRole("heading", { name: "Desktop & Connection" })).toBeTruthy();
+  expect(screen.getByRole("radio", { name: "Connect to server" })).toBeTruthy();
 });

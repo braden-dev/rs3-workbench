@@ -199,7 +199,7 @@ def test_linked_group_shows_teammate_capability(
     smith.post(f"/accounts/{smith.account_id}/sync")
 
     result = sources(linked, "Rune bar")
-    assert result["teammate_can_craft"] is True
+    assert result["teammate_can_craft"] is False
     craft = route_of(result, "craft")
     assert [(m["rsn"], m["status"]) for m in craft["teammates"]] == [("Smith A", "met")]
     # Being able to is not the same as having delivered: this account's own status is unchanged.
@@ -359,3 +359,58 @@ def test_every_gathering_place_can_be_travelled_to(client: Client) -> None:
     player = client.add_account("Iron A", "ironman")
     places = {place for locations in listed.values() for place in locations}
     assert [p for p in sorted(places) if not player.get("/travel", q=p)] == []
+
+
+@pytest.mark.parametrize("mode", ALL_MODES)
+def test_safe_drakolith_first_even_when_the_wilderness_sorts_first(
+    client: Client, mode: str
+) -> None:
+    with client.http.app.state.services.knowledge.write() as conn:
+        conn.execute("""INSERT INTO resource_nodes
+            (source_page,item_name,item_key,location,skill,level,league_region,is_inside,map_id,plane)
+            VALUES ('Drakolith rock','Drakolith','drakolith','Wilderness (level 14) volcano mine',
+                    'Mining',60,'Wilderness',1,28,0)""")
+    root = sources(client.add_account("Miner", mode), "Drakolith")["root"]
+    safe, wild = [route for route in root["routes"] if route["method"] == "gather"]
+    assert safe["locations"][0].startswith("Tai Bwo Wannai")
+    assert wild["risk"]["level"] == "dangerous"
+    assert wild["risk"]["warn"] is (mode == "hardcore_ironman")
+    assert all(
+        any(r["label"] == "60 Mining" for r in route["requirements"]) for route in (safe, wild)
+    )
+
+
+@pytest.mark.parametrize(("level", "locked"), [(59, True), (60, False)])
+def test_drakolith_teammate_only_for_missing_unlocks(
+    client: Client, upstream: FakeUpstream, tmp_path: Path, level: int, locked: bool
+) -> None:
+    recipe = {
+        "outputs": [{"page": "Drakolith", "name": "Drakolith", "quantity": "1"}],
+        "skills": [{"name": "Divination", "level": "60"}],
+        "materials": [{"name": "Test energy", "quantity": "1"}],
+    }
+    snapshot = tmp_path / "transmutation.json"
+    snapshot.write_text(
+        json.dumps({"recipe": [{"page_name": "Drakolith", "production_json": json.dumps(recipe)}]})
+    )
+    import_snapshot(client.http.app.state.services.knowledge, snapshot, origin="test")
+    group = _group(client, "group_ironman")
+    serve_players(
+        upstream,
+        {
+            "Miner": player_payload({"mining": level, "divination": level}),
+            "Mate": player_payload({"mining": 93, "divination": 83}),
+        },
+    )
+    miner = client.add_account("Miner", "group_ironman", group_id=group)
+    mate = client.add_account("Mate", "group_ironman", group_id=group)
+    for player in (miner, mate):
+        player.post(f"/accounts/{player.account_id}/sync")
+    result = sources(miner, "Drakolith")
+    assert result["teammate_can_craft"] is locked
+    for method, skill in [("gather", "Mining"), ("craft", "Divination")]:
+        route = route_of(result, method)
+        assert (route in result["root"]["blocked_routes"]) is locked
+        assert route["blocked_by"] == ([f"60 {skill} (you have 59)"] if locked else [])
+        if locked:
+            assert [m["rsn"] for m in route["teammates"]] == ["Mate"]

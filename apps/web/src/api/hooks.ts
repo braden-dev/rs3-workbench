@@ -52,9 +52,10 @@ export function useRun(runId: string | null) {
 }
 
 /** The whole catalogue, fetched once: whatever changes it also drops it from the cache. */
-export function useQuests() {
+export function useQuests(enabled = true) {
   const query = useAccountParam();
   return useQuery({
+    enabled,
     queryKey: accountKey(query.account_id, "quests"),
     queryFn: () => data(api.GET("/api/quests", { params: { query } })),
     staleTime: 10 * 60_000,
@@ -81,6 +82,7 @@ function isNewer(one: WikiArticle, other: WikiArticle) {
 export function useWikiArticle(title: string) {
   const client = useQueryClient();
   return useQuery({
+    enabled: title !== "",
     queryKey: ["wiki", title],
     queryFn: async () => {
       const article = await data(api.GET("/api/wiki/page", { params: { query: { title } } }));

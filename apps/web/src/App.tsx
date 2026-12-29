@@ -1,3 +1,6 @@
+import { AboutChangelog } from "./features/changelog/Changelog";
+import { FeedbackButton } from "./features/feedback/Feedback";
+import { FeedbackInbox } from "./features/feedback/Inbox";
 import { useRefreshAfterWikiSync } from "./api/hooks";
 import { ConnectionSettings } from "./desktop/ConnectionSettings";
 import { AccountForm } from "./features/settings/AccountForm";
@@ -40,24 +43,28 @@ export function App() {
 
 function Welcome() {
   const { principal_id, is_admin } = useSession();
-  if (!is_admin) {
-    return (
-      <main className="welcome">
-        <h1>RS3 Workbench</h1>
-        <p>
-          You&rsquo;re signed in as {principal_id}, but none of your characters are here yet. Ask
-          whoever runs this server to add them.
-        </p>
-        <ConnectionSettings />
-      </main>
-    );
-  }
   return (
     <main className="welcome">
-      <h1>RS3 Workbench</h1>
-      <p>Add a character to start. Everything here adapts to what that account can do.</p>
-      <AccountForm />
+      <header className="panel-head">
+        <h1>RS3 Workbench</h1>
+        <FeedbackButton tab="welcome" />
+      </header>
+      {is_admin ? (
+        <>
+          <p>Add a character to start. Everything here adapts to what that account can do.</p>
+          <AccountForm />
+        </>
+      ) : (
+        <>
+          <p>
+            You&rsquo;re signed in as {principal_id}, but none of your characters are here yet. Ask
+            whoever runs this server to add them.
+          </p>
+        </>
+      )}
       <ConnectionSettings />
+      <AboutChangelog />
+      <FeedbackInbox />
     </main>
   );
 }

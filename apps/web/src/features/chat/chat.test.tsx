@@ -899,3 +899,14 @@ test("an item leads only if the answer rests on it", () => {
   expect(ids({ ...base, cited: [], text: "" })).toEqual([["E1", "E2", "E4"], []]);
   expect(withoutCitations("One [E1], two [E2, E3].")).toBe("One, two.");
 });
+
+test.each([["grow", "Farming"], ["gather", "Mining"]])(
+  "a teammate can %s it even when the best personal route is a shop", async (action, skill) => {
+    await show();
+    await ask("Can a teammate help?");
+    const teammates = [{ ...ITEM.ui_data.teammates[0], action, summary: "93 " + skill }];
+    const found = { ...ITEM, ui_data: { ...ITEM.ui_data, teammates } };
+    await tell(begun(), ...cards(found), done("Yes [E2].", { cards: [found], cited: ["E2"] }));
+    expect(within(chat()).getByText(`Zulu can ${action} it (93 ${skill})`)).toBeTruthy();
+  },
+);

@@ -6,6 +6,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from hashlib import sha256
 from typing import Any, TypeGuard
+from urllib.parse import quote
 
 from pydantic import BaseModel, Field
 
@@ -17,7 +18,7 @@ from rs3_workbench.core.steps import DialogueChoice, ItemNeed, StepDraft
 from rs3_workbench.errors import NotFoundError, UpstreamError
 
 # Bump when parsing changes enough that cached guides should be rebuilt.
-PARSER_VERSION = 1
+PARSER_VERSION = 2
 QUICK_GUIDE_SUFFIX = "/Quick guide"
 MAX_TITLES_PER_REQUEST = 50
 MAX_EXTRACT_CHARS = 8000
@@ -169,12 +170,22 @@ def parse_quick_guide(
 
         entry = GuideSection(title=title)
         section_steps: list[StepDraft] = []
-        for _, _, template in wikitext.iter_templates(section.body):
+        body = wikitext.expand_galleries(section.body)
+        end_of_list = None
+        for start, end, template in wikitext.iter_templates(body):
+            if end_of_list is not None:
+                _following_images(section_steps[-1], body[end_of_list:start])
+                end_of_list = None
             if template.key == "needed":
                 entry.items += parse_item_list(", ".join(template.positional))
                 entry.recommended += parse_item_list(template.named.get("recommended", ""))
-            elif template.key == "checklist":
-                section_steps += _parse_checklist(template.raw_body, title)
+            elif template.key == "checklist" and (
+                parsed_steps := _parse_checklist(template.raw_body, title)
+            ):
+                section_steps += parsed_steps
+                end_of_list = end
+        if end_of_list is not None:
+            _following_images(section_steps[-1], body[end_of_list:])
         if section_steps or entry.items:
             sections.append(entry)
             steps += section_steps
@@ -237,18 +248,46 @@ def parse_subquests(quest_page: str, guide: PageSource) -> list[SubquestLink]:
     ]
 
 
+def _attach_images(step: StepDraft, images: list[tuple[str, str]]) -> None:
+    for file, caption in images:
+        saved = step.detail.setdefault("images", [])
+        if len(saved) >= 12:
+            break
+        if any(image["file"] == file for image in saved):
+            continue
+        url = "https://runescape.wiki/w/Special:FilePath/" + quote(file, safe="")
+        saved.append(
+            {"file": file, "url": url, "thumb_url": url + "?width=640", "caption": caption}
+        )
+
+
+def _following_images(step: StepDraft, body: str) -> None:
+    """Pictures just after the closing braces also belong to the last instruction."""
+    for line in wikitext.split_top_level(body, "\n"):
+        rest, images = wikitext.take_images(line)
+        if wikitext.plain_text(rest).strip("*#: "):
+            break
+        _attach_images(step, images)
+
+
 def _parse_checklist(body: str, section: str) -> list[StepDraft]:
-    steps = []
+    steps: list[StepDraft] = []
+    previous = None
     # Chat templates span lines, so only newlines outside templates separate steps.
     for line in wikitext.split_top_level(body, "\n"):
-        match = _LIST_ITEM.match(line.strip())
-        if not match:
-            continue
-        markers, content = match.groups()
-        dialogue = _parse_dialogue(content)
+        rest, images = wikitext.take_images(line)
+        match = _LIST_ITEM.match(rest.strip())
+        content = match[2] if match else rest
         title = wikitext.plain_text(content)
         if not title:
+            if previous:
+                _attach_images(previous, images)
             continue
+        if not match:
+            previous = None
+            continue
+        markers = match[1]
+        dialogue = _parse_dialogue(content)
         detail: dict[str, Any] = {}
         if len(markers) > 1:
             detail["indent"] = len(markers) - 1
@@ -258,7 +297,9 @@ def _parse_checklist(body: str, section: str) -> list[StepDraft]:
             detail["dialogue"] = [choice.model_dump(exclude_none=True) for choice in dialogue]
         if linked := wikitext.links(content):
             detail["links"] = [{"page": page, "label": label} for page, label in linked]
-        steps.append(StepDraft(section=section, title=title, detail=detail))
+        previous = StepDraft(section=section, title=title, detail=detail)
+        _attach_images(previous, images)
+        steps.append(previous)
     return steps
 
 
@@ -366,12 +407,12 @@ def parse_rendered(payload: dict[str, Any]) -> RenderedPage:
     )
 
 
-def parse_search(payload: dict[str, Any]) -> list[SearchHit]:
+def parse_search(payload: dict[str, Any], limit: int = MAX_SEARCH_HITS) -> list[SearchHit]:
     """The answer to ``list=search``, the best first, and no more than were asked for."""
     try:
         return [
             SearchHit(title=hit["title"], snippet=_snippet(hit.get("snippet") or ""))
-            for hit in payload["query"]["search"][:MAX_SEARCH_HITS]
+            for hit in payload["query"]["search"][:limit]
         ]
     except (KeyError, TypeError, ValueError) as exc:
         raise UpstreamError("The wiki sent search results that can't be read") from exc
@@ -547,7 +588,7 @@ class WikiPages:
             raise
         return await asyncio.to_thread(parse_rendered, payload)
 
-    async def search(self, query: str) -> list[SearchHit]:
+    async def search(self, query: str, limit: int = MAX_SEARCH_HITS) -> list[SearchHit]:
         """Articles with these words in them, wherever they are. One request."""
         payload = await self._client.wiki(
             {
@@ -555,11 +596,11 @@ class WikiPages:
                 "list": "search",
                 "srsearch": query,
                 "srnamespace": 0,
-                "srlimit": MAX_SEARCH_HITS,
+                "srlimit": limit,
                 "srprop": "snippet|titlesnippet",
             }
         )
-        return parse_search(payload)
+        return parse_search(payload, limit)
 
 
 def _exists(page: dict[str, Any] | None, what: str) -> TypeGuard[dict[str, Any]]:

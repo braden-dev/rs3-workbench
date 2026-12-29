@@ -62,8 +62,9 @@ class Client:
 
     def request(self, method: str, path: str, status: int = 200, **kwargs: Any) -> Any:
         params = {"account_id": self.account_id, **kwargs.pop("params", {})}
+        headers = {**self.headers, **kwargs.pop("headers", {})}
         response = self.http.request(
-            method, f"/api{path}", params=params, headers=self.headers, **kwargs
+            method, f"/api{path}", params=params, headers=headers, **kwargs
         )
         assert response.status_code == status, response.text
         return response.json() if response.content else None

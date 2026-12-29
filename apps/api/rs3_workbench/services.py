@@ -18,6 +18,7 @@ from rs3_workbench.config import Settings
 from rs3_workbench.core.accounts import AccountStore
 from rs3_workbench.core.acquisition import AcquisitionResolver
 from rs3_workbench.core.entities import EntityResolver
+from rs3_workbench.core.feedback import FeedbackStore
 from rs3_workbench.core.places import PlaceResolver
 from rs3_workbench.core.prices import PriceService
 from rs3_workbench.core.runs import RunEngine
@@ -56,6 +57,7 @@ class Services:
     workspace: Database
     upstream: PoliteClient
     accounts: AccountStore
+    feedback: FeedbackStore
     runs: RunEngine
     entities: EntityResolver
     travel: TravelResolver
@@ -160,6 +162,7 @@ def build_services(
         workspace=workspace,
         upstream=upstream,
         accounts=AccountStore(workspace, clock, known_quest_ids),
+        feedback=FeedbackStore(workspace, settings.data_dir / "feedback", clock),
         runs=runs,
         entities=entities,
         travel=travel,

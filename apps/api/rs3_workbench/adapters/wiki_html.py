@@ -81,7 +81,7 @@ _OTHER_SCHEME = re.compile(
 )
 # What MediaWiki never has in a title, and characters that would only make it look like another.
 _NOT_IN_TITLE = re.compile(
-    r"[\x00-\x1f\x7f-\x9f<>\[\]|{}\\\ufffd\u200b-\u200f\u2028-\u202e\u2060-\u2069]"
+    r"[\x00-\x1f\x7f-\x9f<>\[\]|{}\\\ud800-\udfff\ufffd\u200b-\u200f\u2028-\u202e\u2060-\u2069]"
     r"|%[0-9a-fA-F]{2}"
 )
 _MAX_TITLE_BYTES = 255

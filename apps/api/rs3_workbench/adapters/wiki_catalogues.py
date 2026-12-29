@@ -259,7 +259,10 @@ def _mines(sources: Sources) -> Iterator[Row]:
     ores: dict[str, dict[str, int | None]] = {}
     for row in sources["infobox_ore"]:
         found = ores.setdefault(row["page_name"], {})
-        level = _int(row.get("level"))
+        # Some bucket fields arrive as a list even for a single value. Do not
+        # guess how multiple different levels map to multiple ores.
+        value = row.get("level")
+        level = _int(value[0] if isinstance(value, list) and len(value) == 1 else value)
         for ore in _texts(row.get("ore")):
             if ore.casefold() in _NOTHING:
                 continue

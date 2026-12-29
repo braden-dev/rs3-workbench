@@ -44,6 +44,7 @@ import {
   type WikiTabs,
 } from "./tabs";
 import { watchTables } from "./tables";
+import { WikiSearch } from "./WikiSearch";
 import { WikiReaderContext } from "./WikiLink";
 import { tabId, WikiTabStrip } from "./WikiTabStrip";
 import "./wiki.css";
@@ -90,7 +91,7 @@ export function WikiReaderProvider({ children }: { children: ReactNode }) {
   const hadFocus = useRef(false);
   const opener = useRef<Element | null>(null);
   const active = activeTab(state);
-  const isOpen = isWikiShown && active !== undefined;
+  const isOpen = isWikiShown;
   const isModal = isOpen && isNarrow;
   const isFull = state.tabs.length >= MAX_TABS;
 
@@ -117,7 +118,8 @@ export function WikiReaderProvider({ children }: { children: ReactNode }) {
   // Given back when it goes, unless it is being used elsewhere by then.
   useEffect(() => {
     if (!isOpen) return;
-    panel.current?.focus({ preventScroll: true });
+    const search = panel.current?.querySelector<HTMLElement>(".wiki-search input");
+    (panel.current?.querySelector(".wiki-home") ? search : panel.current)?.focus({ preventScroll: true });
     return () => {
       const names = [".wiki-reopen", ".aside-toggle", ".aside-restore"];
       const others = names.map((name) => document.querySelector(name));
@@ -160,17 +162,19 @@ export function WikiReaderProvider({ children }: { children: ReactNode }) {
 /** The open articles, of which one is on screen. */
 export function WikiReader({ isModal = false }: { isModal?: boolean }) {
   const { active } = useWiki();
-  return active ? <Reader tab={active} isModal={isModal} /> : null;
+  return <Reader tab={active} isModal={isModal} />;
 }
 
-function Reader({ tab, isModal }: { tab: WikiTab; isModal: boolean }) {
+const HOME: Place = { page: "" };
+
+function Reader({ tab, isModal }: { tab: WikiTab | undefined; isModal: boolean }) {
   const { tabs, activeId, change, read, hide, showAside, panel, hadFocus, scrolledTo } = useWiki();
   const [isAssistantOn] = useAssistant();
-  const place = placeOf(tab);
+  const place = tab ? placeOf(tab) : HOME;
   const { data: article, error, refetch } = useWikiArticle(place.page);
   const panelId = useId();
   const scroller = useRef<HTMLDivElement>(null);
-  const title = article?.title ?? place.page;
+  const title = tab ? article?.title ?? place.page : "RuneScape Wiki";
   const hasStrip = tabs.length > 1;
   // By place, so that it is closed again wherever one goes from here.
   const [listedPlace, setListedPlace] = useState<Place | null>(null);
@@ -208,6 +212,7 @@ function Reader({ tab, isModal }: { tab: WikiTab; isModal: boolean }) {
       if (event.key !== "Escape") return;
       // Beside the work, it is only meant for this when it comes from here.
       if (!isModal && !panel.current?.contains(document.activeElement)) return;
+      if (document.activeElement?.closest(".wiki-search")?.querySelector(".wiki-results")) return;
       event.stopPropagation();
       if (!isListOpen) return hide();
       // Before the entry that has it is gone, or the next Escape wouldn't come from here.
@@ -260,6 +265,7 @@ function Reader({ tab, isModal }: { tab: WikiTab; isModal: boolean }) {
     [read, holdFocus],
   );
   const move = (by: number) => {
+    if (!tab) return;
     if (!tab.places[tab.index + 2 * by]) holdFocus(); // nor can a button that is off keep it
     change({ type: "move", by });
   };
@@ -269,7 +275,7 @@ function Reader({ tab, isModal }: { tab: WikiTab; isModal: boolean }) {
       tabIndex={-1}
       role={isModal ? "dialog" : "region"}
       aria-modal={isModal || undefined}
-      aria-label={`${title}, on the RuneScape Wiki`}
+      aria-label={tab ? `${title}, on the RuneScape Wiki` : title}
       className={isModal ? "wiki-reader wiki-reader-modal" : "wiki-reader"}
     >
       {hasStrip && (
@@ -287,7 +293,7 @@ function Reader({ tab, isModal }: { tab: WikiTab; isModal: boolean }) {
           className="icon-button quiet"
           aria-label="Back"
           title="Back"
-          disabled={tab.index === 0}
+          disabled={!tab || tab.index === 0}
           onClick={() => move(-1)}
         >
           <Icon name="arrow-left" />
@@ -297,7 +303,7 @@ function Reader({ tab, isModal }: { tab: WikiTab; isModal: boolean }) {
           className="icon-button quiet"
           aria-label="Forward"
           title="Forward"
-          disabled={tab.index === tab.places.length - 1}
+          disabled={!tab || tab.index === tab.places.length - 1}
           onClick={() => move(1)}
         >
           <Icon name="arrow-right" />
@@ -315,7 +321,7 @@ function Reader({ tab, isModal }: { tab: WikiTab; isModal: boolean }) {
             <span className="wiki-bar-label">Contents</span>
           </button>
         )}
-        <LiveLink url={wikiUrl(article?.page ?? place.page, place.anchor)} />
+        {tab && <LiveLink url={wikiUrl(article?.page ?? place.page, place.anchor)} />}
         <button
           type="button"
           className="wiki-to-aside"
@@ -330,7 +336,7 @@ function Reader({ tab, isModal }: { tab: WikiTab; isModal: boolean }) {
           className="icon-button quiet"
           aria-label="Close the wiki"
           title={hasStrip ? "Close all tabs" : "Close"}
-          onClick={() => change({ type: "close-all" })}
+          onClick={() => { change({ type: "close-all" }); hide(); }}
         >
           <Icon name="x" />
         </button>
@@ -346,14 +352,17 @@ function Reader({ tab, isModal }: { tab: WikiTab; isModal: boolean }) {
           />
         )}
       </header>
+      <WikiSearch key={`${tab?.id}:${place.page}`} onRead={follow} />
       <div
         ref={scroller}
         id={panelId}
         role={hasStrip ? "tabpanel" : undefined}
-        aria-labelledby={hasStrip ? tabId(panelId, tab.id) : undefined}
+        aria-labelledby={hasStrip && tab ? tabId(panelId, tab.id) : undefined}
         className="wiki-scroller"
       >
-        {article ? (
+        {!tab ? (
+          <p className="wiki-home muted">Search for an item, quest or activity, or press Enter to open a page by title.</p>
+        ) : article ? (
           <>
             <Article html={article.html} onRead={follow} />
             <Source article={article} />

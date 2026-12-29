@@ -501,3 +501,24 @@ async def test_what_an_earlier_sanitiser_let_through_is_never_served(
     wiki.fail_when = "parse"
     with pytest.raises(UpstreamError):  # not even when there is nothing else
         await read(sync)
+
+
+def test_search_is_bounded_and_returns_plain_text(reader: Client, wiki: FakeWiki) -> None:
+    wiki.found["ore"] = [{"title": f"Ore {i}", "snippet": "<b>Mining</b> ore"} for i in range(13)]
+    hits = reader.get("/wiki/search", q=" ore ", limit=12)
+    assert len(hits) == 12
+    assert hits[0] == {
+        "title": "Ore 0",
+        "snippet": "Mining ore",
+        "url": "https://runescape.wiki/w/Ore_0",
+    }
+    assert reader.get("/wiki/search", q="ore", limit=1) == hits[:1]
+    assert reader.get("/wiki/search", q="absent") == []
+    for query in ("", " ", "x" * 121):
+        reader.get("/wiki/search", 422, q=query)
+    for limit in (0, 13):
+        reader.get("/wiki/search", 422, q="ore", limit=limit)
+
+
+def test_search_when_offline(client: Client) -> None:
+    assert client.get("/wiki/search", 502, q="ore")["error"]["code"] == "upstream_error"

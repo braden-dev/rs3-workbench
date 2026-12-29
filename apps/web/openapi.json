@@ -1200,6 +1200,128 @@
         "title": "ExecutionResult",
         "type": "object"
       },
+      "FeedbackInbox": {
+        "properties": {
+          "open_count": {
+            "title": "Open Count",
+            "type": "integer"
+          },
+          "reports": {
+            "items": {
+              "$ref": "#/components/schemas/FeedbackReport"
+            },
+            "title": "Reports",
+            "type": "array"
+          }
+        },
+        "required": [
+          "reports",
+          "open_count"
+        ],
+        "title": "FeedbackInbox",
+        "type": "object"
+      },
+      "FeedbackReport": {
+        "properties": {
+          "account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Id"
+          },
+          "admin_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Admin Note"
+          },
+          "context": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Context",
+            "type": "object"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "has_screenshot": {
+            "title": "Has Screenshot",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "bug",
+              "feedback"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "principal_id": {
+            "title": "Principal Id",
+            "type": "string"
+          },
+          "rsn": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rsn"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "resolved",
+              "dismissed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "principal_id",
+          "account_id",
+          "rsn",
+          "kind",
+          "message",
+          "context",
+          "has_screenshot",
+          "status",
+          "admin_note",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "FeedbackReport",
+        "type": "object"
+      },
       "FinishRun": {
         "properties": {
           "expected_version": {
@@ -3087,7 +3209,7 @@
             "title": "Overview Page"
           },
           "parser_version": {
-            "default": 1,
+            "default": 2,
             "title": "Parser Version",
             "type": "integer"
           },
@@ -3241,6 +3363,91 @@
           "expected_version"
         ],
         "title": "RefreshRequest",
+        "type": "object"
+      },
+      "ReportDraft": {
+        "properties": {
+          "account_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Id"
+          },
+          "context": {
+            "additionalProperties": true,
+            "maxProperties": 32,
+            "title": "Context",
+            "type": "object"
+          },
+          "kind": {
+            "enum": [
+              "bug",
+              "feedback"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "message": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Message",
+            "type": "string"
+          },
+          "screenshot_data_url": {
+            "anyOf": [
+              {
+                "maxLength": 2796236,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Screenshot Data Url"
+          }
+        },
+        "required": [
+          "kind",
+          "message"
+        ],
+        "title": "ReportDraft",
+        "type": "object"
+      },
+      "ReportUpdate": {
+        "properties": {
+          "admin_note": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Admin Note"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "resolved",
+              "dismissed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "ReportUpdate",
         "type": "object"
       },
       "Requirement": {
@@ -3744,6 +3951,10 @@
           "title": {
             "title": "Title",
             "type": "string"
+          },
+          "wiki_page": {
+            "title": "Wiki Page",
+            "type": "string"
           }
         },
         "required": [
@@ -3754,7 +3965,8 @@
           "count",
           "is_custom",
           "requirement",
-          "note"
+          "note",
+          "wiki_page"
         ],
         "title": "Routine",
         "type": "object"
@@ -3821,6 +4033,12 @@
             "maxLength": 120,
             "minLength": 1,
             "title": "Title",
+            "type": "string"
+          },
+          "wiki_page": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Wiki Page",
             "type": "string"
           }
         },
@@ -4207,6 +4425,24 @@
         "title": "RunSummary",
         "type": "object"
       },
+      "Screenshot": {
+        "properties": {
+          "data_url": {
+            "title": "Data Url",
+            "type": "string"
+          },
+          "mime_type": {
+            "title": "Mime Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "data_url",
+          "mime_type"
+        ],
+        "title": "Screenshot",
+        "type": "object"
+      },
       "Session": {
         "properties": {
           "is_admin": {
@@ -4565,6 +4801,16 @@
         "properties": {
           "account_id": {
             "title": "Account Id",
+            "type": "string"
+          },
+          "action": {
+            "default": "make",
+            "enum": [
+              "make",
+              "grow",
+              "gather"
+            ],
+            "title": "Action",
             "type": "string"
           },
           "rsn": {
@@ -5318,6 +5564,29 @@
         "title": "WikiData",
         "type": "object"
       },
+      "WikiSearchResult": {
+        "properties": {
+          "snippet": {
+            "title": "Snippet",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "snippet",
+          "url"
+        ],
+        "title": "WikiSearchResult",
+        "type": "object"
+      },
       "WikiSection": {
         "properties": {
           "anchor": {
@@ -5545,7 +5814,7 @@
   },
   "info": {
     "title": "RS3 Workbench",
-    "version": "0.5.0"
+    "version": "0.6.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -6110,6 +6379,227 @@
         "summary": "Read Thread",
         "tags": [
           "chat"
+        ]
+      }
+    },
+    "/api/feedback": {
+      "get": {
+        "operationId": "inbox_api_feedback_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "open",
+                    "resolved",
+                    "dismissed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "bug",
+                    "feedback"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackInbox"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Inbox",
+        "tags": [
+          "feedback"
+        ]
+      },
+      "post": {
+        "operationId": "submit_api_feedback_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Submit",
+        "tags": [
+          "feedback"
+        ]
+      }
+    },
+    "/api/feedback/{report_id}": {
+      "patch": {
+        "operationId": "update_api_feedback__report_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "report_id",
+            "required": true,
+            "schema": {
+              "title": "Report Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update",
+        "tags": [
+          "feedback"
+        ]
+      }
+    },
+    "/api/feedback/{report_id}/screenshot": {
+      "get": {
+        "operationId": "screenshot_api_feedback__report_id__screenshot_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "report_id",
+            "required": true,
+            "schema": {
+              "title": "Report Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "raw",
+              "enum": [
+                "raw",
+                "data_url"
+              ],
+              "title": "Format",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Screenshot"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Screenshot",
+        "tags": [
+          "feedback"
         ]
       }
     },
@@ -8812,6 +9302,68 @@
           }
         },
         "summary": "Page",
+        "tags": [
+          "wiki"
+        ]
+      }
+    },
+    "/api/wiki/search": {
+      "get": {
+        "description": "Search article text. A failed wiki request remains distinct from no matches.",
+        "operationId": "search_api_wiki_search_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "maxLength": 120,
+              "minLength": 1,
+              "pattern": "\\S",
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 6,
+              "maximum": 12,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/WikiSearchResult"
+                  },
+                  "title": "Response Search Api Wiki Search Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Search",
         "tags": [
           "wiki"
         ]

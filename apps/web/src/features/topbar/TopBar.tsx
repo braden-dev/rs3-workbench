@@ -1,3 +1,4 @@
+import { FeedbackButton } from "../feedback/Feedback";
 import { useSyncStats } from "../../api/hooks";
 import { DesktopControls } from "../../desktop/DesktopControls";
 import { useAccount, useAccounts } from "../../state/account";
@@ -15,7 +16,8 @@ export function TopBar() {
   const account = useAccount();
   const group = useGroups().data?.find((g) => g.id === account.group_id);
   const isBehindDrawer = useIsDrawerOpen();
-  const { isNarrow } = useWorkspace();
+  const { show } = useWiki();
+  const { isNarrow, tab } = useWorkspace();
   return (
     <>
       <header className="topbar" inert={isBehindDrawer}>
@@ -58,6 +60,11 @@ export function TopBar() {
         {!isNarrow && <Tabs />}
         <div className="topbar-end">
           <DesktopControls />
+          <button type="button" className="icon-button quiet" aria-label="Open Wiki"
+            title="Search the RuneScape Wiki" onClick={show}>
+            <Icon name="book" size={18} />
+          </button>
+          <FeedbackButton tab={tab} />
           <SyncStats />
           <AsideRestore />
         </div>

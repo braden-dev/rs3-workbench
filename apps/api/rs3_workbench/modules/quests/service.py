@@ -6,6 +6,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from rs3_workbench.adapters.wiki_pages import (
+    PARSER_VERSION,
     QUICK_GUIDE_SUFFIX,
     GuideSection,
     QuestRequirements,
@@ -57,8 +58,8 @@ STATE_VERSION = 1
 MAX_CANDIDATES = 10
 # What Jagex says about earlier quests and skills. Read as it stands, also by the AI, it must not
 # sound as if the quest itself weren't out yet.
-CAN_START = "RuneMetrics eligibility: eligible to start"
-CANNOT_START = "RuneMetrics eligibility: not yet eligible to start (missing prerequisites)"
+CAN_START = "Quest eligibility: ready to start"
+CANNOT_START = "Quest eligibility: not yet eligible to start (missing skill or quest prerequisites)"
 
 
 class QuestRunState(BaseModel):
@@ -244,11 +245,14 @@ class QuestService:
 
         ``NotFoundError`` for quests that were removed from the game.
         """
-        if cached := self.cached_guide(quest):
+        cached = self.cached_guide(quest)
+        if cached and cached.parser_version == PARSER_VERSION:
             return cached
         try:
             guide = await self._sync.fetch_guide(quest)
         except UpstreamError as exc:
+            if cached:
+                return cached
             self._refuse_saved(quest)
             raise UpstreamError(
                 f"The guide for {quest} isn't saved yet and the wiki can't be reached",

@@ -419,6 +419,9 @@ test("a quest that is only subquests offers those, below its own row", async () 
   ]);
   const overview = within(picker()).getByRole<HTMLAnchorElement>("link", { name: "Wiki overview" });
   expect(overview.href).toBe(HUB.url);
+  click("Start run: Coin of the Realm");
+  expect(within(picker()).getByText("Start guide run anyway")).toBeTruthy();
+  expect(launches()).toHaveLength(1);
 
   // Pressing the row again folds it, and asks nobody anything.
   fireEvent.click(row());

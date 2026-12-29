@@ -123,6 +123,7 @@ class TeammateCapability(BaseModel):
     rsn: str
     status: Status
     summary: str
+    action: Literal["make", "grow", "gather"] = "make"
 
 
 class DropChance(BaseModel):
@@ -391,7 +392,7 @@ class AcquisitionResolver:
             root = search.run(item, quantity, frozenset(normalise_name(a) for a in ancestors))
             search.add_travel(root, self._travel, self._clock)
             coverage = _coverage(conn)
-        crafts = [r for r in [*root.routes, *root.blocked_routes] if r.method in _MADE]
+        crafts = [r for r in root.blocked_routes if r.method in _MADE]
         return AcquisitionResult(
             root=root,
             suppressed=search.suppressed,
@@ -695,7 +696,9 @@ class _Search:
                     tools=source.get("tools", []),
                     locations=locations,
                     risk=self._wilderness_risk(is_wild),
-                    teammates=self._teammates(item, lambda mate, s=source: _gather_needs(s, mate)),
+                    teammates=self._teammates(
+                        item, lambda mate, s=source: _gather_needs(s, mate), "gather"
+                    ),
                     notes=[source["note"]] if source.get("note") else [],
                     evidence=_evidence("Curated gathering data", source["page"]),
                 )
@@ -743,13 +746,22 @@ class _Search:
         nodes = found.setdefault(_NodeKind(row["skill"], row["source_page"], is_wild), [])
         if any(node.place.text == place.text for node in nodes):
             return
-        access = self._access(place, row["league_region"])
+        needs, notes = self._node_access(row, place, self.account)
+        nodes.append(_Node(row, place, level, needs, notes))
+
+    def _node_access(
+        self, row: sqlite3.Row, place: PlaceRef, account: Account
+    ) -> tuple[list[Requirement], list[str]]:
+        page = place.page if place.is_inside else None
+        access = self.regions.access(account, page, row["league_region"])
         is_members_only = row["is_members_only"]
         if is_members_only is None and place.page:
             around = next(self.regions.around(place.page), None)
             is_members_only = around["is_members_only"] if around else None
-        needs = self._requirements(self._membership(is_members_only), _needs(row), access)
-        nodes.append(_Node(row, place, level, needs, access.notes))
+        needs = [req.check(need, account) for need in _needs(row)]
+        if membership := req.membership(_bool(is_members_only), account):
+            needs.insert(0, membership)
+        return req.without_repeats([*needs, *access.requirements]), access.notes
 
     @staticmethod
     def _reachable(nodes: list[_Node]) -> list[_Node]:
@@ -786,11 +798,13 @@ class _Search:
         level = best.level
 
         def needs(account: Account) -> list[Requirement]:
-            membership = req.membership(_bool(best.row["is_members_only"]), account)
-            return [
-                *([membership] if membership else []),
-                *([req.skill(skill, level, account)] if level else [_level_not_listed(skill)]),
-            ]
+            access = (
+                best.requirements
+                if account is self.account
+                else self._node_access(best.row, best.place, account)[0]
+            )
+            check = req.skill(skill, level, account) if level else _level_not_listed(skill)
+            return req.without_repeats([*access, check])
 
         kind = page.partition(" (")[2].rstrip(")")
         verb = {"Mining": "Mine", "Archaeology": "Excavate"}.get(skill, "Fish at")
@@ -801,10 +815,10 @@ class _Search:
             method="gather",
             title=title + (IN_THE_WILDERNESS if is_wild else ""),
             status=Status.UNKNOWN,
-            requirements=req.without_repeats([*best.requirements, *needs(self.account)]),
+            requirements=needs(self.account),
             locations=[node.place.text for node in alike if node.place.text][:MAX_LOCATIONS],
             risk=self._wilderness_risk(is_wild),
-            teammates=self._teammates(item, needs),
+            teammates=self._teammates(item, needs, "gather"),
             notes=notes,
             evidence=_evidence("Resource locations", page),
         )
@@ -847,7 +861,7 @@ class _Search:
                         # One patch takes one or a few, and nobody can say how much it will give.
                         inputs=[need(row["seed_name"], None)],
                         facility=row["patch_type"],
-                        teammates=self._teammates(item, needs),
+                        teammates=self._teammates(item, needs, "grow"),
                         notes=notes,
                         evidence=_evidence("Farming", row["page_name"]),
                     )
@@ -1138,13 +1152,18 @@ class _Search:
         )
 
     def _teammates(
-        self, item: _Item, needs: Callable[[Account], list[Requirement]]
+        self,
+        item: _Item,
+        needs: Callable[[Account], list[Requirement]],
+        action: Literal["make", "grow", "gather"] = "make",
     ) -> list[TeammateCapability]:
         if item.tradeable is False:
             return []
         found = []
         for mate in self.teammates:
             requirements = needs(mate)
+            if gate := req.membership(item.is_members_only, mate):
+                requirements.append(gate)
             status = req.worst(r.status for r in requirements)
             if status is Status.UNMET:
                 continue
@@ -1161,6 +1180,7 @@ class _Search:
             found.append(
                 TeammateCapability(
                     account_id=mate.id,
+                    action=action,
                     rsn=mate.rsn,
                     status=status,
                     summary=", ".join(skills) or otherwise,
@@ -1181,7 +1201,12 @@ class _Search:
         node.status = req.best(route.status for route in ranked)
         node.routes = [route for route in ranked if route.status is not Status.UNMET]
         blocked = [route for route in ranked if route.status is Status.UNMET]
-        blocked.sort(key=lambda r: not any(t.status is Status.MET for t in r.teammates))
+        blocked.sort(
+            key=lambda r: (
+                r.risk.level == "dangerous",
+                not any(t.status is Status.MET for t in r.teammates),
+            )
+        )
         node.blocked_routes = blocked if is_root else blocked[:MAX_ROUTES_NESTED]
         costs = [r.total_cost_gp for r in node.routes if r.total_cost_gp is not None]
         node.best_cost_gp = min(costs, default=None)
@@ -1193,6 +1218,10 @@ class _Search:
         route.blocked_by = [
             self._lacking(r) for r in route.requirements if r.status is Status.UNMET
         ]
+        # We check teammates' own unlocks, not their ingredients. A missing ingredient
+        # or unsynced level alone is no reason to suggest handing this off.
+        if not route.blocked_by and route.status is not Status.UNKNOWN:
+            route.teammates = []
         for child in route.inputs:
             if child.state == "cycle":
                 route.blocked_by.append(f"Circular: {child.item} is what is being made")
@@ -1227,13 +1256,12 @@ class _Search:
         is_spawn = route.method == "spawn"
         if is_spawn and (route.status is Status.UNKNOWN or route.risk.level != "none_known"):
             tier = order["shop"] + 0.25  # free, but a shop is there for certain, and safe
-        is_wild = route.method in ("spawn", "gather") and route.risk.level == "dangerous"
         chance = _probability(route.chance.rarity) if route.chance else None
         return (
             route.status is Status.UNMET,
+            # A free Wilderness pickup shouldn't beat a safe mine, even on a main.
+            route.risk.level == "dangerous",
             tier,
-            # With one life, a safe place that may be out of reach still goes before the Wilderness.
-            self.policy.warn_dangerous and is_wild,
             # Within a method, proven beats unproven. Across methods it doesn't: an account
             # that was never synced should still be told to craft before farming a rare drop.
             route.status is not Status.MET,
