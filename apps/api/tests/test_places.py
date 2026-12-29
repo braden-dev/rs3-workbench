@@ -565,7 +565,9 @@ def test_an_older_database_gets_the_tables(tmp_path: Path) -> None:
         db.close()
     db = open_knowledge(path)
     with db.read() as conn:
-        assert conn.execute("SELECT max(version) FROM schema_migrations").fetchone()[0] == 6
+        assert conn.execute("SELECT max(version) FROM schema_migrations").fetchone()[0] == max(
+            m.version for m in known
+        )
         assert conn.execute("SELECT count(*) FROM place_cards").fetchone()[0] == 0
         assert conn.execute("SELECT value_json FROM sync_state WHERE key = 'kept'").fetchone()
     db.close()

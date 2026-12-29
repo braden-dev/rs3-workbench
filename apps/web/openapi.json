@@ -1625,6 +1625,7 @@
           "method": {
             "enum": [
               "ge",
+              "spawn",
               "shop",
               "craft",
               "gather",
@@ -1633,6 +1634,16 @@
             ],
             "title": "Method",
             "type": "string"
+          },
+          "nearest_travel": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RouteTravel"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "price_text": {
             "anyOf": [
@@ -1644,6 +1655,17 @@
               }
             ],
             "title": "Price Text"
+          },
+          "spawn_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spawn Count"
           },
           "status": {
             "$ref": "#/components/schemas/Status"
@@ -1670,7 +1692,9 @@
           "status",
           "price_text",
           "total_cost_gp",
-          "locations"
+          "locations",
+          "spawn_count",
+          "nearest_travel"
         ],
         "title": "ItemRoute",
         "type": "object"
@@ -3253,6 +3277,17 @@
             ],
             "title": "Level"
           },
+          "quest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quest"
+          },
           "skill": {
             "anyOf": [
               {
@@ -3371,6 +3406,16 @@
               }
             ]
           },
+          "coords": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Coords"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "drop_kind": {
             "anyOf": [
               {
@@ -3423,6 +3468,7 @@
           "method": {
             "enum": [
               "ge",
+              "spawn",
               "shop",
               "craft",
               "gather",
@@ -3431,6 +3477,16 @@
             ],
             "title": "Method",
             "type": "string"
+          },
+          "nearest_travel": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RouteTravel"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "notes": {
             "items": {
@@ -3480,6 +3536,17 @@
           },
           "risk": {
             "$ref": "#/components/schemas/Risk"
+          },
+          "spawn_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spawn Count"
           },
           "status": {
             "$ref": "#/components/schemas/Status"
@@ -3535,6 +3602,9 @@
           "tools",
           "facility",
           "locations",
+          "spawn_count",
+          "coords",
+          "nearest_travel",
           "output_name",
           "conversion",
           "batch_yield",
@@ -3552,6 +3622,89 @@
           "evidence"
         ],
         "title": "Route",
+        "type": "object"
+      },
+      "RouteTravel": {
+        "description": "The teleport that leads nearest to where a route starts.",
+        "properties": {
+          "destination": {
+            "title": "Destination",
+            "type": "string"
+          },
+          "direction": {
+            "anyOf": [
+              {
+                "enum": [
+                  "here",
+                  "N",
+                  "NE",
+                  "E",
+                  "SE",
+                  "S",
+                  "SW",
+                  "W",
+                  "NW"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Direction"
+          },
+          "distance_tiles": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Distance Tiles"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "place": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place"
+          },
+          "requirements": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Requirements",
+            "type": "array"
+          },
+          "status": {
+            "$ref": "#/components/schemas/Status"
+          },
+          "wiki_url": {
+            "title": "Wiki Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "status",
+          "destination",
+          "distance_tiles",
+          "direction",
+          "wiki_url",
+          "requirements",
+          "place"
+        ],
+        "title": "RouteTravel",
         "type": "object"
       },
       "Routine": {
@@ -5392,7 +5545,7 @@
   },
   "info": {
     "title": "RS3 Workbench",
-    "version": "0.4.2"
+    "version": "0.5.0"
   },
   "openapi": "3.1.0",
   "paths": {

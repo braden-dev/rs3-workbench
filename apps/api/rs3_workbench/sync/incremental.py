@@ -31,6 +31,7 @@ from rs3_workbench.adapters.quest_order import (
     parse_quest_order,
 )
 from rs3_workbench.adapters.wiki_bucket import BUCKETS, BucketClient, Row
+from rs3_workbench.adapters.wiki_catalogues import CATALOGUES, CatalogueClient, Tables
 from rs3_workbench.adapters.wiki_html import wiki_url
 from rs3_workbench.adapters.wiki_http import PoliteClient
 from rs3_workbench.adapters.wiki_pages import (
@@ -49,6 +50,7 @@ from rs3_workbench.adapters.wiki_places import WikiPlace, fetch_place
 from rs3_workbench.clock import Clock, iso, parse_iso, utcnow
 from rs3_workbench.core.view import View
 from rs3_workbench.db import articles, places
+from rs3_workbench.db.catalogues import DOWNLOADS, pages_in, replace_catalogue
 from rs3_workbench.db.connection import Database
 from rs3_workbench.db.guides import (
     delete_guide,
@@ -96,6 +98,9 @@ QUESTS = "infobox_quest"
 # Of the quests known to be in the order, how many a new one must have. Quests get added to it
 # but hardly ever taken off, so when many are gone, the page is broken or laid out differently.
 MIN_ORDER_SHARE = 0.9
+# What the database says to a value that doesn't fit in it, such as a number that is too large.
+UNSAVEABLE = (OverflowError, sqlite3.IntegrityError, sqlite3.DataError)
+NOT_SAVED = "The wiki sent something that can't be saved. What was here before is kept"
 
 
 class Watermark(BaseModel):
@@ -166,6 +171,8 @@ class _Tracked:
     stale_guides: set[str]
     bucket_pages: dict[str, set[str]]
     full_buckets: set[str]
+    # The complete catalogues, each with the pages that it was read from.
+    catalogues: dict[str, set[str]]
     # The page that the quest order is read from, and whether to read it whatever has changed.
     order_page: str
     is_order_due: bool
@@ -196,6 +203,7 @@ class _Plan:
     removed_guides: set[str] = field(default_factory=set)
     removed_pages: set[str] = field(default_factory=set)
     bucket_rows: dict[str, tuple[set[str], list[Row]]] = field(default_factory=dict)
+    catalogues: dict[str, Tables] = field(default_factory=dict)
     # Old title -> where that page is now.
     renamed: dict[str, str] = field(default_factory=dict)
 
@@ -213,6 +221,7 @@ class WikiSync:
         self._client = client
         self._buckets = buckets
         self._pages = pages
+        self._catalogues = CatalogueClient(buckets, pages)
         self._clock = clock
         # Goes up when a sync begins and when it ends. Whoever remembers the number can tell
         # whether either has happened since.
@@ -288,6 +297,9 @@ class WikiSync:
             except WorkbenchError as exc:
                 log.warning("Wiki sync failed, keeping existing data: %s", exc.message)
                 report = SyncReport(status="failed", mode=report.mode, error=exc.message)
+            except UNSAVEABLE:
+                log.exception("Wiki sync failed, keeping existing data")
+                report = SyncReport(status="failed", mode=report.mode, error=NOT_SAVED)
             report.finished_at = iso(self._clock())
             await asyncio.to_thread(self._record_status, slot, report)
             return report
@@ -313,7 +325,8 @@ class WikiSync:
         else:
             # Nothing to diff against: check the revision of everything held.
             report.mode = "full_verification" if watermark else "initialised"
-            report.needs_full_bucket_sync = bool(watermark and tracked.full_buckets)
+            held = tracked.full_buckets or tracked.catalogues
+            report.needs_full_bucket_sync = bool(watermark and held)
             suspects = await self._outdated(tracked)
 
         plan = await self._fetch(tracked, changes, suspects, report)
@@ -444,6 +457,11 @@ class WikiSync:
                 rows = [row for row in found if row["page_name"] in affected]
                 if rows or affected & held:
                     plan.bucket_rows[bucket] = (affected, rows)
+        if changes.touched:
+            for name, held in tracked.catalogues.items():
+                tables = await self._catalogues.fetch_after(name, changes.touched, held)
+                if tables is not None:
+                    plan.catalogues[name] = tables
         return plan
 
     async def _fetch_order(self, title: str, report: SyncReport) -> QuestOrder | None:
@@ -526,6 +544,8 @@ class WikiSync:
                 report.bucket_rows[bucket] = replace_bucket_scope(
                     conn, bucket, "page_name", scope, rows
                 )
+            for name, tables in plan.catalogues.items():
+                report.bucket_rows[name] = replace_catalogue(conn, name, tables)
             self._publish_guides(conn, plan, report)
             self._invalidations += 1
             if report.mode == "incremental":
@@ -554,7 +574,7 @@ class WikiSync:
     # ----------------------------------------------------------------- bucket catalogue
 
     async def sync_buckets(self, names: Iterable[str], *, slot: int | None = None) -> SyncReport:
-        """Download whole buckets. Each is published only once all its pages have arrived.
+        """Download whole buckets and catalogues. Each is published only once all of it is here.
 
         ``slot`` is from ``reserve``, for callers who had to know beforehand that this will run.
         """
@@ -565,15 +585,18 @@ class WikiSync:
             try:
                 started = await self._server_time()
                 for name in names:
-                    rows = await self._buckets.fetch_all(name)
+                    rows = await self._download(name)
                     report.bucket_rows[name] = await asyncio.to_thread(
-                        self._publish_bucket, slot, name, rows, started
+                        self._publish_download, slot, name, rows, started
                     )
                     if name == QUESTS:
                         await self._sync_order(slot, report)
             except WorkbenchError as exc:
                 log.warning("Bucket sync stopped: %s", exc.message)
                 report.status, report.error = "failed", exc.message
+            except UNSAVEABLE:
+                log.exception("Bucket sync stopped")
+                report.status, report.error = "failed", NOT_SAVED
             report.finished_at = iso(self._clock())
             await asyncio.to_thread(self._record_status, slot, report)
             return report
@@ -599,9 +622,19 @@ class WikiSync:
         await asyncio.to_thread(publish)
         report.pages_refreshed.append(order.page_name)
 
-    def _publish_bucket(self, slot: int, name: str, rows: list[Row], started: datetime) -> int:
+    async def _download(self, name: str) -> list[Row] | Tables:
+        if name in CATALOGUES:
+            return await self._catalogues.fetch(name)
+        return await self._buckets.fetch_all(name)
+
+    def _publish_download(
+        self, slot: int, name: str, rows: list[Row] | Tables, started: datetime
+    ) -> int:
         with self._publishing(slot) as conn:
-            count = replace_bucket(conn, name, rows)
+            if isinstance(rows, dict):
+                count = replace_catalogue(conn, name, rows)
+            else:
+                count = replace_bucket(conn, name, rows)
             set_state(
                 conn,
                 f"bucket:{name}",
@@ -766,9 +799,9 @@ class WikiSync:
                 last_sync=get_state(conn, STATUS),
                 buckets={
                     name: BucketStatus(
-                        **(get_state(conn, f"bucket:{name}") or {}), rows=count(spec.table)
+                        **(get_state(conn, f"bucket:{name}") or {}), rows=count(table)
                     )
-                    for name, spec in BUCKET_TABLES.items()
+                    for name, table in DOWNLOADS.items()
                 },
                 guides=count("quest_quick_guides"),
                 pages=count("wiki_pages"),
@@ -817,7 +850,7 @@ def _change_list(payload: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _mark_buckets_stale(conn: sqlite3.Connection) -> None:
-    for name in BUCKET_TABLES:
+    for name in DOWNLOADS:
         state = get_state(conn, f"bucket:{name}")
         if state and state.get("coverage") == "full":
             set_state(conn, f"bucket:{name}", {**state, "is_stale": True})
@@ -899,6 +932,11 @@ def _load_tracked(conn: sqlite3.Connection, *, stale_before: datetime) -> _Track
             if states[name]
         },
         full_buckets=full_buckets,
+        catalogues={
+            name: set(pages_in(conn, name))
+            for name in CATALOGUES
+            if get_state(conn, f"bucket:{name}")
+        },
         order_page=order.page_name if order else OPTIMAL_ORDER_PAGE,
         is_order_due=is_order_due,
     )

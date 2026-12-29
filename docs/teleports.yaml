@@ -1188,7 +1188,7 @@ teleports:
     destination: "Tree Gnome Stronghold"
     coords: { x: 2462, y: 3444 }
     is_members: true
-    areas: ["Tree Gnome Stronghold"]
+    areas: ["Tree Gnome Stronghold", "Grand Tree"]
     tags: ["spirit tree"]
     unlock_requirements:
       - { quest: "Tree Gnome Village" }

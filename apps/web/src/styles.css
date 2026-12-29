@@ -2226,6 +2226,14 @@ kbd {
   text-transform: uppercase;
 }
 
+.method-spawn {
+  padding: 0 0.4rem;
+  border: 1px solid color-mix(in srgb, var(--gold) 45%, transparent);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--emerald) 16%, transparent);
+  color: var(--emerald);
+}
+
 .metrics {
   display: flex;
   flex-wrap: wrap;
@@ -2240,6 +2248,36 @@ kbd {
   background: color-mix(in srgb, var(--tint) 9%, transparent);
   font-size: 0.83rem;
   font-variant-numeric: tabular-nums;
+}
+
+/* Sits below the places, and says how to get to the first. */
+.nearest {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.2rem 0.5rem;
+}
+
+.nearest-label {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.nearest-travel {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+.nearest-travel .icon {
+  flex: none;
+  width: 0.85rem;
+  height: 0.85rem;
+  color: var(--gold);
+}
+
+.nearest-met {
+  border-color: color-mix(in srgb, var(--emerald) 40%, transparent);
 }
 
 /* Places, which unlike the figures above can be pressed. */
@@ -2257,6 +2295,11 @@ kbd {
   width: 0.85rem;
   height: 0.85rem;
   color: var(--gold);
+}
+
+.metric-free {
+  --tint: var(--emerald);
+  color: var(--emerald);
 }
 
 .metric-gp {

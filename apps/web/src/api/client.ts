@@ -36,6 +36,7 @@ export type ReconcileReport = Schemas["ReconcileReport"];
 export type Requirement = Schemas["Requirement"];
 export type Route = Schemas["Route"];
 export type Routine = Schemas["Routine"];
+export type RouteTravel = Schemas["RouteTravel"];
 export type RoutineBoard = Schemas["RoutineBoard"];
 export type Run = Schemas["Run"];
 export type RunStep = Schemas["RunStep"];

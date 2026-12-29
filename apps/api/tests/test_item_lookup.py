@@ -9,7 +9,7 @@ from typing import Any
 import httpx
 import pytest
 
-from rs3_workbench.adapters.wiki_bucket import load_snapshot
+from rs3_workbench.adapters.wiki_bucket import BUCKETS, load_snapshot
 from rs3_workbench.llm.schemas import ToolCall
 from rs3_workbench.llm.tool_registry import (
     MAX_ITEM_CHECKS,
@@ -24,7 +24,7 @@ from rs3_workbench.modules.items import tools
 from rs3_workbench.modules.items.tools import is_plain_name
 from rs3_workbench.sync.incremental import WikiSync
 from rs3_workbench.sync.seed import GOLDEN_DIR
-from tests.fakes import START, Client, FakeUpstream, FakeWiki, ScriptedModel
+from tests.fakes import START, Client, FakeUpstream, FakeWiki, ScriptedModel, serve_catalogues
 
 NOTHING = "No source on record"
 
@@ -32,7 +32,7 @@ NOTHING = "No source on record"
 @pytest.fixture
 def wiki(wiki: FakeWiki, upstream: FakeUpstream) -> FakeWiki:
     """Serving the same rows as the bundled sample, which is not loaded."""
-    wiki.buckets = load_snapshot(GOLDEN_DIR / "buckets.json")
+    wiki.buckets = {name: [] for name in BUCKETS} | load_snapshot(GOLDEN_DIR / "buckets.json")
     upstream.handlers["runescape.wiki"] = wiki.answer
     return wiki
 
@@ -115,6 +115,7 @@ def test_fetched_facts_are_the_ones_the_items_tab_shows(
 def test_an_item_newer_than_a_complete_catalogue_is_found(
     empty: Client, model: ScriptedModel, wiki: FakeWiki
 ) -> None:
+    serve_catalogues(wiki)
     everything = wiki.buckets
     wiki.buckets = {
         name: [row for row in rows if "Rune bar" not in json.dumps(row)]

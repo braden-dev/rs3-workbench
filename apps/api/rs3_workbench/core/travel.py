@@ -90,6 +90,13 @@ class TravelResolver:
     def __init__(self, knowledge: Database, maps: GameMaps | None = None) -> None:
         self._db = knowledge
         self._maps = maps or GameMaps()
+        self._held: list[Teleport] | None = None
+
+    def preloaded(self) -> "TravelResolver":
+        """The same, for asking about many places in a row: it reads the teleports only once."""
+        copy = TravelResolver(self._db, self._maps)
+        copy._held = self._teleports()
+        return copy
 
     def search(self, query: str, account: Account, limit: int = 12) -> list[TravelOption]:
         """Teleports whose area, alias, name or tag matches what was typed. If none does, those
@@ -186,6 +193,8 @@ class TravelResolver:
         return sorted(found.values(), key=lambda unlock: unlock.group != "lodestone")
 
     def _teleports(self) -> list[Teleport]:
+        if self._held is not None:
+            return self._held
         with self._db.read() as conn:
             rows = conn.execute("SELECT payload_json FROM teleports ORDER BY sort_order")
             return [Teleport.model_validate_json(row["payload_json"]) for row in rows]

@@ -140,6 +140,53 @@ BUCKETS: dict[str, BucketSpec] = {
         BucketSpec(
             "infobox_artefact", ("name", "culture", "dig_site", "excavation_hotspot", "chronotes")
         ),
+        # The rest are only read for the catalogues of ``adapters/wiki_catalogues.py``. Some shops
+        # and places have several infoboxes on their page, and some of those are alike.
+        BucketSpec(
+            "infobox_seed",
+            ("level", "seed", "patch", "yield_per_harvest", "crop_json"),
+            has_repeated_lines=True,
+        ),
+        BucketSpec(
+            "infobox_shop",
+            ("location", "owner", "is_members_only", "league_region", "json"),
+            has_repeated_lines=True,
+        ),
+        BucketSpec(
+            "infobox_location",
+            ("location", "league_region", "teleport", "is_members_only"),
+            has_repeated_lines=True,
+        ),
+        BucketSpec(
+            "resource_locations",
+            (
+                "location",
+                "league_region",
+                "resource_location_type",
+                "skill",
+                "requirements",
+                "resource",
+                "count",
+            ),
+            has_repeated_lines=True,
+        ),
+        BucketSpec(
+            "infobox_mine_location",
+            ("site", "instances", "map_args", "version"),
+            has_repeated_lines=True,
+        ),
+        BucketSpec("fishingspotlocline", ("location", "json"), has_repeated_lines=True),
+        BucketSpec("infobox_ore", ("name", "level", "ore"), has_repeated_lines=True),
+        BucketSpec(
+            "infobox_excavation_hotspot",
+            ("level", "dig_site", "materials", "artefacts"),
+            has_repeated_lines=True,
+        ),
+        BucketSpec(
+            "quest_rewards",
+            ("quest_points", "rewards", "rewards_skill", "rewards_skill_xp"),
+            has_repeated_lines=True,
+        ),
     )
 }
 

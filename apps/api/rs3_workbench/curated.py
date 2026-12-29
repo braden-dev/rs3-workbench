@@ -1,8 +1,10 @@
-"""What ``docs/`` holds: teleports and gathering sources, kept by hand, and the wiki's maps."""
+"""What ``docs/`` holds: teleports, gathering sources and the places that not everybody can get
+into, all kept by hand, and the wiki's maps."""
 
 import json
 import logging
 import sqlite3
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any, Literal
 
@@ -12,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from rs3_workbench.core.maps import Coords, GameMaps
 from rs3_workbench.core.skills import canonical_skill
 from rs3_workbench.db.connection import Database
-from rs3_workbench.db.knowledge import add_alias, add_entity
+from rs3_workbench.db.knowledge import add_alias, add_entity, normalise_name
 
 log = logging.getLogger(__name__)
 SOURCE = "curated"
@@ -92,6 +94,36 @@ class GatherSource(BaseModel):
     note: str = ""
 
 
+class RegionGate(BaseModel):
+    """What it takes to get into a place; see the header of docs/region_gates.yaml."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    region: str
+    aliases: list[str] = Field(default_factory=list)
+    quests: list[str] = Field(default_factory=list)
+    partial: bool = False
+    in_progress: str = ""
+    or_quests: list[str] = Field(default_factory=list)
+    skills: list[GatherSkill] = Field(default_factory=list)
+    members: bool
+    league_region: str | None = None
+    is_wilderness: bool = False
+    reason: str
+
+    @model_validator(mode="after")
+    def _is_checkable(self) -> "RegionGate":
+        if unknown := [s.name for s in self.skills if canonical_skill(s.name) != s.name]:
+            raise ValueError(f"'{self.region}' asks for unknown skills {unknown}")
+        if not self.quests and (self.partial or self.in_progress or self.or_quests):
+            raise ValueError(f"'{self.region}' has no quest that could be in progress")
+        return self
+
+    @property
+    def keys(self) -> list[str]:
+        return list(dict.fromkeys(map(normalise_name, (self.region, *self.aliases))))
+
+
 def read_teleports(path: Path) -> list[Teleport]:
     data = _read(path)
     entries = [
@@ -109,13 +141,29 @@ def read_gather_sources(path: Path) -> list[GatherSource]:
     return [GatherSource.model_validate(entry) for entry in _read(path).get("sources") or []]
 
 
+def read_region_gates(path: Path) -> list[RegionGate]:
+    gates = [RegionGate.model_validate(entry) for entry in _read(path).get("gates") or []]
+    keys = [key for gate in gates for key in gate.keys]
+    if duplicates := {key for key in keys if keys.count(key) > 1}:
+        raise ValueError(f"{path.name}: listed more than once {sorted(duplicates)}")
+    return gates
+
+
 def _read(path: Path) -> dict[str, Any]:
     return yaml.safe_load(path.read_text("utf-8")) or {}
 
 
 def publish_curated(
-    conn: sqlite3.Connection, teleports: list[Teleport], gather_sources: list[GatherSource]
+    conn: sqlite3.Connection,
+    teleports: list[Teleport],
+    gather_sources: list[GatherSource],
+    region_gates: Iterable[RegionGate] = (),
 ) -> None:
+    conn.execute("DELETE FROM region_gates")
+    conn.executemany(
+        "INSERT INTO region_gates (region_key, payload_json) VALUES (?, ?)",
+        [(key, gate.model_dump_json()) for gate in region_gates for key in gate.keys],
+    )
     conn.execute("DELETE FROM teleports")
     conn.execute("DELETE FROM gather_sources")
     conn.execute("DELETE FROM entities WHERE source = ?", (SOURCE,))
@@ -152,11 +200,16 @@ def load_maps(docs_dir: Path) -> GameMaps:
 
 def load_curated(knowledge: Database, docs_dir: Path) -> None:
     """Publish the YAML at startup. Missing files are survivable; malformed ones are not."""
-    paths = docs_dir / "teleports.yaml", docs_dir / "gathering.yaml"
-    for path in paths:
-        if not path.exists():
-            log.warning("%s not found; that curated data will be empty", path)
-    teleports = read_teleports(paths[0]) if paths[0].exists() else []
-    gathering = read_gather_sources(paths[1]) if paths[1].exists() else []
+
+    def read[T](name: str, reader: Callable[[Path], list[T]]) -> list[T]:
+        path = docs_dir / name
+        if path.exists():
+            return reader(path)
+        log.warning("%s not found; that curated data will be empty", path)
+        return []
+
+    teleports = read("teleports.yaml", read_teleports)
+    gathering = read("gathering.yaml", read_gather_sources)
+    gates = read("region_gates.yaml", read_region_gates)
     with knowledge.write() as conn:
-        publish_curated(conn, teleports, gathering)
+        publish_curated(conn, teleports, gathering, gates)

@@ -9,6 +9,7 @@ from typing import Annotated, Literal
 from pydantic import Field
 
 from rs3_workbench.core.acquisition import Method, TeammateCapability
+from rs3_workbench.core.nearest import RouteTravel
 from rs3_workbench.core.places import MapSpot
 from rs3_workbench.core.requirements import Status
 from rs3_workbench.core.travel import TravelOption
@@ -40,6 +41,8 @@ class ItemRoute(View):
     price_text: str | None = None
     total_cost_gp: int | None = None
     locations: list[str] = Field(default_factory=list)
+    spawn_count: int | None = None
+    nearest_travel: RouteTravel | None = None
 
 
 class ItemData(View):

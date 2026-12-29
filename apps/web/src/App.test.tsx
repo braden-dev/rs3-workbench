@@ -108,7 +108,7 @@ test.each([
   openTab("Settings");
   server.answers["POST /api/sync/buckets"] = { started: true };
   server.answers["GET /api/sync/status"] = syncStatus({ running: true });
-  fireEvent.click(await screen.findByRole("button", { name: "Download everything" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Sync Wiki Data" }));
   await screen.findByText("Syncing…");
   openTab("Quests & Run");
   await screen.findByText("Cook's Assistant");
@@ -566,7 +566,7 @@ test("an item can be opened on a server from before 0.2, which says less of it",
   }
   expect(screen.queryByRole("list", { name: "Where" })).toBeNull();
   openTab("Settings");
-  expect(await screen.findByRole("button", { name: "Download everything" })).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Sync Wiki Data" })).toBeTruthy();
 });
 
 test("the last eight items are kept, each once", async () => {

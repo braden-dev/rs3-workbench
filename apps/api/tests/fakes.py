@@ -5,12 +5,14 @@ import json
 import re
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import httpx
 from fastapi.testclient import TestClient
 
 from rs3_workbench.adapters.wiki_bucket import BucketClient
+from rs3_workbench.adapters.wiki_catalogues import CATALOGUES
 from rs3_workbench.adapters.wiki_http import PoliteClient
 from rs3_workbench.adapters.wiki_pages import WikiPages
 from rs3_workbench.clock import iso
@@ -230,7 +232,22 @@ class FakeWiki(httpx.AsyncBaseTransport):
             return httpx.Response(200, json={"query": {"search": hits}})
         if query.get("list") == "recentchanges":
             return httpx.Response(200, json=self._recent_changes(query))
+        if query.get("list") == "embeddedin":
+            return httpx.Response(200, json=self._embedded_in(query))
         return httpx.Response(200, json=self._revisions(query))
+
+    def _embedded_in(self, query: dict[str, str]) -> dict[str, Any]:
+        template = "{{" + query["eititle"].removeprefix("Template:")
+        found = sorted(title for title, (_, text) in self.pages.items() if template in text)
+        start = int(query.get("eicontinue", 0))
+        payload: dict[str, Any] = {
+            "query": {
+                "embeddedin": [{"ns": 0, "title": t} for t in found[start:][: self.page_size]]
+            }
+        }
+        if start + self.page_size < len(found):
+            payload["continue"] = {"eicontinue": str(start + self.page_size), "continue": "-||"}
+        return payload
 
     def _recent_changes(self, query: dict[str, str]) -> dict[str, Any]:
         assert query["rcdir"] == "older"
@@ -293,6 +310,15 @@ class FakeWiki(httpx.AsyncBaseTransport):
         if start := re.search(r"\{'page_name','>=','((?:[^'\\]|\\.)*)'\}", query):
             rows = [r for r in rows if r["page_name"] >= start[1].replace("\\'", "'")]
         return {"bucket": sorted(rows, key=lambda r: r["page_name"])[: int(paging[1])]}
+
+
+def serve_catalogues(wiki: FakeWiki) -> None:
+    """Something in each of the catalogues, which a download refuses to do without."""
+    fixture = Path(__file__).parent / "fixtures" / "knowledge_graph.json"
+    data = json.loads(fixture.read_text("utf-8"))
+    for catalogue in CATALOGUES.values():
+        wiki.buckets |= {bucket: data["buckets"][bucket] for bucket in catalogue.buckets}
+    wiki.pages |= {title: (1, text) for title, text in data["pages"].items()}
 
 
 class HeldWiki(FakeWiki):

@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, StringConstraints
 
 from rs3_workbench.adapters.quest_order import OPTIMAL_ORDER_PAGE
+from rs3_workbench.adapters.wiki_html import clip
 from rs3_workbench.adapters.wiki_pages import QuickGuide, wiki_url
 from rs3_workbench.api.deps import AccountDep
 from rs3_workbench.core.accounts import AccountContext
@@ -17,6 +18,7 @@ from rs3_workbench.core.runs import (
     Run,
     unstart_in,
 )
+from rs3_workbench.core.skills import canonical_skill
 from rs3_workbench.errors import ValidationFailedError
 from rs3_workbench.llm.schemas import ProposalType
 from rs3_workbench.llm.tool_registry import (
@@ -39,6 +41,11 @@ from rs3_workbench.modules.quests.service import (
     QuestService,
     start_anew_in,
 )
+from rs3_workbench.modules.quests.xp import QuestXp, XpAmount, XpQuests
+
+# Quests that leave the choice of skill to the player: only the first few, as they fit any skill.
+BY_CHOICE_SHOWN = 3
+MAX_NOTE_CHARS = 160
 
 QuestName = Annotated[str, Query(min_length=1, max_length=150)]
 
@@ -57,6 +64,12 @@ class QuestArgs(ToolArgs):
 
 class NextQuestsArgs(ToolArgs):
     limit: int = Field(5, ge=1, le=15, description="How many quests to list")
+
+
+class QuestXpArgs(ToolArgs):
+    skill: str = Field(min_length=1, max_length=40, description="A skill, such as Farming")
+    include_completed: bool = Field(False, description="Also list the quests already finished")
+    limit: int = Field(12, ge=1, le=30, description="How many quests to list")
 
 
 class QuestsModule:
@@ -152,6 +165,16 @@ class QuestsModule:
                 progress="Going through your quests",
             )
         )
+        registry.add_tool(
+            Tool(
+                "get_quest_xp_rewards",
+                "Quests that give experience in a skill: how much, and whether this character can "
+                "start them now or what is missing. For training a skill with quests.",
+                QuestXpArgs,
+                self.quest_xp,
+                progress="Looking for quests that give {skill} XP",
+            )
+        )
         registry.add_proposal(LaunchQuestProposal(self._service))
 
     def lookup_quest(self, ctx: ToolContext, args: QuestArgs) -> list[EvidenceCard]:
@@ -172,6 +195,15 @@ class QuestsModule:
     def suggest_next(self, ctx: ToolContext, args: NextQuestsArgs) -> list[EvidenceCard]:
         quests = self._service.search(ctx.account, hide_completed=True)
         return [next_quests_card(ctx.account, quests, args.limit)] if quests else []
+
+    def quest_xp(self, ctx: ToolContext, args: QuestXpArgs) -> list[EvidenceCard]:
+        skill = canonical_skill(args.skill)
+        if skill is None:
+            raise ValidationFailedError(f"{args.skill!r} isn't a skill. Use a name such as Farming")
+        found = self._service.xp_rewards(
+            ctx.account, skill, include_completed=args.include_completed
+        )
+        return [quest_xp_card(ctx.account, skill, found, args.limit)]
 
     async def refresh(self) -> None:
         return None
@@ -271,6 +303,67 @@ def _describe(quest: QuestSummary) -> str:
     rank = f"step {quest.optimal_rank}" if quest.optimal_rank else None
     details = ", ".join(filter(None, (rank, quest.difficulty, quest.length, points)))
     return f"{quest.name} ({details})" if details else quest.name
+
+
+def quest_xp_card(account: AccountContext, skill: str, found: XpQuests, limit: int) -> EvidenceCard:
+    level = account.account.skill_level(skill)
+    facts = [f"This character has {level} {skill}"] if level is not None else []
+    facts += [_describe_xp(one, skill) for one in found.direct[:limit]]
+    if len(found.direct) > limit:
+        facts.append(f"There are more quests with {skill} XP than are listed here")
+    facts += [
+        f"Any skill, so {skill} too: {_describe_xp(one, skill)}"
+        for one in found.by_choice[:BY_CHOICE_SHOWN]
+    ]
+    if found.is_missing:
+        facts.append(
+            "Quest rewards aren't downloaded yet, so this list isn't complete. The player can get "
+            "them with Sync Wiki Data, in Settings under Wiki data"
+        )
+    elif not found.direct and found.by_choice:
+        facts.append(
+            f"No direct fixed {skill} XP rewards are known in the quests that this character has"
+            " left, only those above, where the player chooses the skill"
+        )
+    elif not found.direct:
+        facts.append(f"No quest that this character has left is known to give {skill} XP")
+    if account.account.quests is None:
+        facts.append("This character isn't synced: some of these may be finished or locked")
+    return EvidenceCard(
+        kind="quest",
+        title=f"Quests that give {skill} XP",
+        facts=facts,
+        url=wiki_url("Quest experience rewards"),
+    )
+
+
+def _describe_xp(one: QuestXp, skill: str) -> str:
+    quest = one.quest
+    part = f" (part of {quest.subquest_of})" if quest.subquest_of else ""
+    given = " + ".join(_describe_amount(amount, skill) for amount in one.amounts)
+    return f"{quest.name}{part}: {given}; {_describe_readiness(quest)}"
+
+
+def _describe_amount(amount: XpAmount, skill: str) -> str:
+    # The lamp in brackets, or it would be the lamps that this counts.
+    figure = f"{amount.xp:,.0f}" if amount.xp.is_integer() else f"{amount.xp:,}"
+    lamp = "lamp" if amount.is_lamp else None
+    if amount.skill == skill:
+        return f"{figure} {skill} XP" + (f" ({lamp})" if lamp else "")
+    # What it may be used on, and from which level.
+    about = "; ".join(filter(None, (lamp, f"wiki: {clip(amount.note, MAX_NOTE_CHARS)}")))
+    return f"{figure} XP ({about})"
+
+
+def _describe_readiness(quest: QuestSummary) -> str:
+    if quest.progress == "COMPLETED":
+        return "already completed"
+    if quest.locked_reasons:
+        started = "started, but blocked" if quest.progress == "STARTED" else "can't start yet"
+        return f"{started}: {', '.join(quest.locked_reasons)}"
+    if quest.progress == "STARTED":
+        return "already started, can go on now"
+    return "can start now" if quest.eligible else "unconfirmed whether it can be started"
 
 
 def _which_quest_card(pages: list[str]) -> EvidenceCard:

@@ -11,7 +11,13 @@ from rs3_workbench.adapters.wiki_pages import PageSource, QuickGuide, parse_quic
 from rs3_workbench.clock import Clock, iso, utcnow
 from rs3_workbench.db.connection import Database
 from rs3_workbench.db.guides import load_guide, save_guide
-from rs3_workbench.db.knowledge import add_alias, get_state, replace_bucket_scope, set_state
+from rs3_workbench.db.knowledge import (
+    BUCKET_TABLES,
+    add_alias,
+    get_state,
+    replace_bucket_scope,
+    set_state,
+)
 from rs3_workbench.db.quest_order import quest_order_state, save_quest_order
 
 GOLDEN_DIR = Path(str(resources.files("rs3_workbench") / "fixtures" / "golden"))
@@ -38,6 +44,8 @@ def import_snapshot(
     A snapshot is a sample, so it must never replace a complete catalogue with a few rows.
     """
     snapshot = load_snapshot(path)
+    if extra := sorted(set(snapshot) - set(BUCKET_TABLES)):
+        raise ValueError(f"{path.name}: {', '.join(extra)} can only be read from the wiki")
     counts: dict[str, int] = {}
     with knowledge.write() as conn:
         for bucket, rows in snapshot.items():

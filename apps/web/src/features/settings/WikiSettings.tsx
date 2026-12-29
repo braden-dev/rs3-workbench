@@ -11,12 +11,18 @@ import { WikiLink } from "../wiki/WikiLink";
 const BUCKET_LABELS: Record<string, string> = {
   infobox_item: "Items",
   recipe: "Recipes",
-  storeline: "Shops",
+  storeline: "Shop stock",
   disassembly: "Disassembly",
   dropsline: "Drops",
   infobox_monster: "Monsters",
   infobox_quest: "Quests",
   infobox_artefact: "Artefacts",
+  item_spawns: "Item spawns",
+  farming_crops: "Farming crops",
+  shops: "Shop locations",
+  locations: "Places",
+  resource_nodes: "Mining, fishing & hotspots",
+  quest_rewards: "Quest rewards",
 };
 const COVERAGE = {
   full: { status: "met", label: "Complete" },
@@ -52,7 +58,9 @@ export function WikiSettings() {
     ...options,
   });
   const download = useWorkbenchMutation({
-    mutationFn: () => data(api.POST("/api/sync/buckets", { body: { buckets: [] } })),
+    // None by name means all of them.
+    mutationFn: (names: string[]) =>
+      data(api.POST("/api/sync/buckets", { body: { buckets: names } })),
     onSuccess: () => notify("Downloading in the background. You can keep using the workbench."),
     ...options,
   });
@@ -60,6 +68,9 @@ export function WikiSettings() {
   if (!status.data) return <Pending error={status.error} onRetry={() => void status.refetch()} />;
   const { buckets, last_sync, running, guides, teleports } = status.data;
   const { auto_sync_hours, next_auto_sync_at } = status.data;
+  const lacking = Object.entries(buckets).filter(
+    ([, bucket]) => bucket.is_stale || bucket.coverage !== "full",
+  );
   const isBusy = running || seed.isPending || refresh.isPending || download.isPending;
   return (
     <section className="panel">
@@ -85,6 +96,16 @@ export function WikiSettings() {
             ))}
           </ul>
         </details>
+      )}
+      {lacking.length > 0 && !running && (
+        <p className="notice">
+          {lacking.length === 1
+            ? "1 catalogue is missing or out of date."
+            : `${lacking.length} catalogues are missing or out of date.`}{" "}
+          {is_admin
+            ? "Sync Wiki Data downloads what is needed."
+            : "Whoever runs this workbench can download them."}
+        </p>
       )}
       <ul className="buckets">
         {Object.entries(buckets).map(([name, bucket]) => (
@@ -123,9 +144,10 @@ export function WikiSettings() {
             type="button"
             disabled={isBusy}
             title="Thousands of records, fetched slowly so as not to burden the wiki"
-            onClick={() => download.mutate()}
+            className={lacking.length > 0 ? "primary-action" : undefined}
+            onClick={() => download.mutate(lacking.map(([name]) => name))}
           >
-            Download everything
+            Sync Wiki Data
           </button>
           <button type="button" className="quiet" disabled={isBusy} onClick={() => seed.mutate()}>
             Load sample data

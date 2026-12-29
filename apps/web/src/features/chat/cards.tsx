@@ -5,7 +5,8 @@ import { useWorkspace } from "../../state/workspace";
 import { StatusChip } from "../../ui/bits";
 import { formatGp } from "../../ui/format";
 import { Icon, type IconName } from "../../ui/icons";
-import { METHOD_LABELS } from "../items/Acquisition";
+import { methodLabel } from "../items/Acquisition";
+import { NearestTravel } from "../items/NearestTravel";
 import { useWish } from "../items/wish";
 import { pictureUrl } from "../map/coords";
 import { useDirections } from "../map/directions";
@@ -113,7 +114,7 @@ function ItemFound({ found }: { found: ItemData }) {
     <Frame kind="item" icon="pouch" title={quantity > 1 ? `${quantity} × ${found.item}` : found.item}>
       {route ? (
         <div className="route-head">
-          <span className="method">{METHOD_LABELS[route.method]}</span>
+          <span className={`method method-${route.method}`}>{methodLabel(route.method)}</span>
           <strong>{route.title}</strong>
           {route.status === "met" ? (
             <StatusChip status="met" label="Best for you" />
@@ -121,6 +122,7 @@ function ItemFound({ found }: { found: ItemData }) {
             <StatusChip status={route.status} />
           )}
           {price && <small>{price}</small>}
+          {route.method === "spawn" && <small>Free pickup</small>}
         </div>
       ) : (
         <p className="muted">No source on record that this character can use.</p>
@@ -141,6 +143,9 @@ function ItemFound({ found }: { found: ItemData }) {
             </li>
           ))}
         </ul>
+      )}
+      {route?.nearest_travel && (
+        <NearestTravel travel={route.nearest_travel} place={route.locations[0]} />
       )}
       {able.length > 0 ? (
         <p className="teammates">

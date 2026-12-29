@@ -390,9 +390,11 @@ class WikiPages:
     def __init__(self, client: PoliteClient) -> None:
         self._client = client
 
-    async def fetch_sources(self, titles: Iterable[str]) -> dict[str, PageSource | None]:
+    async def fetch_sources(
+        self, titles: Iterable[str], *, batch: int = 10
+    ) -> dict[str, PageSource | None]:
         """Current wikitext per requested title; ``None`` when the page does not exist."""
-        pages = await self._query_revisions(titles, rvprop="ids|content", batch=10)
+        pages = await self._query_revisions(titles, rvprop="ids|content", batch=batch)
         try:
             return {
                 title: PageSource(
@@ -407,6 +409,40 @@ class WikiPages:
             }
         except (KeyError, IndexError, TypeError) as exc:
             raise UpstreamError("The wiki sent a page without its text") from exc
+
+    async def fetch_titles_using(self, template: str) -> list[str]:
+        """Every article that this template is on."""
+        titles: list[str] = []
+        continuation: dict[str, Any] = {}
+        seen: set[str] = set()
+        while True:
+            payload = await self._client.wiki(
+                {
+                    "action": "query",
+                    "list": "embeddedin",
+                    "eititle": f"Template:{template}",
+                    "einamespace": 0,
+                    "eilimit": 500,
+                    **continuation,
+                }
+            )
+            query = payload.get("query")
+            pages = query.get("embeddedin") if isinstance(query, dict) else None
+            if not isinstance(pages, list) or not all(
+                isinstance(page, dict) and isinstance(page.get("title"), str) for page in pages
+            ):
+                raise UpstreamError(f"The wiki's list of pages with '{template}' is malformed")
+            titles += [page["title"] for page in pages]
+            following = payload.get("continue")
+            if following is None:
+                return list(dict.fromkeys(titles))
+            token = following.get("eicontinue") if isinstance(following, dict) else None
+            if not isinstance(token, str) or not token.strip():
+                raise UpstreamError(f"The wiki's list of pages with '{template}' breaks off")
+            if token in seen:  # any earlier one, or it could go around in circles forever
+                raise UpstreamError(f"The wiki repeated a part of the pages with '{template}'")
+            seen.add(token)
+            continuation = following
 
     async def fetch_revids(self, titles: Iterable[str]) -> dict[str, int | None]:
         """Latest revision id per title, up to 50 titles per request."""

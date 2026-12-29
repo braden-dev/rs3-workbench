@@ -10,6 +10,10 @@ Numbers that measure nothing are no figures: "the first time", "the one in Varro
 get there". That goes for ways and the like alone: "the 2 runite ore method" is about ore. Nor is
 the number of a choice, as in "option 4", a quantity. Whoever asks about "#1" may be told about
 "#1".
+
+Two figures say more than how many. A distance may come with the way to go, and experience with
+the skill and the quest that it is from. Those must be right too: one quest's 24,000 Farming XP
+is no evidence for another's.
 """
 
 import html
@@ -46,11 +50,25 @@ class Claim:
     tolerance: Fraction = Fraction(0)
     # In a fact: words that may be added to ``things``, as it says where or of what they are.
     where: frozenset[str] = frozenset()
+    # For distances: which way, as in "nw". None if unsaid.
+    heading: str | None = None
+    # For experience: the quests that it may be from, by ``_name_key``. Empty if unsaid.
+    quests: frozenset[str] = frozenset()
+    # And in an answer, the skills that its sentence speaks of.
+    skills: frozenset[str] = frozenset()
+    # And whether it says so of each of those quests, not of all of them together.
+    is_of_each: bool = False
 
     @property
     def is_bare(self) -> bool:
         """Whether nothing says what it measures. It may be the number of a choice, "(4)"."""
         return self.kind == "label" or (self.kind == "plain" and not self.things)
+
+    def is_backed_by_any(self, facts: list["Claim"]) -> bool:
+        if not self.is_of_each:
+            return any(self.is_backed_by(fact) for fact in facts)
+        apart = [replace(self, quests=frozenset({quest})) for quest in self.quests]
+        return all(any(claim.is_backed_by(fact) for fact in facts) for claim in apart)
 
     def is_backed_by(self, fact: "Claim") -> bool:
         if self.is_bare and fact.is_bare:
@@ -64,6 +82,13 @@ class Claim:
         if not self.things or not fact.things:
             return self.things == fact.things
         if self.things[-1] != fact.things[-1]:
+            return False
+        if self.heading and fact.heading and self.heading != fact.heading:
+            return False
+        if self.quests and fact.quests and self.quests.isdisjoint(fact.quests):
+            return False
+        known = _SKILL_WORDS & (fact.where | {*fact.things})
+        if self.skills and known and self.skills.isdisjoint(known):
             return False
         # "Two ore" and "two runite ore" both fit 2 × Runite ore. "Two runite bars" doesn't.
         mine, theirs = {*self.things}, {*fact.things}
@@ -84,8 +109,14 @@ def ground(text: str, evidence: Iterable[EvidenceCard], asked: str = "") -> Grou
 
     ``asked`` is what the player wrote. It backs no figure but the numbers of choices in it.
     """
-    facts = {card.id: _facts(card) for card in evidence}
+    cards = list(evidence)
+    facts = {card.id: _facts(card) for card in cards}
     echoed = {claim.value for claim in find_claims(asked) if claim.kind == "label"}
+    quests = _Quests(quest for claims in facts.values() for c in claims for quest in c.quests)
+    for card in cards:  # those about one quest, by their title
+        if (name := _name_key(card.subject or card.title)) in quests.keys:
+            is_from = frozenset({name})
+            facts[card.id] = [replace(c, quests=c.quests or is_from) for c in facts[card.id]]
     withheld = 0
     kept_blocks = []
     blocks = re.split(r"\n\s*\n", text.strip())
@@ -96,7 +127,7 @@ def ground(text: str, evidence: Iterable[EvidenceCard], asked: str = "") -> Grou
             marker = _LIST_MARKER.match(line)
             start = marker.end() if marker else 0
             for sentence in _SENTENCE_END.split(line[start:]):
-                if _is_supported(sentence, nearby, facts, echoed):
+                if _is_supported(sentence, nearby, facts, echoed, quests):
                     kept.append(sentence)
                 else:
                     withheld += 1
@@ -111,14 +142,18 @@ def ground(text: str, evidence: Iterable[EvidenceCard], asked: str = "") -> Grou
 
 
 def _is_supported(
-    sentence: str, nearby: list[str], facts: dict[str, list[Claim]], echoed: set[Fraction]
+    sentence: str,
+    nearby: list[str],
+    facts: dict[str, list[Claim]],
+    echoed: set[Fraction],
+    quests: "_Quests",
 ) -> bool:
     own = _cited_ids(sentence)
     if any(card_id not in facts for card_id in own):
         return False  # whatever it says, it says so on made-up authority
     claims = [
         claim
-        for claim in find_claims(sentence)
+        for claim in find_claims(sentence, quests)
         if claim.kind != "label" or claim.value not in echoed
     ]
     if not claims:
@@ -127,10 +162,12 @@ def _is_supported(
     if any(card_id not in facts for card_id in ids):
         return False
     known = [fact for card_id in ids for fact in facts[card_id]]
-    return all(any(claim.is_backed_by(fact) for fact in known) for claim in claims)
+    return all(claim.is_backed_by_any(known) for claim in claims)
 
 
 def _facts(card: EvidenceCard) -> list[Claim]:
+    if skill := _XP_CARD.match(card.title):
+        return [c for line in card.facts for c in _xp_facts(line, skill[1])]
     title = [] if card.kind in _TITLED_BY_THE_MODEL else [card.title]
     claims = [c for line in (*title, *card.facts) for c in find_claims(_OUR_IDS.sub("", line))]
     if card.kind != "wiki":
@@ -144,6 +181,32 @@ def _facts(card: EvidenceCard) -> list[Claim]:
         return claims
     (skill,) = named
     return [replace(c, skill=skill) if c.kind == "level" and not c.skill else c for c in claims]
+
+
+# The card of ``modules/quests/module.py`` with a line for every quest: "Any skill, so Farming too:
+# Troll Stronghold (part of X): 10,000 XP (lamp; wiki: ...); can start now".
+_XP_CARD = re.compile(r"^Quests that give (.+) XP$")
+_XP_LINE = re.compile(r"^(?:Any skill, so .+? too: )?(?P<quest>.+?)(?: \(part of .+?\))?: [\d,.]+ ")
+# The amounts themselves, which are those for the skill of the card, and not what the wiki says.
+_XP_AMOUNT = re.compile(
+    rf"(?:: | \+ )(?P<xp>\d[\d,]*(?:\.\d+)?) (?:(?:{'|'.join(SKILLS)}) )?XP"
+    r"(?= \((?:lamp|wiki: )|;| \+ )"
+)
+_ELITE = re.compile(r"(?<!non-)(?<!non )\belite\b", re.IGNORECASE)
+
+
+def _xp_facts(line: str, skill: str) -> list[Claim]:
+    """What it is about, and that all of it can go to this skill, choice of the player or not."""
+    claims = find_claims(line)
+    if not (told := _XP_LINE.match(line)):
+        return claims
+    quests = frozenset({_name_key(told["quest"])})
+    where = frozenset({skill.lower()})
+    if _ELITE.search(line):
+        # The wiki tells two rates apart, "2,500, or 1,250 on an elite skill". One is for others.
+        its_own = {_value(match["xp"]) for match in _XP_AMOUNT.finditer(line)}
+        claims = [c for c in claims if not _is_xp(c) or c.value in its_own]
+    return [replace(c, quests=quests, where=c.where | where) if _is_xp(c) else c for c in claims]
 
 
 def _cited_around(blocks: list[str]) -> list[list[str]]:
@@ -195,20 +258,21 @@ def _any_of(words: Iterable[str]) -> str:
 
 
 # Words that can stand between a number and what it counts...
-_FILLERS = _word_set("additional extra further more other each of the these those your")
+_FILLERS = _word_set("additional extra free further more other each of the these those your")
 # ...and words that come after it, or show that nothing was named.
 _BREAKS = _word_set(
     "a about across after again all along alongside already also although always an and any "
-    "apiece are around as aside at available away be because before behind below beside besides "
-    "between beyond both bring but buy by called can closest collect completed cost costs "
-    "currently do done down during each east either else every excluding finished first for from "
-    "full gather get gets getting have he here however if in including inside instead into is it "
-    "its just labelled left less like listed made make makes making marked may me more must near "
-    "nearby nearest need needed needs next nor north not now of off on once only onto opposite "
-    "or out over per plus possible required requires sell sells she shown since so south start "
-    "started starts still stored such take takes than that the them then there they this through "
-    "to together too total toward towards under unless until up us use uses using versus via was "
-    "were west when where whereas which while whose will with within without yet you your"
+    "apiece are around as aside at available away be because before behind below beside "
+    "besides between beyond both bring but buy by called can closest collect come comes "
+    "coming completed cost costs currently do done down due during each east either else "
+    "every excluding finished first for from full gather get gets getting have he here "
+    "however if in including inside instead into is it its just labelled left less like "
+    "listed made make makes making marked may me more must near nearby nearest need needed "
+    "needs next nor north not now of off on once only onto opposite or out over per plus "
+    "possible required requires sell sells she shown since so south start started starts "
+    "still stored such take takes than that the them then there they this through to together "
+    "too total toward towards under unless until up us use uses using versus via was were "
+    "west when where whereas which while whose will with within without yet you your"
 )
 # What there can be a number of without it being a figure: "two ways".
 _IDEA = _any_of(
@@ -315,14 +379,18 @@ _LIST_MARKER = re.compile(r"^\s*(?:[-*•]\s+)?\d{1,2}[.)]\s+")
 _GAME_NAME = re.compile(r"\bRuneScape 3\b|\bRS3\b", re.IGNORECASE)
 
 
-def find_claims(text: str) -> list[Claim]:
-    """Every number in the text, spelled out or not, with what it seems to measure."""
+def find_claims(text: str, quests: "_Quests | None" = None) -> list[Claim]:
+    """Every number in the text, spelled out or not, with what it seems to measure.
+
+    With ``quests``, those on the cards, also which of them it says that experience is from.
+    """
     # The answer is shown as Markdown, where "&#49;4" reads as "14".
     text = unicodedata.normalize("NFKC", html.unescape(_CITATION.sub(" ", text)))
     text = text.replace("\N{FRACTION SLASH}", "/")  # what NFKC makes of "½"
     text = _GAME_NAME.sub("", re.sub(r"[*_`~]", "", text))
     text = _spelled_as_digits(text)
     claims: list[Claim] = []
+    spans: list[tuple[int, int]] = []
     end = 0
     for match in _NUMBER.finditer(text):
         if _is_no_figure(match, text):
@@ -334,7 +402,8 @@ def find_claims(text: str) -> list[Claim]:
             )
         claims.append(claim)
         end = match.start() + len(match[0].rstrip(","))  # which "28, 35" has in the figure
-    return claims
+        spans.append((match.start(), end))
+    return quests.attribute(text, claims, spans) if quests else claims
 
 
 def _is_no_figure(match: re.Match[str], text: str) -> bool:
@@ -388,11 +457,51 @@ def _claim(match: re.Match[str], text: str) -> Claim:
     if _LABEL_BEFORE.search(before):
         return Claim(value, "label")
     things = _things_counted(before, after)
+    if things and things[0] in _DISTANCE and _DISTANCE_WORDS.issuperset(things):
+        heading = _heading(before, after)
+        return Claim(value, "plain", tolerance=tolerance, things=("tile",), heading=heading)
+    if things and things[-1] == "xp" and (into := _SKILLS_OF_XP.match(after)):
+        named = [
+            canonical_skill(name) for name in re.findall(_SKILL, into["skills"], re.IGNORECASE)
+        ]
+        things = (*(skill.lower() for skill in named if skill), *things)
     if not things and _PRICE_BEFORE.search(before):
         return Claim(value, "coins", tolerance=tolerance)
     if not things and (_LABEL_IF_BARE.search(before) or _is_in_brackets(before, after)):
         return Claim(value, "label")
     return Claim(value, "plain", tolerance=tolerance, things=things, where=_where(after))
+
+
+# ------------------------------------------------------------------------------- distances
+
+_DISTANCE = frozenset({"tile", "square"})
+# "57 tiles W" isn't about a kind of tile.
+_DISTANCE_WORDS = _DISTANCE | _word_set("n ne e se s sw w nw walk")
+_POINT = (
+    r"(?:(?:north|south)[\s-]?(?:east|west)|north|south|east|west)(?:ward|wards|ern|erly)?"
+    r"|[NS][EW]|[NSEW]"
+)
+# "57 tiles W of there", "57 tiles to the north-west", "57 tiles due west", "57 tiles away, west".
+_HEADING_AFTER = re.compile(
+    rf"^\s*(?:tiles?|squares?)\b[\s,(]*(?:(?:away|further|farther|or so|directly|due|just|to"
+    rf"|toward|towards|the|roughly|about|walk|direction|going|heading)[\s,]+)*(?P<point>{_POINT})\b",
+    re.IGNORECASE,
+)
+# "Walk west for 57 tiles", "west, about 57 tiles"
+_HEADING_BEFORE = re.compile(
+    rf"\b(?P<point>{_POINT})[\s,(]+(?:(?:for|about|around|roughly|some|another|by|of|it|is)[\s,]+)*$",
+    re.IGNORECASE,
+)
+
+
+def _heading(before: str, after: str) -> str | None:
+    found = _HEADING_AFTER.match(after) or _HEADING_BEFORE.search(before)
+    if not found:
+        return None
+    point = found["point"].lower()
+    if len(point) <= 2:
+        return point if found["point"].isupper() else None  # "57 tiles, e.g."
+    return "".join(word[0] for word in re.findall("north|south|east|west", point))
 
 
 def _is_in_brackets(before: str, after: str) -> bool:
@@ -441,13 +550,237 @@ def _until_break(words: list[str]) -> tuple[str, ...]:
     return tuple(_singular(word) for word in kept)
 
 
+_EXPERIENCE = frozenset({"xp", "exp", "experience"})
+
+
 def _singular(word: str) -> str:
     word = word.lower().replace("’", "'").removesuffix("'s").rstrip("'-")
+    if word in _EXPERIENCE:
+        return "xp"
     if word.endswith("ies") and len(word) > 4:
         return f"{word[:-3]}y"
     if word.endswith(("ches", "shes", "sses", "xes")):
         return word[:-2]
     return word[:-1] if word.endswith("s") and not word.endswith("ss") else word
+
+
+# ------------------------------------------------------------------------------ experience
+
+_SKILL_WORDS = frozenset(skill.lower() for skill in SKILLS)
+_SKILL_LIST = rf"(?:{_SKILL})(?:(?:\s*[,/&]\s*|\s+)(?:(?:and|or)\s+)?(?:{_SKILL}))*"
+# "7,000 XP in Farming", "... experience (Farming)", "... XP towards your Farming skill"
+_SKILLS_OF_XP = re.compile(
+    rf"^\s*(?:{_WORD}\s+){{0,3}}?(?:xp|exp|experience)\b[\s:(–-]*"
+    r"(?:points?\s+)?(?:(?:in|into|to|toward|towards|for|on|of|both|the|your|each|either)\s+)*"
+    rf"(?P<skills>{_SKILL_LIST})\b",
+    re.IGNORECASE,
+)
+_SKILL_SAID = re.compile(rf"\b(?:{'|'.join(SKILLS)})\b")
+# "at 42 Crafting", "Mining level 60": what it takes, not what it gives.
+_LEVEL_SAID = re.compile(
+    rf"\b\d+\s+(?:{_SKILL})\b(?!\s+(?:xp|exp|experience)\b)|\b(?:{_SKILL})\s+(?:levels?\s+)?\d+\b"
+    r"(?![,.]?\d)(?!\s*(?:xp|exp|experience)\b)",
+    re.IGNORECASE,
+)
+_GIVES = (
+    r"(?:gives?|gave|grants?|awards?|rewards?|provides?|yields?|offers?|earns?|gets?|is worth|has)"
+)
+# Of what gives experience: "Cook's Assistant gives", "24,000 XP from Cook's Assistant".
+_TITLE = (
+    r"[A-Z][\w'’]*(?:(?:\s+|:\s+|-)(?:(?:of|the|a|an|in|to|and|my|for|at|on)\s+)*[A-Z0-9][\w'’]*)*"
+)
+_SAID_TO_GIVE = re.compile(
+    rf"\b(?P<name>{_TITLE})[!?]?\s+(?:(?:quest|also|only|alone)\s+)*{_GIVES}\b"
+)
+_SAID_TO_BE_FROM = re.compile(
+    rf"\b(?:from|[Cc]ompleting|[Ff]inishing|[Dd]oing)\s+(?:the\s+)?(?P<name>{_TITLE})"
+)
+# What starts a sentence without being a name.
+_NO_NAME = _word_set(
+    "a all an another any both completing doing each every finishing first he here however it its "
+    "next no one only she so some that the then there these they this those which with you your "
+    "lamp lamps quest quests xp"
+)
+
+# Between the names of several quests: "the Rum Deal quest (started) and the Swan Song quest".
+_JOINS = r"(?:\b(?:and|or|plus|as\s+well\s+as|(?:along|together)\s+with)\b|[&/])"
+_AFTER_NAME = r"[\s\"“”]*(?:quests?\b\s*)?(?:\([^()\d]*\)\s*)?"
+_BETWEEN_NAMES = re.compile(rf"{_AFTER_NAME},?\s*(?:{_JOINS}\s*)?(?:the\s+)?[\"“]?")
+_ALONG_BEFORE = re.compile(
+    rf"\b(?P<name>{_TITLE}){_AFTER_NAME},?\s*{_JOINS}\s*(?:the\s+)?[\"“]?$"
+    # "Dragon Slayer, Rum Deal and Swan Song", but not "In Morytania, Rum Deal and Swan Song"
+    r"|(?:^|(?<=[Bb]oth\s)|(?<=,\s))(?!(?:After|As|At|Before|Besides|By|For|From|In|Like|On|Once|To"
+    rf"|Unlike|With|Without)\b)(?P<listed>{_TITLE}),\s*$"
+)
+_ALONG_AFTER = re.compile(
+    rf"{_AFTER_NAME},?\s*{_JOINS}\s*(?:the\s+)?[\"“]?(?P<name>{_TITLE})"
+    rf"|{_AFTER_NAME},\s*(?P<listed>{_TITLE})(?=\s*(?:,|{_JOINS}))"
+)
+# What says that it goes for every one of them.
+_EACH = re.compile(
+    r"\b(?:each|both|apiece|every\s+one|all\s+(?:of|three|four|five|gives?|grants?|awards?)"
+    r"|the\s+same)\b",
+    re.IGNORECASE,
+)
+_EACH_NEXT = re.compile(rf"{_AFTER_NAME},?\s*(?:each|both|all)\b", re.IGNORECASE)
+_CLAUSE_END = re.compile(r"[;:()]|\.(?!\d)|\b(?:so|but|while|whereas)\b", re.IGNORECASE)
+
+
+def _is_xp(claim: Claim) -> bool:
+    return claim.kind == "plain" and "xp" in claim.things
+
+
+def _name_key(name: str) -> str:
+    """The same however it is written: "The Fremennik Trials", "fremennik trials quest"."""
+    name = re.sub(r"['’`]|\((?:mini)?quest\)", "", name.lower())
+    words = re.findall(r"\w+", name)
+    if len(words) > 1 and words[0] == "the":
+        del words[0]
+    return " ".join(words)
+
+
+class _Quests:
+    """Those that the cards have the experience of, to find them in an answer."""
+
+    def __init__(self, keys: Iterable[str]) -> None:
+        # The longest first: "Dimension of Disaster: Curse of Arrav" isn't the whole of it.
+        self.keys = frozenset(keys)
+        names = []
+        for key in sorted(self.keys, key=len, reverse=True):
+            words = [r"['’`]?".join(word) for word in key.split()]
+            # "Contact" is a quest, and "contact" a word like any other.
+            is_word = len(words) == 1
+            names.append(
+                key[0].upper() + words[0][1:] if is_word else rf"(?i:{r'\W+'.join(words)})"
+            )
+        self._names = re.compile(rf"\b(?:{'|'.join(names)})(?!\w)")
+
+    def attribute(
+        self, text: str, claims: list[Claim], spans: list[tuple[int, int]]
+    ) -> list[Claim]:
+        """The same, with the quests that they are said to be from and the skills it is about."""
+        if not self.keys or not any(map(_is_xp, claims)):
+            return claims
+        groups = self._groups(text)
+        rest = _LEVEL_SAID.sub(" ", self._names.sub(" ", text))
+        skills = frozenset(skill.lower() for skill in _SKILL_SAID.findall(rest))
+        done = []
+        for i, (claim, (start, end)) in enumerate(zip(claims, spans, strict=True)):
+            if _is_xp(claim):
+                following = spans[i + 1][0] if i + 1 < len(spans) else len(text)
+                quests = self._of(text, groups, start, end, following)
+                own = _SKILL_WORDS.intersection(claim.things)
+                claim = replace(claim, quests=quests, skills=own or skills)
+            done.append(claim)
+        return self._of_each(text, groups, done, spans)
+
+    def _of_each(
+        self,
+        text: str,
+        groups: list[tuple[int, int, frozenset[str]]],
+        claims: list[Claim],
+        spans: list[tuple[int, int]],
+    ) -> list[Claim]:
+        """The same, with whether they are about each of several quests: "Rum Deal and Swan Song
+        both give 7,000 XP" isn't true if only one of them does."""
+        ends = [0]
+        # Not at what is in a name: "Dimension of Disaster: Curse of Arrav".
+        for match in _CLAUSE_END.finditer(self._names.sub(lambda m: "_" * len(m[0]), text)):
+            ends += [match.start(), match.end()]
+        ends.append(len(text))
+
+        def clause(start: int, end: int) -> str:
+            return text[max(e for e in ends if e <= start) : min(e for e in ends if e >= end)]
+
+        done = []
+        for claim, span in zip(claims, spans, strict=True):
+            group = next((group for group in groups if group[2] == claim.quests), None)
+            if group and _is_xp(claim):
+                quests = self._named_with(text, groups, group)
+                said = _EACH.findall(f"{clause(*span)} {clause(*group[:2])}")
+                # "Both give Farming XP: 7,000 XP and 24,000 XP" has one for each.
+                alike = [(c.quests, c.skills) for c in claims].count((claim.quests, claim.skills))
+                has_its_own = {word.lower() for word in said} == {"both"} and alike >= len(quests)
+                if said and len(quests) > 1 and not has_its_own:
+                    claim = replace(claim, quests=quests, is_of_each=True)
+            done.append(claim)
+        return done
+
+    @staticmethod
+    def _named_with(
+        text: str,
+        groups: list[tuple[int, int, frozenset[str]]],
+        group: tuple[int, int, frozenset[str]],
+    ) -> frozenset[str]:
+        """The quests of the group and what else is named along with them, on the cards or not."""
+        start, end, quests = group
+        if _EACH_NEXT.match(text[end:]):
+            # "Rum Deal, which is started, and Swan Song each give"
+            quests = quests.union(*(names for _, other_end, names in groups if other_end <= start))
+        for match in (_ALONG_BEFORE.search(text[:start]), _ALONG_AFTER.match(text[end:])):
+            name = _name_key(match["name"] or match["listed"]) if match else ""
+            if {*name.split()} - _NO_NAME - _SKILL_WORDS:
+                quests |= {name}
+        return quests
+
+    def _groups(self, text: str) -> list[tuple[int, int, frozenset[str]]]:
+        """Where which are named. "Rum Deal, Swan Song and Dream Mentor give" is about any of
+        them, but "Unlike Rum Deal, Swan Song gives" isn't."""
+        groups: list[tuple[int, int, frozenset[str]]] = []
+        row: list[re.Match[str]] = []
+        between = ""
+
+        def close() -> None:
+            if row and re.search(_JOINS, between):
+                names = frozenset(_name_key(match[0]) for match in row)
+                groups.append((row[0].start(), row[-1].end(), names))
+            else:
+                groups.extend((m.start(), m.end(), frozenset({_name_key(m[0])})) for m in row)
+            row.clear()
+
+        for match in self._names.finditer(text):
+            gap = text[row[-1].end() : match.start()] if row else ""
+            if row and not _BETWEEN_NAMES.fullmatch(gap):
+                close()
+                gap = ""
+            row.append(match)
+            between = gap
+        close()
+        return groups
+
+    def _of(
+        self,
+        text: str,
+        groups: list[tuple[int, int, frozenset[str]]],
+        start: int,
+        end: int,
+        following: int,
+    ) -> frozenset[str]:
+        """The one that comes right after it, as in "7,000 XP from Rum Deal". If none does, the
+        last one before it, or else the first after it."""
+        for group_start, _, names in groups:
+            if end <= group_start < following and _INTRODUCES.search(text[end:group_start]):
+                return names
+        before = [names for _, group_end, names in groups if group_end <= start]
+        if before:
+            return before[-1]
+        if groups:
+            return groups[0][2]
+        # None of them. It may still name one that isn't on the cards.
+        for pattern in (_SAID_TO_GIVE, _SAID_TO_BE_FROM):
+            for match in pattern.finditer(text):
+                name = _name_key(match["name"])
+                words = {*name.split()}
+                if words - _NO_NAME - _SKILL_WORDS:
+                    return frozenset({name})
+        return frozenset()
+
+
+_INTRODUCES = re.compile(
+    r"(?:\b(?:from|by|for|in|via|through|during|completing|finishing|doing)\s+(?:the\s+)?"
+    r"|\()[\"“*_]*$",
+    re.IGNORECASE,
+)
 
 
 def _value(figure: str) -> Fraction:

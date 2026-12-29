@@ -10,16 +10,21 @@ import { formatGp, formatNumber, useSettled } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { wikiPlace } from "../wiki/links";
 import { WikiLink } from "../wiki/WikiLink";
+import { NearestTravel } from "./NearestTravel";
 import { useWish } from "./wish";
 
 export const METHOD_LABELS: Record<Route["method"], string> = {
   ge: "Exchange",
+  spawn: "Spawn",
   shop: "Shop",
   craft: "Make",
   gather: "Gather",
   disassembly: "Disassemble",
   drop: "Drop",
 };
+/** A newer server can have ways that this client has never heard of. */
+export const methodLabel = (method: string) =>
+  (METHOD_LABELS as Record<string, string>)[method] ?? method;
 
 /** The wiki calls these drops as well, though nobody dies for them. */
 const DROP_LABELS: Record<NonNullable<Route["drop_kind"]>, string> = {
@@ -174,9 +179,10 @@ function Result({ result, item, quantity, ancestors }: ResultProps) {
           {root.hidden_routes} more sources not shown; these are the best of them.
         </p>
       )}
+      {/* Open to begin with: what to work towards is worth knowing about. */}
       {root.blocked_routes.length > 0 && (
-        <details className="blocked">
-          <summary>Not possible for this account ({root.blocked_routes.length})</summary>
+        <details className="blocked" open>
+          <summary>Needs unlocks ({root.blocked_routes.length})</summary>
           <ol className="routes">
             {root.blocked_routes.map((route, index) => (
               <RouteCard key={index} route={route} path={path} />
@@ -267,22 +273,27 @@ function RouteCard({ route, path, isBest }: { route: Route; path: string[]; isBe
   // A server from before 0.2 doesn't say where, and the desktop app can be connected to one.
   const places = Array.isArray(route.locations) ? route.locations : [];
   const shop = route.method === "shop" ? wikiPlace(route.evidence.url)?.page : undefined;
-  const method = route.drop_kind ? DROP_LABELS[route.drop_kind] : METHOD_LABELS[route.method];
+  const method = route.drop_kind ? DROP_LABELS[route.drop_kind] : methodLabel(route.method);
   return (
     <li className={`route route-${route.status}${isRecommended ? " route-best" : ""}`}>
       <div className="route-head">
-        <span className="method">{method}</span>
+        <span className={`method method-${route.method}`}>{method}</span>
         <strong>{route.title}</strong>
         {isRecommended ? (
           <StatusChip status="met" label="Best for you" />
         ) : (
-          route.status !== "met" && <StatusChip status={route.status} />
+          route.status !== "met" && (
+            <StatusChip status={route.status} label={route.status === "unmet" ? "Locked" : undefined} />
+          )
         )}
         <WikiLink url={route.evidence.url} about={route.title} />
       </div>
       <Metrics route={route} />
       {places.length > 0 && <Locations places={places} />}
       {shop && <Locations places={[shop]} />}
+      {route.nearest_travel && (
+        <NearestTravel travel={route.nearest_travel} place={places[0] ?? shop} />
+      )}
       {route.status === "unmet" && route.blocked_by.length > 0 && (
         <p className="route-blocked">{route.blocked_by.join(" · ")}</p>
       )}
@@ -344,12 +355,17 @@ function Locations({ places }: { places: string[] }) {
 /** The figures that decide between one route and another, each in its own pill. */
 function Metrics({ route }: { route: Route }) {
   const pills: ReactNode[] = [];
+  const { spawn_count, coords } = route;
   const add = (kind: string, content: ReactNode) =>
     pills.push(
       <li key={pills.length} className={`metric metric-${kind}`}>
         {content}
       </li>,
     );
+  if (route.method === "spawn") {
+    add("free", spawn_count && spawn_count > 1 ? `${formatNumber(spawn_count)} free spawns` : "Free pickup");
+  }
+  if (coords) add("plain", `(${Math.floor(coords.x)}, ${Math.floor(coords.y)})`);
   if (route.price_text) add("gp", route.price_text);
   if (route.total_cost_gp !== null) add("gp", `${formatGp(route.total_cost_gp)} in total`);
   else if (route.method === "ge") add("plain", "Price unknown");
@@ -415,9 +431,19 @@ function Ingredient({ node, path }: { node: ItemNode; path: string[] }) {
   );
 }
 
+const PLACE_CATALOGUES = new Set([
+  "item_spawns",
+  "farming_crops",
+  "shops",
+  "locations",
+  "resource_nodes",
+]);
+
 /** Says when an answer may be incomplete, and offers to fill the gap from the wiki. */
 function CoverageNote({ result, item }: { result: AcquisitionResult; item: string }) {
   const gaps = [...result.coverage.partial, ...result.coverage.missing];
+  // These only come as a whole, not for one item at a time.
+  const lacksPlaces = result.coverage.missing.some((name) => PLACE_CATALOGUES.has(name));
   const notify = useNotify();
   const fetchItem = useAction(
     () => data(api.POST("/api/items/fetch", { params: { query: { item } } })),
@@ -434,6 +460,12 @@ function CoverageNote({ result, item }: { result: AcquisitionResult; item: strin
       <p className="muted">
         Only part of the wiki is saved here, so there may be sources that aren&rsquo;t listed.
       </p>
+      {lacksPlaces && (
+        <p className="muted">
+          Free pickups, crops and what is mined or fished aren&rsquo;t downloaded yet. Sync Wiki Data
+          in Settings gets them.
+        </p>
+      )}
       <button type="button" disabled={fetchItem.isPending} onClick={() => fetchItem.mutate()}>
         {fetchItem.isPending ? "Asking the wiki…" : "Look it up on the wiki"}
       </button>

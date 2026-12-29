@@ -1,0 +1,353 @@
+# Curated list of the places that not everybody can get into. The wiki's data says what a shop
+# sells and where it is, but not that nobody gets there before a certain quest.
+#
+#   region         the name of its wiki page, and `aliases` others that the wiki's data uses for it
+#   quests         every one is needed to get in, and completed unless `partial` is true
+#   partial        it opens somewhere along the quest. Nobody can tell from outside whether a quest
+#                  in progress is far enough, so until it is completed that counts as unconfirmed
+#   in_progress    what to tell somebody who is on that quest
+#   or_quests      others that lead there too: a part of any one of them will do
+#   skills         levels that the door asks for, such as those of guilds
+#   members        whether it is in the members' part of the game
+#   league_region  what the wiki calls the whole region, for places in it that say nothing more
+#   is_wilderness  whether players can be attacked there, which hardcore ironmen are warned about
+#   reason         how it is known
+#
+# What is inside a place goes with it: a shop in the "Ithell district" is in Prifddinas. The nearest
+# place that is listed here decides. So a place can also be listed because it is open, by itself or
+# within one that isn't. Do list open ones that are easily mistaken: RuneScape 3 dropped several
+# requirements that Old School RuneScape still has.
+#
+# Checked against runescape.wiki (CC BY-NC-SA 3.0), December 2026.
+
+gates:
+  # Havenhythe
+  - region: "Amberfell"
+    quests: ["Secrets of Amberfell"]
+    partial: true
+    in_progress: "Accessible once bridge is repaired during Secrets of Amberfell"
+    members: true
+    reason: "The bridge to the town is out until it is repaired during the quest"
+  - region: "Havenhythe"
+    aliases: ["Wendlewick"]
+    league_region: "Havenhythe"
+    quests: ["Visions of Havenhythe"]
+    partial: true
+    in_progress: "Accessible once Visions of Havenhythe has led you there"
+    members: false
+    reason: "The first journey there is part of the quest"
+
+  - region: "Shuruk-Ba"
+    quests: ["Heralds of Crimson"]
+    partial: true
+    members: true
+    reason: "The quest leads there"
+
+  # Tirannwn
+  - region: "Prifddinas"
+    aliases:
+      - "Amlodd district"
+      - "Amlodd Clan"
+      - "Amlodd"
+      - "Cadarn district"
+      - "Cadarn Clan"
+      - "Cadarn"
+      - "Crwys district"
+      - "Crwys Clan"
+      - "Crwys"
+      - "Hefin district"
+      - "Hefin Clan"
+      - "Hefin"
+      - "Iorwerth district"
+      - "Iorwerth Clan"
+      - "Iorwerth"
+      - "Ithell district"
+      - "Ithell Clan"
+      - "Ithell"
+      - "Meilyr district"
+      - "Meilyr Clan"
+      - "Meilyr"
+      - "Trahaearn district"
+      - "Trahaearn Clan"
+      - "Trahaearn"
+      - "Tower of Voices"
+      - "Max Guild"
+    quests: ["Plague's End"]
+    members: true
+    reason: "The city is only sung back at the end of the quest"
+  - region: "Lletya"
+    quests: ["Mourning's End Part I"]
+    partial: true
+    in_progress: "Accessible once Mourning's End Part I has led you there"
+    or_quests: ["The Prisoner of Glouphrie"]
+    members: true
+    reason: "The elves keep it hidden until either quest leads there"
+  - region: "Tirannwn"
+    aliases: ["Isafdar", "Tyras Camp", "Port Tyras", "Elf Camp", "Arandar"]
+    quests: ["Regicide"]
+    partial: true
+    in_progress: "Accessible once Regicide has led you through the Underground Pass"
+    members: true
+    reason: "The way in, through the Underground Pass or Arandar, opens during the quest"
+  - region: "Tarddiad"
+    quests: ["The Light Within"]
+    partial: true
+    members: true
+    reason: "The World Gate leads there from a point in the quest"
+
+  # Desert
+  - region: "Menaphos"
+    aliases:
+      - "Menaphos Merchant district"
+      - "Menaphos Imperial district"
+      - "Menaphos Port district"
+      - "Menaphos Worker district"
+      - "Merchant district"
+      - "Imperial district"
+      - "Port district"
+      - "Worker district"
+    quests: ["The Jack of Spades"]
+    partial: true
+    in_progress: "Accessible once Ozan has got you in during The Jack of Spades"
+    members: true
+    reason: "The gates are closed to strangers until the quest"
+  - region: "Sophanem"
+    quests: ["Icthlarin's Little Helper"]
+    partial: true
+    members: true
+    reason: "The city is under quarantine, and the way in opens during the quest"
+  - region: "Desert Mining Camp"
+    quests: ["The Tourist Trap"]
+    partial: true
+    members: true
+    reason: "The guards let nobody in who isn't on the quest or done with it"
+  - region: "Pollnivneach"
+    members: true
+    reason: "An open town"
+  - region: "Nardah"
+    members: true
+    reason: "An open town"
+
+  # Morytania
+  - region: "Morytania"
+    aliases:
+      - "Canifis"
+      - "Port Phasmatys"
+      - "Mort'ton"
+      - "Mort Myre Swamp"
+      - "Slayer Tower"
+      - "Barrows"
+    members: true
+    reason: "Open to members since 27 March 2012, when Priest in Peril stopped being needed"
+  - region: "Burgh de Rott"
+    quests: ["In Aid of the Myreque"]
+    partial: true
+    members: true
+    reason: "The gate opens once the quest has been started"
+  - region: "Meiyerditch"
+    aliases: ["Sanguinesti region"]
+    quests: ["The Darkness of Hallowvale"]
+    partial: true
+    members: true
+    reason: "The boat there is repaired during the quest"
+  - region: "Darkmeyer"
+    quests: ["The Branches of Darkmeyer"]
+    partial: true
+    members: true
+    reason: "Only vyres are let in, and the disguise is part of the quest"
+  - region: "Harmony Island"
+    quests: ["The Great Brain Robbery"]
+    partial: true
+    members: true
+    reason: "The quest leads there"
+  - region: "Mos Le'Harmless"
+    aliases: ["Trouble Brewing"]
+    quests: ["Cabin Fever"]
+    members: true
+    reason: "The ship only sails there after the quest"
+  - region: "Braindeath Island"
+    quests: ["Rum Deal"]
+    partial: true
+    members: true
+    reason: "Pirate Pete takes you there during the quest"
+  - region: "Dragontooth Island"
+    members: true
+    reason: "The ghost captain sails there whether or not Ghosts Ahoy has been started"
+
+  # Fremennik province
+  - region: "Miscellania"
+    aliases: ["Etceteria", "Miscellania Castle"]
+    quests: ["The Fremennik Trials"]
+    members: true
+    reason: "The sailor only takes those who are Fremennik"
+  - region: "Miscellania and Etceteria dungeon"
+    quests: ["Royal Trouble"]
+    partial: true
+    members: true
+    reason: "The way down opens during the quest"
+  - region: "Jatizso"
+    aliases: ["Neitiznot"]
+    quests: ["The Fremennik Isles"]
+    partial: true
+    members: true
+    reason: "The ferries only take those who are on the quest or done with it"
+  - region: "Lunar Isle"
+    quests: ["Lunar Diplomacy"]
+    partial: true
+    members: true
+    reason: "The pirates sail there during the quest"
+  - region: "Keldagrim"
+    members: true
+    reason: "Whoever walks in the first time is on The Giant Dwarf, so nobody is kept out"
+
+  # Kandarin
+  - region: "West Ardougne"
+    quests: ["Plague City"]
+    partial: true
+    members: true
+    reason: "The way in through the sewers opens during the quest"
+  - region: "Gu'Tanoth"
+    quests: ["Watchtower"]
+    partial: true
+    members: true
+    reason: "The ogres let nobody in who hasn't done them the favours of the quest"
+  - region: "Jiggig"
+    quests: ["Zogre Flesh Eaters"]
+    partial: true
+    members: true
+    reason: "The guards keep it closed off until the quest"
+  - region: "Piscatoris Fishing Colony"
+    quests: ["Swan Song"]
+    members: true
+    reason: "The sea trolls have to be driven out first"
+  - region: "Tree Gnome Stronghold"
+    aliases: ["Grand Tree", "Gnome Stronghold"]
+    members: true
+    reason: "The gate is open to members. The quests only add ways to travel there"
+  - region: "Ape Atoll"
+    aliases: ["Marim"]
+    quests: ["Monkey Madness"]
+    partial: true
+    members: true
+    reason: "The quest leads there"
+  - region: "Oo'glog"
+    members: true
+    reason: "An open town. Its spas and some of its shops open with As a First Resort"
+
+  # Karamja
+  - region: "Shilo Village (location)"
+    aliases: ["Shilo Village"]
+    quests: ["Shilo Village"]
+    members: true
+    reason: "The village is overrun by the undead until the quest is done"
+  - region: "Kharazi Jungle"
+    quests: ["Legends' Quest"]
+    partial: true
+    members: true
+    reason: "The map that the way in takes is part of the quest"
+  - region: "Herblore Habitat"
+    members: true
+    reason: "Open to members"
+
+  # Elsewhere
+  - region: "Zanaris"
+    quests: ["Lost City"]
+    members: true
+    reason: "The door in the shed only opens for those who can make a dramen staff"
+  - region: "Fairy Resistance Hideout"
+    quests: ["A Fairy Tale II - Cure a Queen"]
+    partial: true
+    members: true
+    reason: "The quest gives away the code that leads there"
+  - region: "Dorgesh-Kaan"
+    quests: ["Death to the Dorgeshuun"]
+    members: true
+    reason: "The guards let surface dwellers in after the quest"
+  - region: "Freneskae"
+    quests: ["Fate of the Gods"]
+    partial: true
+    members: true
+    reason: "The World Gate leads there from a point in the quest"
+  - region: "Senntisten"
+    members: true
+    reason: "The door north of the Archaeology Guild is open. The quest City of Senntisten only adds a ring to teleport there with"
+  - region: "Camdozaal"
+    quests: ["Defender of Varrock"]
+    partial: true
+    members: true
+    reason: "The way into the mountain opens during the quest"
+  - region: "The Arc"
+    aliases:
+      - "Wushanko Isles"
+      - "Waiko"
+      - "Tuai Leit"
+      - "Whale's Maw"
+      - "Aminishi"
+      - "Goshima"
+      - "Cyclosis"
+      - "The Islands That Once Were Turtles"
+    quests: ["Impressing the Locals"]
+    members: true
+    reason: "Ships only sail to the Arc after the quest"
+  - region: "Void Knights' Outpost"
+    members: true
+    reason: "The squire at Port Sarim takes any member there"
+
+  # Open to all, but it takes a warning. What the wiki has as a part of it needn't be listed. These
+  # are names that lead to other pages, such as that of "Ruins (west)".
+  - region: "Wilderness"
+    aliases:
+      - "Western Ruins"
+      - "West ruins"
+      - "Ruins (west)"
+      - "Eastern Ruins"
+      - "East ruins"
+      - "Ruins (east)"
+      - "Forgotten Cemetery"
+      - "Ice Plateau"
+      - "Mage Arena"
+      - "Rogue's Castle"
+      - "Wilderness volcano"
+    is_wilderness: true
+    members: false
+    reason: "Open, but players can attack each other there"
+
+  # Within the Wilderness on the wiki, but nobody can be attacked there
+  - region: "Daemonheim"
+    members: false
+    reason: "Open, and not a part of the Wilderness where players fight each other"
+  - region: "Fort Forinthry"
+    members: false
+    reason: "Open, and south of where the Wilderness begins"
+
+  # Guilds
+  - region: "Legends' Guild"
+    quests: ["Legends' Quest"]
+    partial: true
+    in_progress: "The grounds open when Legends' Quest is started, the building when it is completed"
+    members: true
+    reason: "The guards only let in who is on the quest or done with it"
+  - region: "Heroes' Guild"
+    quests: ["Heroes' Quest"]
+    members: true
+    reason: "The door only opens for those who completed the quest"
+  - region: "Fishing Guild"
+    skills: [{ name: Fishing, level: 68 }]
+    members: true
+    reason: "The door asks for the level"
+  - region: "Ranging Guild"
+    skills: [{ name: Ranged, level: 40 }]
+    members: true
+    reason: "The door asks for the level"
+  - region: "Wizards' Guild"
+    skills: [{ name: Magic, level: 66 }]
+    members: true
+    reason: "The door asks for the level"
+  - region: "Crafting Guild"
+    skills: [{ name: Crafting, level: 40 }]
+    members: false
+    reason: "The door asks for the level"
+  - region: "Cooks' Guild"
+    skills: [{ name: Cooking, level: 32 }]
+    members: false
+    reason: "The door asks for the level"

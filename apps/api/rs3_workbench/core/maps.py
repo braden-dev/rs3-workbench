@@ -15,6 +15,9 @@ WORLD = -1
 PRIFDDINAS = 231
 # There are some 800, counted up from 0. Whatever is above this isn't one of them.
 MAX_MAP_ID = 99_999
+# All of the game: what ``docs/maps.json`` has as the bounds of the uncut grid. No map, however it
+# numbers its squares, has any beyond that.
+GRID = (0, 0, 6400, 12800)
 
 # Of the grid, what the surface map shows where it is: west, south, east, north. Its bounds say
 # more than that, since it has other pieces of the grid drawn in where there is only sea.
@@ -94,6 +97,11 @@ class GameMaps:
             plane=there.plane,
             map_id=at.map_id,
         )
+
+
+def is_on_grid(x: float, y: float) -> bool:
+    """Whether there can be such a square. Not a number and infinity aren't, either."""
+    return _is_in(GRID, x, y)
 
 
 def surface_square(at: Coords) -> Coords | None:

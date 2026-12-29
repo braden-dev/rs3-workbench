@@ -5,6 +5,7 @@ python scripts/smoke_sidecar.py ../desktop/src-tauri/binaries/rs3-workbench-api-
 
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -63,6 +64,11 @@ def check(binary: Path, data_dir: Path, attempt: str) -> None:
         assert code == 0, f"exit code {code}"
         # Closing the last connection folds the write-ahead log back in and removes it.
         assert not list(data_dir.glob("*.db-wal")), "the databases were not closed cleanly"
+        # Read once it has let go of the file. docs/region_gates.yaml was bundled.
+        conn = sqlite3.connect(data_dir / "knowledge.db")
+        (gates,) = conn.execute("SELECT count(*) FROM region_gates").fetchone()
+        conn.close()
+        assert gates >= 20, f"{gates} region gates"
         print(f"  stdin closed: exit 0 after {time.monotonic() - stopping:.1f}s, no WAL left")
     finally:
         if process.poll() is None:

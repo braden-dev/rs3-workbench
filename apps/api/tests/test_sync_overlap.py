@@ -25,12 +25,13 @@ from rs3_workbench.modules.items.tools import ItemArgs, find_item
 from rs3_workbench.services import Services, build_services
 from rs3_workbench.sync import incremental
 from rs3_workbench.sync.incremental import WikiSync
-from tests.fakes import Client, FakeClock, FakeUpstream, FakeWiki, sync_with
+from tests.fakes import Client, FakeClock, FakeUpstream, FakeWiki, serve_catalogues, sync_with
 
 
 @pytest.fixture
 def wiki(wiki: FakeWiki, upstream: FakeUpstream) -> FakeWiki:
     wiki.buckets = {name: [] for name in BUCKETS}
+    serve_catalogues(wiki)
     upstream.handlers["runescape.wiki"] = wiki.answer
     return wiki
 

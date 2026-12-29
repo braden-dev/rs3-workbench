@@ -605,6 +605,27 @@ test("an item says how to get it and who could make it, and goes on either list"
   await waitFor(() => expect(asked("GET /api/items/acquisition")[0]!.query.item).toBe("Rune platebody"));
 });
 
+test("a free pickup comes with the nearest teleport to it", async () => {
+  const nearest_travel = {
+    ...{ name: "Seers' Village lodestone", status: "met", destination: "Seers' Village" },
+    ...{ distance_tiles: 57, direction: "W", wiki_url: "", requirements: [], place: "The wood" },
+  };
+  const best_route = {
+    ...{ method: "spawn", title: "Pick up in The wood (5 spawns)", status: "met" },
+    ...{ price_text: null, total_cost_gp: null, locations: ["The wood"], spawn_count: 5 },
+    nearest_travel,
+  };
+  await show();
+  await ask("Where are dwellberries?");
+  const found = { ...ITEM, ui_data: { ...ITEM.ui_data, best_route } };
+  await tell(begun(), ...cards(found), done("In the wood [E2].", { cards: [found], cited: ["E2"] }));
+  const card = within(chat()).getByRole("region", { name: "Rune platebody" });
+  expect(within(card).getByText("Spawn")).toBeTruthy();
+  expect(within(card).getByText("Free pickup")).toBeTruthy();
+  const chip = within(card).getByRole("button", { name: "Seers' Village lodestone · 57 tiles W" });
+  expect(chip.title).toBe("See The wood on the map");
+});
+
 test("a wiki page can be read from its card", async () => {
   server.answers["GET /api/wiki/page"] = {
     ...{ title: "Zaros", page: "Zaros", revid: 1, url: "https://runescape.wiki/w/Zaros", sections: [] },

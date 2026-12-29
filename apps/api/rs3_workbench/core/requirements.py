@@ -8,6 +8,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 from rs3_workbench.core.accounts import Account
+from rs3_workbench.db.knowledge import quest_key
 
 
 class Status(StrEnum):
@@ -25,6 +26,8 @@ class Requirement(BaseModel):
     status: Status
     skill: str | None = None
     level: int | None = None
+    # The quest it is about, whichever part of it is needed.
+    quest: str | None = None
     # For manual unlocks: the key under which the player can record the answer.
     unlock_key: str | None = None
     boostable: bool = False
@@ -80,7 +83,64 @@ def quest(title: str, account: Account, *, started_is_enough: bool = False) -> R
         kind="quest_started" if started_is_enough else "quest",
         label=f"{'Started' if started_is_enough else 'Completed'}: {title}",
         status=status,
+        quest=title,
     )
+
+
+class Need(BaseModel):
+    """What the wiki asks of anybody. ``check`` says whether a certain account has it."""
+
+    kind: Literal["quest", "skill", "other"]
+    # Of the quest or the skill, or for ``other`` all of it in the wiki's words.
+    name: str
+    level: int = 1
+    # "partial" is for quests that open something at a point on the way, which nobody but the
+    # player can tell. "during" is for what is closed again once the quest is done.
+    stage: Literal["completed", "partial", "started", "during"] = "completed"
+
+    @property
+    def text(self) -> str:
+        if self.kind == "skill":
+            return f"{self.level} {self.name}"
+        return _STAGES.get(self.stage, "") + self.name
+
+
+_STAGES = {"partial": "Partial completion of ", "started": "Started: ", "during": "During "}
+
+
+def check(need: Need, account: Account) -> Requirement:
+    if need.kind == "skill":
+        return skill(need.name, need.level, account)
+    if need.kind == "other":
+        return Requirement(kind="other", label=need.name, status=Status.UNKNOWN)
+    if need.stage in ("completed", "started"):
+        return quest(need.name, account, started_is_enough=need.stage == "started")
+    progress = account.quest(need.name)
+    if progress is None or progress.status == "STARTED":
+        status = Status.UNKNOWN
+    elif progress.status == "COMPLETED":
+        status = Status.UNMET if need.stage == "during" else Status.MET
+    else:
+        status = Status.UNMET
+    return Requirement(kind="quest", label=need.text, status=status, quest=need.name)
+
+
+def without_repeats(requirements: Iterable[Requirement]) -> list[Requirement]:
+    """Each quest and skill once, by the strictest that is asked of it."""
+    found: dict[tuple[str, str], Requirement] = {}
+    for requirement in requirements:
+        name = requirement.quest or requirement.skill
+        key = ("named", quest_key(name)) if name else (requirement.kind, requirement.label)
+        if requirement.kind == "membership":
+            key = ("membership", "")
+        held = found.get(key)
+        if held is None or _strictness(requirement) > _strictness(held):
+            found[key] = requirement
+    return list(found.values())
+
+
+def _strictness(requirement: Requirement) -> tuple[int, int]:
+    return _SEVERITY[requirement.status], requirement.level or 0
 
 
 def manual_unlock(key: str, label: str, account: Account) -> Requirement:

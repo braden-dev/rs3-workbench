@@ -48,6 +48,7 @@ from rs3_workbench.modules.quests.catalogue import (
     sort_quests,
 )
 from rs3_workbench.modules.quests.eligibility import skill_checks
+from rs3_workbench.modules.quests.xp import XpQuests, quests_with_xp
 from rs3_workbench.sync.incremental import WikiSync
 
 MODULE_ID = "quests"
@@ -195,6 +196,15 @@ class QuestService:
         """What the catalogue has on a quest."""
         quests = self._catalogue(ctx)
         return next((q for q in quests if q.page.casefold() == page.casefold()), None)
+
+    def xp_rewards(
+        self, ctx: AccountContext, skill: str, *, include_completed: bool = False
+    ) -> XpQuests:
+        """The quests that give experience in this skill, those that can be done now first."""
+        with self._db.read() as conn:
+            quests = load_catalogue(conn, ctx)
+            wanted = [q for q in quests if include_completed or q.progress != "COMPLETED"]
+            return quests_with_xp(conn, wanted, skill)
 
     def _catalogue(self, ctx: AccountContext) -> list[QuestSummary]:
         with self._db.read() as conn:

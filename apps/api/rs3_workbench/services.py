@@ -121,7 +121,7 @@ def build_services(
     entities = EntityResolver(knowledge)
     travel = TravelResolver(knowledge, maps)
     places = PlaceResolver(knowledge, sync, travel, maps, clock)
-    acquisition = AcquisitionResolver(knowledge, clock)
+    acquisition = AcquisitionResolver(knowledge, clock, travel)
     tracker = RoutineTracker(workspace, clock)
     tracker.publish_built_ins()
 

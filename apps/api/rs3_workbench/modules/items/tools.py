@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import re
 import sqlite3
 from collections.abc import Callable
 from typing import Any
@@ -12,6 +13,7 @@ from rs3_workbench.adapters.wiki_pages import wiki_url
 from rs3_workbench.core.accounts import AccountContext, OwnerType
 from rs3_workbench.core.acquisition import AcquisitionResolver, AcquisitionResult, Route
 from rs3_workbench.core.entities import EntityResolver
+from rs3_workbench.core.nearest import RouteTravel
 from rs3_workbench.db.knowledge import normalise_name
 from rs3_workbench.errors import NotFoundError, ValidationFailedError, WorkbenchError
 from rs3_workbench.llm.schemas import ProposalType
@@ -137,11 +139,8 @@ def is_plain_name(name: str) -> bool:
 
 def item_card(result: AcquisitionResult, lists: set[OwnerType]) -> EvidenceCard:
     root = result.root
-    facts = [_describe(route) for route in root.routes[:ROUTES_SHOWN]]
-    facts += [
-        f"Not possible for this account: {route.title} ({'; '.join(route.blocked_by)})"
-        for route in root.blocked_routes[:ROUTES_SHOWN]
-    ]
+    facts = [_describe(route) for route in _worth_telling(root.routes)]
+    facts += [_describe_blocked(route) for route in _worth_telling(root.blocked_routes)]
     facts += result.suppressed
     if (versus := result.craft_vs_buy) and versus.cheaper:
         facts.append(f"Buying costs {versus.buy_gp:,} gp, making it {versus.craft_gp:,} gp")
@@ -186,8 +185,55 @@ def _item_data(result: AcquisitionResult, lists: set[OwnerType]) -> ItemData:
     )
 
 
+def _worth_telling(routes: list[Route]) -> list[Route]:
+    """The first few, and the best of every other kind: five beaches with seaweed on them are no
+    reason to leave out the shop that sells it."""
+    told = routes[:ROUTES_SHOWN]
+    kinds = {route.method for route in told}
+    for route in routes[ROUTES_SHOWN:]:
+        if route.method not in kinds:
+            kinds.add(route.method)
+            told.append(route)
+    return told
+
+
+# From what blocks a route to what may follow "needs".
+_AS_A_NEED = (
+    (re.compile(r"^Completed: "), ""),
+    (re.compile(r"^Partial completion of (.+)$"), r"\1 (partial completion)"),
+    (re.compile(r"^Started: (.+)$"), r"\1 (started)"),
+    (re.compile(r"^No available way to get (.+)$"), r"\1, which this character can't get"),
+    (re.compile(r"^Circular: (.+) is what is being made$"), r"\1, which is made from this"),
+)
+
+
+def _describe_blocked(route: Route) -> str:
+    needs = []
+    for reason in route.blocked_by:
+        for pattern, told in _AS_A_NEED:
+            reason = pattern.sub(told, reason)
+        needs.append(reason)
+    return f"{route.title}: blocked — needs {'; '.join(needs)}"
+
+
+def _nearest(travel: RouteTravel) -> str:
+    parts = []
+    if travel.distance_tiles and travel.direction:
+        parts.append(f"walk {travel.distance_tiles} tiles {travel.direction} from there")
+    if travel.status == "unknown":
+        parts.append("unconfirmed for this character")
+    elif travel.status == "unmet":
+        parts.append("this character doesn't have it")
+    return f"nearest: {travel.name}{f' ({", ".join(parts)})' if parts else ''}"
+
+
 def _describe(route: Route) -> str:
-    parts = [route.title]
+    nearest = _nearest(route.nearest_travel) if route.nearest_travel else None
+    if route.method == "spawn":
+        parts = [f"{route.title} — {', '.join(filter(None, ('free', nearest)))}"]
+        nearest = None
+    else:
+        parts = [route.title]
     if route.price_text:
         parts.append(route.price_text)
     if route.total_cost_gp is not None:
@@ -202,7 +248,9 @@ def _describe(route: Route) -> str:
         )
     if open_checks := [r.label for r in route.requirements if r.status == "unknown"]:
         parts.append("unconfirmed: " + ", ".join(open_checks))
-    if route.risk.warn:
+    if nearest:
+        parts.append(nearest)
+    if route.risk.warn or (route.method == "spawn" and route.risk.level == "dangerous"):
         parts.append(f"risk {route.risk.level.replace('_', ' ')}")
     if able := [mate.rsn for mate in route.teammates if mate.status == "met"]:
         parts.append(f"{', '.join(able)} could make it")

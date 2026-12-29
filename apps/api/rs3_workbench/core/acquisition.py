@@ -22,23 +22,29 @@ from collections import deque
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 
 from pydantic import BaseModel, Field
 
+from rs3_workbench.adapters.wiki_bucket import chunked
+from rs3_workbench.adapters.wiki_needs import PlaceRef, parse_place
 from rs3_workbench.adapters.wiki_pages import wiki_url
 from rs3_workbench.clock import Clock, utcnow
 from rs3_workbench.core import requirements as req
 from rs3_workbench.core.accounts import Account, AccountContext
+from rs3_workbench.core.maps import Coords
+from rs3_workbench.core.nearest import NearestTravel, RouteTravel, Whereabouts
 from rs3_workbench.core.policy import AccountPolicy, GePolicy
 from rs3_workbench.core.prices import ItemPrice, lookup_price
-from rs3_workbench.core.requirements import Requirement, Status
+from rs3_workbench.core.regions import Access, Regions
+from rs3_workbench.core.requirements import Need, Requirement, Status
 from rs3_workbench.core.skills import canonical_skill
+from rs3_workbench.core.travel import TravelResolver
 from rs3_workbench.core.view import View
 from rs3_workbench.db.connection import Database
 from rs3_workbench.db.knowledge import get_state, normalise_name
 
-Method = Literal["ge", "shop", "craft", "gather", "disassembly", "drop"]
+Method = Literal["ge", "spawn", "shop", "craft", "gather", "disassembly", "drop"]
 RiskLevel = Literal["none_known", "elevated", "unknown", "dangerous"]
 # What has to be done for what the wiki calls a drop: fight, use a skill, or open something.
 DropKind = Literal["combat", "gathering", "loot"]
@@ -48,7 +54,16 @@ DEFAULT_MAX_NODES = 120
 MAX_ROUTES_ROOT = 12
 MAX_ROUTES_NESTED = 4
 MAX_DISASSEMBLY_SOURCES = 6
+# Of one kind, for the requested item: spawns that differ in nothing but where they are, and
+# those that need an unlock first. These are kept apart, or a long list would push them out.
+MAX_SPAWNS = 5
+MAX_LOCKED = 6
+# How many places a route lists, the handiest first.
+MAX_LOCATIONS = 6
+IN_THE_WILDERNESS = " in the Wilderness"
 DANGEROUS_COMBAT_LEVEL = 90
+# In one query. SQLite's own limit is 32,766.
+MAX_SQL_NAMES = 5000
 # As the wiki's drop tables call them. Any others have nothing to do with a fight.
 COMBAT_DROPS = frozenset({"combat", "slayer"})
 GATHERING_SKILLS = frozenset(
@@ -69,7 +84,8 @@ _RISK_ORDER: dict[RiskLevel, int] = {
     "dangerous": 3,
 }
 _IRONMAN_ORDER: dict[Method, int] = {
-    "shop": 0,
+    "spawn": 0,
+    "shop": 1,
     "ge": 1,
     "gather": 2,
     "craft": 2,
@@ -78,11 +94,12 @@ _IRONMAN_ORDER: dict[Method, int] = {
 }
 _MAIN_ORDER: dict[Method, int] = {
     "ge": 0,
-    "shop": 1,
-    "gather": 2,
-    "craft": 2,
-    "disassembly": 3,
-    "drop": 4,
+    "spawn": 1,
+    "shop": 2,
+    "gather": 3,
+    "craft": 3,
+    "disassembly": 4,
+    "drop": 5,
 }
 
 
@@ -152,8 +169,14 @@ class Route(View):
     # Reused, so never multiplied by the number of batches.
     tools: list[str] = Field(default_factory=list)
     facility: str | None = None
-    # Where to gather it, the handiest places first.
+    # Where to gather it or pick it up, the handiest places first.
     locations: list[str] = Field(default_factory=list)
+    # Of a spawn: how many of them lie there at a time.
+    spawn_count: int | None = None
+    # And where on the map: the first of them, or None if the wiki doesn't say.
+    coords: Coords | None = None
+    # The best way to the first of those places. Only for what was asked for, not its ingredients.
+    nearest_travel: RouteTravel | None = None
     # What the recipe makes. When that isn't the item itself, ``conversion`` bridges the two.
     output_name: str | None = None
     conversion: DoseConversion | None = None
@@ -183,6 +206,7 @@ class ItemNode(View):
     status: Status
     tradeable: bool | None = None
     routes: list[Route] = Field(default_factory=list)
+    # What this account can't use yet, each with what it lacks. Never left out in favour of others.
     blocked_routes: list[Route] = Field(default_factory=list)
     hidden_routes: int = 0
     # Cheapest fully priced way to end up with the quantity, or None if any price is missing.
@@ -256,6 +280,30 @@ class _Item:
         return tuple(dict.fromkeys(filter(None, (self.name, self.page))))
 
 
+class _NodeKind(NamedTuple):
+    """What goes into one route: the same rocks, but not both safe ones and dangerous ones."""
+
+    skill: str
+    page: str
+    is_wild: bool
+
+
+@dataclass(frozen=True)
+class _Node:
+    """One place with a rock, fishing spot or hotspot that gives the item."""
+
+    row: sqlite3.Row
+    place: PlaceRef
+    level: int | None
+    # To get there, apart from the level.
+    requirements: list[Requirement]
+    notes: list[str]
+
+    @property
+    def status(self) -> Status:
+        return req.worst(requirement.status for requirement in self.requirements)
+
+
 @dataclass
 class _Pending:
     node: ItemNode
@@ -285,18 +333,48 @@ def _whole_coins(text: str) -> int | None:
         return None
 
 
+def _grouped(rows: Iterable[sqlite3.Row], column: str) -> dict[str, list[sqlite3.Row]]:
+    groups: dict[str, list[sqlite3.Row]] = {}
+    for row in rows:
+        groups.setdefault(row[column], []).append(row)
+    return groups
+
+
 def _strip_links(text: str) -> str:
     return re.sub(r"\[\[(?:[^\]|]*\|)?([^\]]*)\]\]", r"\1", text)
 
 
-def _evidence(source: str, page: str) -> Evidence:
-    return Evidence(source=source, page=page, url=wiki_url(page))
+def _evidence(source: str, page: str, section: str = "") -> Evidence:
+    return Evidence(source=source, page=page, url=wiki_url(page, section))
+
+
+def _needs(row: sqlite3.Row) -> list[Need]:
+    return [Need.model_validate(need) for need in json.loads(row["needs_json"])]
+
+
+def _at(row: sqlite3.Row) -> Whereabouts:
+    """Of a spawn or a resource node."""
+    return Whereabouts(
+        row["location"],
+        row["location_page"],
+        x=row["x"],
+        y=row["y"],
+        plane=row["plane"],
+        map_id=row["map_id"],
+    )
+
+
+def _level_not_listed(skill: str) -> Requirement:
+    return Requirement(kind="other", label=f"{skill} level not listed", status=Status.UNKNOWN)
 
 
 class AcquisitionResolver:
-    def __init__(self, knowledge: Database, clock: Clock = utcnow) -> None:
+    def __init__(
+        self, knowledge: Database, clock: Clock = utcnow, travel: TravelResolver | None = None
+    ) -> None:
         self._db = knowledge
         self._clock = clock
+        self._travel = travel or TravelResolver(knowledge)
 
     def resolve(
         self,
@@ -311,6 +389,7 @@ class AcquisitionResolver:
         with self._db.read() as conn:
             search = _Search(conn, ctx, self._clock(), _Budget(max_nodes))
             root = search.run(item, quantity, frozenset(normalise_name(a) for a in ancestors))
+            search.add_travel(root, self._travel, self._clock)
             coverage = _coverage(conn)
         crafts = [r for r in [*root.routes, *root.blocked_routes] if r.method in _MADE]
         return AcquisitionResult(
@@ -340,6 +419,14 @@ class _Search:
         self.now = now
         self.budget = budget
         self.suppressed: list[str] = []
+        self.regions = Regions(conn)
+        # What was asked of the database, and its answer. A tree has the same ingredients, shops
+        # and monsters many times over, and nothing changes while it is being made.
+        self._answers: dict[tuple[str, tuple[Any, ...]], list[sqlite3.Row]] = {}
+        self._shops: dict[str, list[sqlite3.Row]] | None = None
+        self._monsters: dict[str, list[sqlite3.Row]] = {}
+        # Where each route leads, by its ``id``.
+        self._whereabouts: dict[int, Whereabouts] = {}
         self._queue: deque[_Pending] = deque()
 
     def run(self, item: str, quantity: int, ancestors: frozenset[str]) -> ItemNode:
@@ -379,13 +466,16 @@ class _Search:
 
         cap = MAX_ROUTES_ROOT if pending.depth == 0 else MAX_ROUTES_NESTED
         gathered = self._gather_routes(item)
+        grown = self._farming_routes(item, need)
         routes = [
             *self._ge_routes(item, node.quantity, is_root=pending.depth == 0),
+            *self._limit(node, self._spawn_routes(item, node.quantity), min(cap, MAX_SPAWNS)),
             *self._limit(node, self._shop_routes(item, node.quantity), cap),
-            *gathered,
+            *self._limit(node, gathered, cap),
+            *grown,
             *self._craft_routes(item, node.quantity, need),
             *self._disassembly_routes(item, need),
-            *self._limit(node, self._drop_routes(item, gathered), cap),
+            *self._limit(node, self._drop_routes(item, gathered, grown), cap),
         ]
         if item.known and (gate := req.membership(item.is_members_only, self.account)):
             for route in routes:
@@ -398,25 +488,32 @@ class _Search:
             node.state = "no_known_source"
 
     def _limit(self, node: ItemNode, routes: list[Route], cap: int) -> list[Route]:
-        """Trim long lists of interchangeable leaves, but only after checking eligibility."""
+        """Trim long lists of interchangeable leaves, but only after checking eligibility.
+
+        What needs an unlock has room of its own, so that it is there however much else there is.
+        """
         for route in routes:
             route.status = req.worst(r.status for r in route.requirements)
         routes.sort(key=self._rank)
-        node.hidden_routes += max(0, len(routes) - cap)
-        return routes[:cap]
+        usable = [route for route in routes if route.status is not Status.UNMET]
+        locked = [route for route in routes if route.status is Status.UNMET]
+        kept = [*usable[:cap], *locked[: min(cap, MAX_LOCKED)]]
+        node.hidden_routes += len(routes) - len(kept)
+        return kept
 
     def _load_item(self, name: str) -> _Item:
-        row = self.conn.execute(
+        found = self._rows(
             "SELECT * FROM items WHERE item_name = ? OR page_name = ? COLLATE NOCASE"
             " ORDER BY item_name = ? DESC, id LIMIT 1",
-            (name, name, name),
-        ).fetchone()
-        if row is None:
+            *(name, name, name),
+        )
+        if not found:
             return _Item(name, None, None, None, None, known=False)
+        (row,) = found
         ids = json.loads(row["item_ids_json"])
-        siblings = self.conn.execute(
+        siblings = self._rows(
             "SELECT item_name, variant FROM items WHERE page_name = ? ORDER BY id",
-            (row["page_name"],),
+            row["page_name"],
         )
         return _Item(
             # Asked for by page: the answer is about one named variant, and says which.
@@ -471,6 +568,47 @@ class _Search:
             )
         ]
 
+    def _spawn_routes(self, item: _Item, quantity: int | None) -> list[Route]:
+        rows = self._rows(
+            "SELECT * FROM item_spawns WHERE page_name = ? ORDER BY id", item.page or item.name
+        )
+        routes = []
+        for row in rows:
+            # The wiki names the variant that lies there, if the page has several. What it calls
+            # something else altogether is a slip where there is only one that it can be.
+            is_this = any(_same_name(name, row["item_name"]) for name in item.names)
+            if not is_this and any(_same_name(name, row["item_name"]) for name in item.variants):
+                continue
+            place = PlaceRef(row["location"], row["location_page"], bool(row["is_inside"]))
+            access = self._access(place, row["league_region"])
+            count = row["spawn_count"]
+            notes = [row["note"], *access.notes]
+            if not is_this and len(item.variants) > 1:
+                notes.append("The wiki doesn't say which kind it is")
+            if quantity is not None and quantity > count:
+                notes.append(f"Only {count} at a time, and then they have to appear again")
+            if row["is_inside"] or not row["location_page"]:
+                where = f"in {row['location']}"
+            else:
+                where = f"– {row['location']}"
+            route = Route(
+                method="spawn",
+                title=f"Pick up {where} ({count} {'spawn' if count == 1 else 'spawns'})",
+                status=Status.UNKNOWN,
+                requirements=self._requirements(
+                    self._membership(row["is_members_only"]), _needs(row), access
+                ),
+                locations=[row["location"]],
+                spawn_count=count,
+                coords=_at(row).coords,
+                risk=self._place_risk(place, row["league_region"]),
+                notes=[note for note in notes if note],
+                evidence=_evidence("Item spawns", row["page_name"], "Spawns"),
+            )
+            self._whereabouts[id(route)] = _at(row)
+            routes.append(route)
+        return routes
+
     def _shop_routes(self, item: _Item, quantity: int | None) -> list[Route]:
         routes = []
         seen: set[tuple[str, str, str]] = set()
@@ -483,53 +621,237 @@ class _Search:
                 continue  # the shop buys this item from players but does not sell it
             is_coins = currency is not None and currency.casefold() == "coins"
             unit = _whole_coins(price) if is_coins else None
-            location = _strip_links(row["store_location"] or "").removeprefix("N/A")
+            place, shop = self._shop(row)
+            location = place.text
             if (key := (row["page_name"], location, f"{price} {currency}")) in seen:
                 continue
             seen.add(key)
+            league_region = shop["league_region"] if shop else None
+            access = self._access(place, league_region)
             stock = _int(row["store_stock"])
             notes = [_strip_links(row["store_notes"])] if row["store_notes"] else []
             if stock is not None and quantity is not None and quantity > stock:
                 notes.append(f"Shop stocks {stock} at a time")
             if row["stock_limitation"]:
                 notes.append(_strip_links(row["stock_limitation"]))
-            in_wilderness = "wilderness" in f"{location} {row['page_name']}".casefold()
-            routes.append(
-                Route(
-                    method="shop",
-                    title=row["page_name"] + (f", {location}" if location else ""),
-                    status=Status.UNKNOWN,
-                    requirements=self._membership(row["is_members_only"]),
-                    unit_cost=unit,
-                    price_text=f"{price} {currency or ''}".strip() if price else None,
-                    total_cost_gp=_times(unit, quantity),
-                    risk=self._risk("dangerous", "In the Wilderness")
-                    if in_wilderness
-                    else Risk(level="none_known"),
-                    notes=notes,
-                    evidence=_evidence("Shop stock", row["page_name"]),
-                )
+            is_members_only = row["is_members_only"]
+            if is_members_only is None and shop:
+                is_members_only = shop["is_members_only"]
+            route = Route(
+                method="shop",
+                title=row["page_name"] + (f", {location}" if location else ""),
+                status=Status.UNKNOWN,
+                requirements=self._requirements(self._membership(is_members_only), [], access),
+                unit_cost=unit,
+                price_text=f"{price} {currency or ''}".strip() if price else None,
+                total_cost_gp=_times(unit, quantity),
+                risk=self._place_risk(place, league_region, row["page_name"]),
+                notes=[*notes, *access.notes],
+                evidence=_evidence("Shop stock", row["page_name"]),
             )
+            self._whereabouts[id(route)] = Whereabouts(
+                location or row["page_name"], place.page, subjects=(row["page_name"],)
+            )
+            routes.append(route)
         return routes
 
+    def _shop(self, line: sqlite3.Row) -> tuple[PlaceRef, sqlite3.Row | None]:
+        """Where the shop of this line is. The line may say it, and otherwise the shop's page."""
+        told = parse_place((line["store_location"] or "").removeprefix("N/A"))
+        if self._shops is None:
+            self._shops = _grouped(self._rows("SELECT * FROM shops ORDER BY id"), "shop_key")
+        shops = self._shops.get(normalise_name(line["page_name"]), [])
+        # One page can be about a whole chain. The line then says which of them it is of.
+        shop = next((row for row in shops if row["location_text"] == told.text), None)
+        shop = shop or (shops[0] if len(shops) == 1 or (shops and not told.text) else None)
+        if told.page or shop is None:
+            return told, shop
+        page = PlaceRef(shop["location_text"], shop["location_page"], bool(shop["is_inside"]))
+        return (page if not told.text else PlaceRef(told.text, page.page, page.is_inside)), shop
+
     def _gather_routes(self, item: _Item) -> list[Route]:
+        """Those kept by hand, with the places that the wiki knows, and then the rest of those.
+
+        What is in the Wilderness is always a route of its own. As one more place in the list of
+        a safe route it would look as safe as the others.
+        """
+        nodes = self._nodes(item)
         routes = []
         for row in self._rows_by_name("gather_sources", "item_name", item):
             source = json.loads(row["payload_json"])
             needs = [req.skill(s["name"], s["level"], self.account) for s in source["skills"]]
-            routes.append(
-                Route(
+            skills = {skill["name"] for skill in source["skills"]}
+            listed: dict[bool, list[str]] = {False: [], True: []}
+            for name in source.get("locations", []):
+                listed[self._is_wilderness(parse_place(name), None)].append(name)
+            for is_wild, locations in listed.items():
+                if not locations and (is_wild or listed[True]):
+                    continue  # nothing by hand, so what the wiki has gets a route below
+                route = Route(
                     method="gather",
-                    title=source["title"],
+                    title=source["title"] + (IN_THE_WILDERNESS if is_wild else ""),
                     status=Status.UNKNOWN,
                     requirements=[*self._membership(source.get("is_members")), *needs],
                     tools=source.get("tools", []),
-                    locations=source.get("locations", []),
+                    locations=locations,
+                    risk=self._wilderness_risk(is_wild),
                     teammates=self._teammates(item, lambda mate, s=source: _gather_needs(s, mate)),
                     notes=[source["note"]] if source.get("note") else [],
                     evidence=_evidence("Curated gathering data", source["page"]),
                 )
-            )
+                same = next(
+                    (
+                        key
+                        for key in nodes
+                        if key.skill in skills
+                        and normalise_name(key.page) == normalise_name(source["page"])
+                        and key.is_wild is is_wild
+                    ),
+                    None,
+                )
+                self._merge_places(route, self._reachable(nodes.pop(same, []) if same else []))
+                routes.append(route)
+        return [*routes, *(self._node_route(item, key, found) for key, found in nodes.items())]
+
+    def _nodes(self, item: _Item) -> dict[_NodeKind, list[_Node]]:
+        """Rocks, fishing spots and hotspots that give it."""
+        found: dict[_NodeKind, list[_Node]] = {}
+        for name in item.names:
+            for row in self._rows(
+                "SELECT * FROM resource_nodes WHERE item_key = ? ORDER BY id",
+                normalise_name(name),
+            ):
+                if row["skill"] != "Fishing" and _same_name(name, row["item_name"]):
+                    self._add_node(found, row, row["level"])
+        # A fishing spot's fish are among the wiki's drops.
+        for name in item.names:
+            for row in self._rows(
+                "SELECT n.*, d.drop_json FROM drops d JOIN resource_nodes n"
+                " ON n.source_page = d.page_name AND n.skill = 'Fishing'"
+                " WHERE d.item_name = ? ORDER BY n.id",
+                name,
+            ):
+                _, levels = _drop_kind(_json_dict(row["drop_json"]), row["source_page"])
+                self._add_node(found, row, levels.get("Fishing"))
+        return found
+
+    def _add_node(
+        self, found: dict[_NodeKind, list[_Node]], row: sqlite3.Row, level: int | None
+    ) -> None:
+        place = PlaceRef(row["location"], row["location_page"], bool(row["is_inside"]))
+        is_wild = self._is_wilderness(place, row["league_region"])
+        nodes = found.setdefault(_NodeKind(row["skill"], row["source_page"], is_wild), [])
+        if any(node.place.text == place.text for node in nodes):
+            return
+        access = self._access(place, row["league_region"])
+        is_members_only = row["is_members_only"]
+        if is_members_only is None and place.page:
+            around = next(self.regions.around(place.page), None)
+            is_members_only = around["is_members_only"] if around else None
+        needs = self._requirements(self._membership(is_members_only), _needs(row), access)
+        nodes.append(_Node(row, place, level, needs, access.notes))
+
+    @staticmethod
+    def _reachable(nodes: list[_Node]) -> list[_Node]:
+        """The most certain ones first."""
+        certainty = [Status.MET, Status.UNKNOWN, Status.UNMET]
+        return sorted(nodes, key=lambda node: certainty.index(node.status))
+
+    def _merge_places(self, route: Route, nodes: list[_Node]) -> None:
+        """Add the wiki's places to those kept by hand, which are the handiest and stay first."""
+        listed = [normalise_name(place) for place in route.locations]
+        open_to_all = [node for node in nodes if node.status is Status.MET]
+        for node in open_to_all:
+            key = normalise_name(node.place.text)
+            is_listed = any(_is_within(key, name) for name in listed)
+            if len(route.locations) < MAX_LOCATIONS and not is_listed:
+                route.locations = [*route.locations, node.place.text]
+        first = listed[0] if listed else ""
+        known = next((n for n in nodes if _is_within(normalise_name(n.place.text), first)), None)
+        if known or (open_to_all and not listed):
+            self._whereabouts[id(route)] = _at((known or open_to_all[0]).row)
+        elif listed:
+            self._whereabouts[id(route)] = Whereabouts(route.locations[0])
+
+    def _node_route(self, item: _Item, kind_of: _NodeKind, nodes: list[_Node]) -> Route:
+        skill, page, is_wild = kind_of.skill, kind_of.page, kind_of.is_wild
+        nodes = self._reachable(nodes)
+        best = nodes[0]
+        alike = [node for node in nodes if node.status is best.status]
+        notes = [*best.notes]
+        if best.row["notes"] and skill == "Mining":
+            notes.append(f"{best.row['notes']} at {best.place.text}")
+        if locked := len(nodes) - len(alike):
+            notes.append(f"{locked} more {'place needs' if locked == 1 else 'places need'} more")
+        level = best.level
+
+        def needs(account: Account) -> list[Requirement]:
+            membership = req.membership(_bool(best.row["is_members_only"]), account)
+            return [
+                *([membership] if membership else []),
+                *([req.skill(skill, level, account)] if level else [_level_not_listed(skill)]),
+            ]
+
+        kind = page.partition(" (")[2].rstrip(")")
+        verb = {"Mining": "Mine", "Archaeology": "Excavate"}.get(skill, "Fish at")
+        title = f"{verb} {page}"
+        if skill == "Fishing":
+            title = f"Fish for {item.name}" + (f" ({kind})" if kind else "")
+        route = Route(
+            method="gather",
+            title=title + (IN_THE_WILDERNESS if is_wild else ""),
+            status=Status.UNKNOWN,
+            requirements=req.without_repeats([*best.requirements, *needs(self.account)]),
+            locations=[node.place.text for node in alike if node.place.text][:MAX_LOCATIONS],
+            risk=self._wilderness_risk(is_wild),
+            teammates=self._teammates(item, needs),
+            notes=notes,
+            evidence=_evidence("Resource locations", page),
+        )
+        if best.place.text:
+            self._whereabouts[id(route)] = _at(best.row)
+        return route
+
+    def _farming_routes(
+        self, item: _Item, need: Callable[[str, int | None], ItemNode]
+    ) -> list[Route]:
+        routes = []
+        seen: set[tuple[str, str | None]] = set()
+        for name in item.names:
+            for row in self._rows(
+                "SELECT * FROM farming_crops WHERE crop_key = ? ORDER BY level, id",
+                normalise_name(name),
+            ):
+                key = (row["seed_name"], row["patch_type"])
+                if key in seen or not _same_name(name, row["crop_name"]):
+                    continue
+                seen.add(key)
+                level = row["level"]
+
+                def needs(account: Account, level: int | None = level) -> list[Requirement]:
+                    membership = req.membership(True, account)
+                    return [
+                        *([membership] if membership else []),
+                        req.skill("Farming", level, account)
+                        if level
+                        else _level_not_listed("Farming"),
+                    ]
+
+                notes = [f"Yields {row['yield_text']} per harvest"] if row["yield_text"] else []
+                routes.append(
+                    Route(
+                        method="gather",
+                        title=f"Grow {item.name} (Farming)",
+                        status=Status.UNKNOWN,
+                        requirements=needs(self.account),
+                        # One patch takes one or a few, and nobody can say how much it will give.
+                        inputs=[need(row["seed_name"], None)],
+                        facility=row["patch_type"],
+                        teammates=self._teammates(item, needs),
+                        notes=notes,
+                        evidence=_evidence("Farming", row["page_name"]),
+                    )
+                )
         return routes
 
     def _craft_routes(
@@ -607,22 +929,22 @@ class _Search:
 
     def _recipe_rows(self, names: tuple[str, ...]) -> list[sqlite3.Row]:
         marks = ",".join("?" * len(names))
-        return self.conn.execute(
+        return self._rows(
             "SELECT * FROM recipes WHERE id IN"
             f" (SELECT recipe_id FROM recipe_outputs WHERE output_name IN ({marks}))"
             " ORDER BY sequence IS NULL, sequence, id",
-            names,
-        ).fetchall()
+            *names,
+        )
 
     def _disassembly_routes(
         self, item: _Item, need: Callable[[str, int | None], ItemNode]
     ) -> list[Route]:
-        rows = self.conn.execute(
+        rows = self._rows(
             "SELECT d.*, m.share, m.is_special FROM disassembly_materials m"
             " JOIN disassembly d ON d.id = m.disassembly_id WHERE m.material = ?"
             " ORDER BY m.is_special DESC, m.share IS NULL, m.share DESC, d.level, d.name LIMIT ?",
-            (item.name, MAX_DISASSEMBLY_SOURCES),
-        ).fetchall()
+            *(item.name, MAX_DISASSEMBLY_SOURCES),
+        )
         routes = []
         for row in rows:
             rolls = _int(json.loads(row["payload_json"] or "{}").get("mat_quantity"))
@@ -656,17 +978,29 @@ class _Search:
             )
         return routes
 
-    def _drop_routes(self, item: _Item, gathered: list[Route]) -> list[Route]:
-        """``gathered`` are the routes already there. The wiki has a rock's ore as its drop too."""
+    def _drop_routes(self, item: _Item, gathered: list[Route], grown: list[Route]) -> list[Route]:
+        """The first two are the routes already there. The wiki has a rock's ore as its drop too,
+        and a crop as that of the plant, which goes by a name of its own: "Dwellberry bush"."""
         already = {normalise_name(route.evidence.page) for route in gathered}
+        crops = [
+            {"Farming": need.level}
+            for route in grown
+            for need in route.requirements
+            if need.skill == "Farming"
+        ]
         seen: set[tuple[str, str, str]] = set()
         monsters: dict[str, tuple[list[Requirement], Risk] | None] = {}
         routes = []
-        for row in self._rows_by_name("drops", "item_name", item):
+        drops = self._rows_by_name("drops", "item_name", item)
+        self._look_up_monsters({row["page_name"] for row in drops})
+        for row in drops:
             drop = json.loads(row["drop_json"] or "{}")
             page = row["page_name"]
             monster = drop.get("Dropped from") or page
             if _is_historical(monster) or _is_historical(page) or normalise_name(page) in already:
+                continue
+            kind, levels = _drop_kind(drop, page)
+            if kind == "gathering" and levels in crops:
                 continue
             chance = DropChance(
                 rarity=str(drop.get("Rarity") or "Unknown"),
@@ -679,7 +1013,6 @@ class _Search:
             seen.add(key)
             if page not in monsters:
                 monsters[page] = self._monster(page)
-            kind, levels = _drop_kind(drop, page)
             needs, risk = monsters[page] or self._no_monster(page, kind, levels)
             routes.append(
                 Route(
@@ -712,12 +1045,21 @@ class _Search:
             return needs, Risk(level="none_known")
         return needs, self._risk("unknown", "No combat data for this source")
 
+    def _look_up_monsters(self, pages: set[str]) -> None:
+        """All of an item's at once: hundreds of them drop some runes."""
+        for some in chunked(sorted(pages - self._monsters.keys()), MAX_SQL_NAMES):
+            marks = ",".join("?" * len(some))
+            rows = self._rows(
+                "SELECT page_name, combat_level, slayer_level, is_members_only FROM monsters"
+                f" WHERE page_name IN ({marks})",
+                *some,
+            )
+            found = _grouped(rows, "page_name")
+            self._monsters |= {page: found.get(page, []) for page in some}
+
     def _monster(self, page: str) -> tuple[list[Requirement], Risk] | None:
         """None if it isn't one that is known here."""
-        rows = self.conn.execute(
-            "SELECT combat_level, slayer_level, is_members_only FROM monsters WHERE page_name = ?",
-            (page,),
-        ).fetchall()
+        rows = self._monsters[page]
         if not rows:
             return None
         flags = {_bool(r["is_members_only"]) for r in rows}
@@ -735,15 +1077,54 @@ class _Search:
 
     # -- helpers
 
+    def _rows(self, query: str, *values: Any) -> list[sqlite3.Row]:
+        """The answer to it, which is only looked up once."""
+        if (query, values) not in self._answers:
+            self._answers[query, values] = self.conn.execute(query, values).fetchall()
+        return self._answers[query, values]
+
     def _rows_by_name(self, table: str, column: str, item: _Item) -> list[sqlite3.Row]:
         # Shops and drops name the exact variant when the wiki distinguishes one.
         for name in item.names:
-            rows = self.conn.execute(
-                f"SELECT * FROM {table} WHERE {column} = ? ORDER BY id", (name,)
-            ).fetchall()
-            if rows:
+            if rows := self._rows(f"SELECT * FROM {table} WHERE {column} = ? ORDER BY id", name):
                 return rows
         return []
+
+    def _access(self, place: PlaceRef, league_region: str | None) -> Access:
+        """What it takes to get there. Being near a place says nothing about that, but the region
+        that it is in still does."""
+        page = place.page if place.is_inside else None
+        return self.regions.access(self.account, page, league_region)
+
+    def _requirements(
+        self, membership: list[Requirement], needs: list[Need], access: Access
+    ) -> list[Requirement]:
+        own = [req.check(need, self.account) for need in needs]
+        return req.without_repeats([*membership, *own, *access.requirements])
+
+    def _place_risk(self, place: PlaceRef, league_region: str | None, name: str = "") -> Risk:
+        return self._wilderness_risk(self._is_wilderness(place, league_region, name))
+
+    def _is_wilderness(self, place: PlaceRef, league_region: str | None, name: str = "") -> bool:
+        """What is only near a place in the Wilderness counts as well, unless the wiki gives the
+        region that it is in. When in doubt, a warning is the lesser harm."""
+        page = place.page if place.is_inside or not league_region else None
+        if self.regions.is_wilderness(page, league_region):
+            return True
+        said = "wilderness" in f"{place.text} {name}".casefold()
+        return said and not self.regions.is_listed_as_safe(page)
+
+    def _wilderness_risk(self, is_wild: bool) -> Risk:
+        return self._risk("dangerous", "In the Wilderness") if is_wild else Risk(level="none_known")
+
+    def add_travel(self, root: ItemNode, travel: TravelResolver, clock: Clock) -> None:
+        """Only here, as working it out for every ingredient's sources would take a while."""
+        routes = [r for r in [*root.routes, *root.blocked_routes] if id(r) in self._whereabouts]
+        if not routes:
+            return
+        nearest = NearestTravel(self.conn, self.account, travel, self.regions, clock)
+        for route in routes:
+            route.nearest_travel = nearest.to(self._whereabouts[id(route)])
 
     def _membership(self, needed: int | bool | None) -> list[Requirement]:
         requirement = req.membership(None if needed is None else bool(needed), self.account)
@@ -809,7 +1190,9 @@ class _Search:
         route.status = req.worst(
             [*(r.status for r in route.requirements), *(child.status for child in route.inputs)]
         )
-        route.blocked_by = [r.label for r in route.requirements if r.status is Status.UNMET]
+        route.blocked_by = [
+            self._lacking(r) for r in route.requirements if r.status is Status.UNMET
+        ]
         for child in route.inputs:
             if child.state == "cycle":
                 route.blocked_by.append(f"Circular: {child.item} is what is being made")
@@ -832,25 +1215,42 @@ class _Search:
                     warn=route.risk.warn or inherited.warn,
                 )
 
+    def _lacking(self, requirement: Requirement) -> str:
+        level = self.account.skill_level(requirement.skill) if requirement.skill else None
+        return requirement.label + (f" (you have {level})" if level is not None else "")
+
     def _rank(self, route: Route) -> tuple[Any, ...]:
         order = _IRONMAN_ORDER if self.policy.is_ironman else _MAIN_ORDER
         tier: float = order[route.method]
         if route.unit_cost is None and route.method in ("ge", "shop"):
             tier = order["shop"] + 0.5  # an unknown price can't outrank a known one
+        is_spawn = route.method == "spawn"
+        if is_spawn and (route.status is Status.UNKNOWN or route.risk.level != "none_known"):
+            tier = order["shop"] + 0.25  # free, but a shop is there for certain, and safe
+        is_wild = route.method in ("spawn", "gather") and route.risk.level == "dangerous"
         chance = _probability(route.chance.rarity) if route.chance else None
         return (
             route.status is Status.UNMET,
             tier,
+            # With one life, a safe place that may be out of reach still goes before the Wilderness.
+            self.policy.warn_dangerous and is_wild,
             # Within a method, proven beats unproven. Across methods it doesn't: an account
             # that was never synced should still be told to craft before farming a rare drop.
             route.status is not Status.MET,
-            _RISK_ORDER[route.risk.level] if self.policy.warn_dangerous else 0,
+            _RISK_ORDER[route.risk.level] if self.policy.warn_dangerous or is_spawn else 0,
             -(chance or 0.0),
+            -(route.spawn_count or 0),
             route.total_cost_gp is None,
             route.total_cost_gp or 0,
             len(route.inputs),
             route.title,
         )
+
+
+def _is_within(place: str, listed: str) -> bool:
+    """Whether a place kept by hand is this one, perhaps with more said about it. The words may
+    be in another order: "Wilderness (level 9) south-west mine"."""
+    return place in listed or sorted(place.split()) == sorted(listed.split())
 
 
 def _times(unit: int | None, quantity: int | None) -> int | None:
@@ -1031,6 +1431,11 @@ _ACQUISITION_BUCKETS = (
     "disassembly",
     "dropsline",
     "infobox_monster",
+    "item_spawns",
+    "farming_crops",
+    "shops",
+    "locations",
+    "resource_nodes",
 )
 
 

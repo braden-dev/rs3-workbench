@@ -1659,9 +1659,12 @@ export interface components {
              * Method
              * @enum {string}
              */
-            method: "ge" | "shop" | "craft" | "gather" | "disassembly" | "drop";
+            method: "ge" | "spawn" | "shop" | "craft" | "gather" | "disassembly" | "drop";
+            nearest_travel: components["schemas"]["RouteTravel"] | null;
             /** Price Text */
             price_text: string | null;
+            /** Spawn Count */
+            spawn_count: number | null;
             status: components["schemas"]["Status"];
             /** Title */
             title: string;
@@ -2254,6 +2257,8 @@ export interface components {
             label: string;
             /** Level */
             level?: number | null;
+            /** Quest */
+            quest?: string | null;
             /** Skill */
             skill?: string | null;
             status: components["schemas"]["Status"];
@@ -2285,6 +2290,7 @@ export interface components {
             blocked_by: string[];
             chance: components["schemas"]["DropChance"] | null;
             conversion: components["schemas"]["DoseConversion"] | null;
+            coords: components["schemas"]["Coords"] | null;
             /** Drop Kind */
             drop_kind: ("combat" | "gathering" | "loot") | null;
             evidence: components["schemas"]["Evidence"];
@@ -2303,7 +2309,8 @@ export interface components {
              * Method
              * @enum {string}
              */
-            method: "ge" | "shop" | "craft" | "gather" | "disassembly" | "drop";
+            method: "ge" | "spawn" | "shop" | "craft" | "gather" | "disassembly" | "drop";
+            nearest_travel: components["schemas"]["RouteTravel"] | null;
             /** Notes */
             notes: string[];
             /** Output Name */
@@ -2314,6 +2321,8 @@ export interface components {
             /** Requirements */
             requirements: components["schemas"]["Requirement"][];
             risk: components["schemas"]["Risk"];
+            /** Spawn Count */
+            spawn_count: number | null;
             status: components["schemas"]["Status"];
             /** Teammates */
             teammates: components["schemas"]["TeammateCapability"][];
@@ -2325,6 +2334,27 @@ export interface components {
             total_cost_gp: number | null;
             /** Unit Cost */
             unit_cost: number | null;
+        };
+        /**
+         * RouteTravel
+         * @description The teleport that leads nearest to where a route starts.
+         */
+        RouteTravel: {
+            /** Destination */
+            destination: string;
+            /** Direction */
+            direction: ("here" | "N" | "NE" | "E" | "SE" | "S" | "SW" | "W" | "NW") | null;
+            /** Distance Tiles */
+            distance_tiles: number | null;
+            /** Name */
+            name: string;
+            /** Place */
+            place: string | null;
+            /** Requirements */
+            requirements: string[];
+            status: components["schemas"]["Status"];
+            /** Wiki Url */
+            wiki_url: string;
         };
         /** Routine */
         Routine: {
