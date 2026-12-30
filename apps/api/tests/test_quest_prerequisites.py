@@ -8,6 +8,8 @@ from rs3_workbench.adapters.quest_prerequisites import MODULE, parse_prerequisit
 from rs3_workbench.db.connection import Database
 from rs3_workbench.db.knowledge import replace_bucket
 from rs3_workbench.db.quest_prerequisites import Prerequisites, save_prerequisites
+from rs3_workbench.llm.grounding import ground
+from rs3_workbench.llm.tool_registry import EvidenceCard
 from rs3_workbench.sync.incremental import WikiSync
 from tests.fakes import Client, FakeUpstream, FakeWiki, ScriptedModel, player_payload, serve_players
 from tests.test_research import quest, research
@@ -308,7 +310,9 @@ def test_card_and_plan_share_remaining_chain_and_highest_skills(
             _save_requirements(conn, page, levels)
     facts = quest(player, model, "Finale")["facts"]
     assert "Remaining prerequisite quest chain: Beginning (ready) → Bridge (in progress)" in facts
-    assert "Prerequisite skill (unmet) for Bridge: 55 Mining" in facts
+    assert (
+        "Prerequisite skill (unmet) for Bridge: 55 Mining (this character has 25 Mining)" in facts
+    )
     assert not any("Fishing" in fact or "Cooking" in fact for fact in facts)
     assert ("56 Agility" in str(facts)) is not with_guide
     assert ("75 Agility" in str(facts)) is with_guide
@@ -329,6 +333,85 @@ def test_card_and_plan_share_remaining_chain_and_highest_skills(
     player.post(f"/accounts/{player.account_id}/sync")
     facts = quest(player, model, "Finale")["facts"]
     assert not any("Remaining prerequisite" in f or "Prerequisite skill" in f for f in facts)
+
+
+def test_prerequisite_card_alone_grounds_current_and_required_levels(
+    player: Client, model: ScriptedModel, upstream: FakeUpstream
+) -> None:
+    with player.http.app.state.services.knowledge.write() as conn:
+        save_prerequisites(
+            conn, parse_prerequisites("""return {["Plague's End"]={"Within the Light"}}""")
+        )
+        _save_requirements(conn, "Within the Light", {"Fletching": 70})
+    unknown = quest(player, model, "Plague's End")
+    assert "Prerequisite skill (unknown) for Within the Light: 70 Fletching" in unknown["facts"]
+
+    progress = {"Plague's End": "NOT_STARTED", "Within the Light": "NOT_STARTED"}
+    serve_players(upstream, {"Iron A": player_payload({"Fletching": 52}, progress)})
+    player.post(f"/accounts/{player.account_id}/sync")
+    card = EvidenceCard.model_validate(quest(player, model, "Plague's End"))
+    assert (
+        "Prerequisite skill (unmet) for Within the Light: 70 Fletching "
+        "(this character has 52 Fletching)" in card.facts
+    )
+    text = "You need 70 Fletching (you have 52) for Within the Light [E1]."
+    assert ground(text, [card]).text == text
+    for unsupported in (
+        text.replace("52", "51"),
+        "You need 52 Fletching (you have 70) [E1].",
+        "You need 52 Fletching for Within the Light [E1].",
+        "You have 70 Fletching [E1].",
+    ):
+        result = ground(unsupported, [card])
+        assert not result.text, unsupported
+        assert result.sentences_withheld == 1
+
+
+@pytest.mark.parametrize(
+    ("fact", "supported", "unsupported"),
+    [
+        ("Skills: Mining 20, Agility 33", "You're at 33 Agility", "You need 33 Agility"),
+        ("Your Agility is 33", "You have 33 Agility", "33 Agility is required"),
+        ("Needs 75 Agility (have 33)", "75 Agility", "Your Agility is 75"),
+        ("It requires 75 Agility", "75 Agility required", "You’re at 75 Agility"),
+        ("Requirement (unmet): 75 Agility", "You need 75 Agility", "You have 75 Agility"),
+        ("Requirement (unmet): 75 Agility", "Skills: 75 Agility", "You're at 75 Agility"),
+        ("Skills: Mining 20, Agility 33", "Your Agility is 33", "It requires 33 Agility"),
+        ("Requires 75 Agility and 70 Mining", "You need 70 Mining", "You have 70 Mining"),
+        (
+            "Prerequisite skill (unmet) for Within the Light: 70 Fletching"
+            " (this character has 52 Fletching)",
+            "You must have 70 Fletching",
+            "You must have 52 Fletching",
+        ),
+        (
+            "Prerequisite skill (unmet) for Within the Light: 70 Fletching"
+            " (this character has 52 Fletching)",
+            "You should have 70 Fletching",
+            "You should have 52 Fletching",
+        ),
+        (
+            "Prerequisite skill (unmet) for Within the Light: 70 Fletching"
+            " (this character has 52 Fletching)",
+            "You'll have to have 70 Fletching",
+            "You'll have to have 52 Fletching",
+        ),
+        (
+            "Requirement (unmet): 75 Agility (this character has 33 Agility)",
+            "Make sure you have 75 Agility before starting",
+            "Make sure you have 33 Agility before starting",
+        ),
+        (
+            "Requirement (unmet): 75 Agility (this character has 33 Agility)",
+            "You can start once you have 75 Agility",
+            "You can start once you have 33 Agility",
+        ),
+    ],
+)
+def test_explicit_level_roles_must_agree(fact: str, supported: str, unsupported: str):
+    card = EvidenceCard(id="E1", kind="quest", title="Quest", facts=[fact])
+    assert ground(supported + " [E1].", [card]).text == supported + " [E1]."
+    assert not ground(unsupported + " [E1].", [card]).text
 
 
 def test_plan_keeps_unknown_quests_once_and_reserves_the_goal_at_the_step_limit(player: Client):

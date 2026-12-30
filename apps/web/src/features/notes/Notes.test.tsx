@@ -38,13 +38,14 @@ const server = vi.hoisted(() => {
     }
     return Response.json([note]);
   };
-  return { write, openQuest, view };
+  return { write, openQuest, inspect: vi.fn(), view };
 });
 vi.mock("../../state/account", () => ({ useAccount: () => ({ id: "a" }) }));
 vi.mock("../../state/workspace", () => ({
   useWorkspace: () => ({
     noteId: server.view.detail?.id,
     openQuest: server.openQuest,
+    inspect: server.inspect,
     openNote: vi.fn(),
   }),
 }));
@@ -240,6 +241,23 @@ test("Edit selects Notes, focuses the editor and leaves plan actions alive", asy
     ),
   );
   expect(screen.getByDisplayValue("## First stop")).toBeTruthy();
+});
+
+test("item quantities stay in the label while Lookup opens the item and Wishlist links the step", async () => {
+  await detail([{ kind: "item", label: "10 magic logs", target_key: "Magic logs", status: "manual" }]);
+  fireEvent.click(button("10 magic logs"));
+  fireEvent.click(button("Lookup"));
+  expect(server.inspect.mock.calls).toEqual([
+    [{ kind: "item", name: "Magic logs" }],
+    [{ kind: "item", name: "Magic logs" }],
+  ]);
+  fireEvent.click(button("+ Wishlist"));
+  await waitFor(() =>
+    expect(server.write).toHaveBeenCalledWith("/api/notes/one/steps/s0", {
+      expected_version: 4,
+      add_to_wishlist: true,
+    }),
+  );
 });
 
 test("rows show compact XP, skill actions, full requirements and grouped completion", async () => {

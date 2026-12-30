@@ -28,6 +28,7 @@ from rs3_workbench.core.skills import SKILLS, canonical_skill
 from rs3_workbench.llm.tool_registry import EvidenceCard, PlanFacts
 
 Kind = Literal["plain", "label", "coins", "level", "percent", "odds", "vague"]
+LevelRole = Literal["required", "current"]
 
 PARTLY_WITHHELD = (
     "Parts of the AI's answer didn't match the evidence and were left out. "
@@ -59,6 +60,7 @@ class Claim:
     is_of_each: bool = False
     # A bare "40-70" must match both endpoints of the same recorded level range.
     bounds: tuple[Fraction, Fraction] | None = None
+    role: LevelRole | None = None
 
     @property
     def is_bare(self) -> bool:
@@ -81,6 +83,8 @@ class Claim:
         if abs(self.value - fact.value) > self.tolerance:
             return False
         if self.kind == "level":
+            if self.role and fact.role and self.role != fact.role:
+                return False
             return self.skill in (None, fact.skill) or (
                 fact.skill is None and self.skill is not None and self.skill.lower() in fact.where
             )
@@ -246,7 +250,15 @@ def _facts(card: EvidenceCard) -> list[Claim]:
     if skill := _XP_CARD.match(card.title):
         return [c for line in card.facts for c in _xp_facts(line, skill[1])]
     title = [] if card.kind in _TITLED_BY_THE_MODEL else [card.title]
-    claims = [c for line in (*title, *card.facts) for c in find_claims(_OUR_IDS.sub("", line))]
+    claims = []
+    for line in (*title, *card.facts):
+        # The profile lists current levels. The same heading in an answer can
+        # introduce a checklist of requirements, so it carries no role there.
+        levels = line.startswith("Skills:")
+        for claim in find_claims(_OUR_IDS.sub("", line)):
+            if levels and claim.kind == "level" and not claim.role:
+                claim = replace(claim, role="current")
+            claims.append(claim)
     if card.kind == "item" and card.subject:
         # A recorded pickup count is about the item that spawns. Never take a number
         # from the subject itself (it can repeat a model-supplied title).
@@ -458,6 +470,21 @@ _BELOW_REQUIRED = re.compile(
     re.IGNORECASE,
 )
 _SKILL_FIRST = re.compile(rf"^\s*(?:{_SKILL})\b", re.IGNORECASE)
+_CURRENT_LEVEL = re.compile(
+    rf"\b(?:have|has|you(?:['’]re| are) at|your (?:{_SKILL})(?: level)? (?:is|at))"
+    r"\s+(?:(?:only|just|currently|already|level|lvl|at)\s+)*$",
+    re.IGNORECASE,
+)
+_REQUIRED_LEVEL = re.compile(
+    r"\b(?:(?:requirement|prerequisite skill) \(\w+\)(?: for [^:\n]+)?:"
+    r"|(?:needs?|needed|requires?|required)(?: to have)?\b:?"
+    r"|(?:must|should|have to|make sure you|once you|until you) have\b:?)"
+    rf"\s*(?:(?:a|an|{_SKILL}|level|lvl|of|at least|minimum|is|to)\s+)*$",
+    re.IGNORECASE,
+)
+_REQUIRED_AFTER = re.compile(
+    rf"^\s*(?:(?:{_SKILL})\s+)?(?:is\s+)?(?:required|needed)\b", re.IGNORECASE
+)
 # The number of a choice, not of things.
 _LABEL_BEFORE = re.compile(r"(?:#|\b(?:options?|choices?|canoes?)\s)\s*[\"'“‘(]?$", re.IGNORECASE)
 _LABEL_IF_BARE = re.compile(
@@ -530,6 +557,23 @@ def find_claims(text: str, quests: "_Quests | None" = None) -> list[Claim]:
                 skill=later.skill,
                 heading=later.heading,
             )
+    # Assign roles after inferring the skill of bare numbers like "(you have 52)".
+    # Limit cues to the gap beside this number so "need" cannot override "have".
+    for i, claim in enumerate(claims):
+        if claim.kind != "level":
+            continue
+        start, stop = spans[i]
+        before = text[spans[i - 1][1] if i else 0 : start]
+        after = text[stop : spans[i + 1][0] if i + 1 < len(spans) else None]
+        role: LevelRole | None = None
+        if _REQUIRED_LEVEL.search(before) or _REQUIRED_AFTER.match(after):
+            role = "required"
+        elif _CURRENT_LEVEL.search(before):
+            role = "current"
+        elif i and _AND_SO_ON.fullmatch(_SKILL_FIRST.sub("", before)):
+            role = claims[i - 1].role
+        if role:
+            claims[i] = replace(claim, role=role)
     return quests.attribute(text, claims, spans) if quests else claims
 
 

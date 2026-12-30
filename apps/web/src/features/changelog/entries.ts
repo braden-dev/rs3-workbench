@@ -10,6 +10,11 @@ interface Release {
 
 export const releases: [Release, ...Release[]] = [
   {
+    version: "0.11.3",
+    Improved: "Ask AI can link quests and items in your notes and give individual items Lookup and Wishlist buttons. Quest plans now show your current levels for prerequisite skills.",
+    Fixed: "Ask AI keeps chat citations out of notes and leaves current levels to the live progress display.",
+  },
+  {
     version: "0.11.2",
     Improved: "Plan from quest and Ask AI show the remaining quests in order, with skill targets from saved guides.",
     Fixed: "Ask AI can still suggest note edits after a long lookup, skips duplicate steps and no longer mistakes your note for an item.",

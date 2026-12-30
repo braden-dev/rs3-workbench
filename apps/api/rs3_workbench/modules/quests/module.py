@@ -205,7 +205,7 @@ class QuestsModule:
         else:
             return []
         if path and path.remaining:
-            card.facts.extend(_path_facts(path))
+            card.facts.extend(_path_facts(account, path))
         return [card]
 
     def suggest_next(self, ctx: ToolContext, args: NextQuestsArgs) -> list[EvidenceCard]:
@@ -393,7 +393,14 @@ def _which_quest_card(pages: list[str]) -> EvidenceCard:
     )
 
 
-def _path_facts(path: QuestPath) -> list[str]:
+def _requirement_label(account: AccountContext, check: Requirement) -> str:
+    level = account.account.skill_level(check.skill) if check.skill else None
+    if level is None:
+        return check.label
+    return f"{check.label} (this character has {level} {check.skill})"
+
+
+def _path_facts(account: AccountContext, path: QuestPath) -> list[str]:
     direct = {quest_key(check.quest) for check in path.direct if check.quest}
     facts = []
     if any(quest_key(q.page) not in direct for q in path.remaining):
@@ -410,7 +417,8 @@ def _path_facts(path: QuestPath) -> list[str]:
         facts.append("Remaining prerequisite quest chain: " + " → ".join(chain))
     for check in path.skills.values():
         if check.quest != path.target.page and check.status is not Status.MET:
-            facts.append(f"Prerequisite skill ({check.status}) for {check.quest}: {check.label}")
+            label = _requirement_label(account, check)
+            facts.append(f"Prerequisite skill ({check.status}) for {check.quest}: {label}")
     return facts
 
 
@@ -423,9 +431,7 @@ def quest_card(
     for check in prep.requirements:
         if is_done and check.label in (CAN_START, CANNOT_START):
             continue
-        level = account.account.skill_level(check.skill) if check.skill else None
-        has = f" (this character has {level} {check.skill})" if level is not None else ""
-        facts.append(f"Requirement ({check.status}): {check.label}{has}")
+        facts.append(f"Requirement ({check.status}): {_requirement_label(account, check)}")
     facts += [f"Item: {item.text}" for item in prep.items]
     facts += [f"Fight: {kill}" for kill in prep.kills]
     facts += [f"Subquest, with a guide of its own: {part.page}" for part in prep.subquests]

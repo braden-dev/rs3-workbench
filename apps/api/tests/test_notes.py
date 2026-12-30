@@ -1,11 +1,15 @@
 import json
 from contextlib import closing
+from time import perf_counter
+
+import pytest
 
 from rs3_workbench.db.connection import connect_writer
 from rs3_workbench.db.migrations import apply_migrations, load_migrations
 from rs3_workbench.llm.grounding import FULLY_WITHHELD, PARTLY_WITHHELD, ground
 from rs3_workbench.llm.tool_registry import EvidenceCard, _compact_schema
 from rs3_workbench.modules.notes.models import NoteDraft
+from rs3_workbench.modules.notes.tools import _without_citations
 from tests.blockers.test_01_access import People, entry, write_principals
 from tests.fakes import chat, propose, undo
 
@@ -231,6 +235,183 @@ def test_ai_writes(player, model):
     second = propose(player, model, "create_note", {"title": "Undo this"})
     undo(player, player.post("/proposals/apply", **second))
     assert len(player.get("/notes")) == 1
+
+
+@pytest.mark.parametrize("kind", ["create_note", "add_to_note", "rewrite_note"])
+def test_note_preview_and_write_clean_chat_citations(player, model, kind):
+    links = "[[quest:Plague's End]] and [[wiki:Prifddinas]]"
+    literals = (
+        "[section](https://example.org) [E1](https://example.org) `[E2]`\n\n"
+        "```md\n[E3]\n```\n\n~~~\n[E4]\n~~~\n\n    [E5]\n"
+    )
+    body = f"## Plan [E1]\n\n- {links} [E6, E7] .\n- Super defence (3) [E1]  \n{literals}"
+    clean = f"## Plan\n\n- {links}.\n- Super defence (3)  \n{literals}"
+    payload = {
+        "body_md": body,
+        "steps": [
+            {"kind": "item", "label": "10 magic logs [E6, E7]", "target_key": "Magic logs"},
+            {
+                "kind": "skill",
+                "label": "Agility 75 (have 33) [E1]",
+                "target_key": "Agility",
+                "target_level": 75,
+            },
+            TASK | {"label": "Super defence (3) [ E1 ]"},
+        ],
+    }
+    if kind != "create_note":
+        payload["note_id"] = player.post("/notes", 201, title="Original", body_md="Old")["id"]
+    if kind != "add_to_note":
+        payload["title"] = "Prifddinas [E1] [E6, E7]"
+    if kind == "rewrite_note":
+        payload["expected_version"] = 1
+
+    proposal = propose(player, model, kind, payload)
+    preview = proposal["payload"]
+    labels = ["10 magic logs", "Agility 75", "Super defence (3)"]
+    assert preview["body_md"] == clean
+    assert [s["label"] for s in preview["steps"]] == labels
+    if kind != "add_to_note":
+        assert preview["title"] == "Prifddinas"
+    if kind == "create_note":
+        assert proposal["summary"] == "Create note “Prifddinas”"
+
+    applied = player.post("/proposals/apply", **proposal)
+    saved = player.get("/notes/" + applied["note_id"])
+    assert saved["title"] == preview.get("title", "Original")
+    assert saved["body_md"] == ("Old\n\n" if kind == "add_to_note" else "") + clean
+    assert [s["label"] for s in saved["steps"]] == labels
+
+
+def test_nested_tasks_and_markdown_link_references_in_notes(player, model):
+    links = (
+        "[guide][E8], [E9][wiki], [guide [E4]](https://example.org)\n\n"
+        "[E8]: https://example.org\n[wiki]: https://example.org"
+    )
+    body = f"- Quest [E1]\n    - Bring logs [E2][E3].\n\n{links}"
+    proposal = propose(player, model, "create_note", {"title": "Plan", "body_md": body})
+    assert proposal["payload"]["body_md"] == f"- Quest\n    - Bring logs.\n\n{links}"
+
+
+@pytest.mark.parametrize(
+    ("raw", "clean"),
+    [
+        ("Fact [E1], [E2].", "Fact."),
+        ("Fact [E1], [E2] and [E3].", "Fact."),
+        ("Fact [E1]; [E2] & [E3].", "Fact."),
+        ("Fact ([E1]).", "Fact."),
+        ("Fact ([E1], [E2]).", "Fact."),
+        ("**Bring logs [E1]**", "**Bring logs**"),
+        ("_Bring logs [E1] _", "_Bring logs_"),
+        ("Bring [E1] **logs**", "Bring **logs**"),
+        ("1. Train\n\n    - Fletch logs [E1]", "1. Train\n\n    - Fletch logs"),
+        ("Example:\n\n    print('[E1]')", "Example:\n\n    print('[E1]')"),
+    ],
+)
+def test_citation_groups_and_markdown(raw, clean):
+    assert _without_citations(raw) == clean
+
+
+def test_unclosed_markdown_links_do_not_rescan_the_rest_of_the_note():
+    body = "[a](b " * 17065
+    # Even when cleanup is needed at the very end, stay within one short pass.
+    start = perf_counter()
+    clean = _without_citations(body + "Fact [E1].")
+    elapsed = perf_counter() - start
+    assert clean == body + "Fact."
+    assert elapsed < 0.05
+
+
+def test_citation_only_rewrite_cannot_clear_a_body(player, model):
+    nid = player.post("/notes", 201, title="Plan", body_md="Keep me")["id"]
+    edit = {"note_id": nid, "expected_version": 1, "body_md": ""}
+    clear = propose(player, model, "rewrite_note", edit)
+    for body in ("[E1]", "([E1])"):
+        payload = edit | {"body_md": body}
+        model.turns.clear()
+        model.calls(("propose_action", {"proposal_type": "rewrite_note", "payload": payload}))
+        model.says("Please clarify.")
+        assert not player.post("/ask", question="Update plan")["proposals"]
+        assert "body" in model.tool_results()[0]
+        player.post("/proposals/apply", 422, **(clear | {"payload": payload}))
+        assert player.get("/notes/" + nid)["body_md"] == "Keep me"
+    player.post("/proposals/apply", **clear)
+    assert player.get("/notes/" + nid)["body_md"] == ""
+
+
+def test_apply_cleans_old_proposals_and_links_items_by_name(player, model):
+    proposal = propose(player, model, "create_note", {"title": "Supplies"})
+    proposal["payload"].update(
+        title="Supplies [E1]",
+        body_md="Bring [[item:Magic logs]] [E6, E7].",
+        steps=[{"kind": "item", "label": "10 magic logs [E1]", "target_key": "Magic logs"}],
+    )
+    path = "/notes/" + player.post("/proposals/apply", **proposal)["note_id"]
+    saved = player.get(path)
+    assert saved["title"] == "Supplies"
+    assert saved["body_md"] == "Bring [[item:Magic logs]]."
+    (step,) = saved["steps"]
+    assert step["label"] == "10 magic logs"
+    linked = patch(player, path + "/steps/" + step["id"], 1, add_to_wishlist=True)["steps"][0]
+    (wish,) = player.get("/wishlist")
+    assert linked["label"] == "10 magic logs"
+    assert linked["target_key"] == wish["item_name"] == "Magic logs"
+    assert linked["wishlist_item_id"] == wish["id"]
+    assert linked["status"] == "in_progress"
+
+
+def test_skill_labels_keep_purpose_and_drop_current_levels_only(player, model):
+    labels = [
+        ("Agility 75 (have 33)", "Agility 75"),
+        ("Ranged 75 (currently 42)", "Ranged 75"),
+        ("Fishing 75 (you have 60)", "Fishing 75"),
+        ("Mining 75 (CURRENT 42)", "Mining 75"),
+        ("Herblore 75 (lvl 42)", "Herblore 75"),
+        ("Smithing 75 (Level 60) — Elves", "Smithing 75 — Elves"),
+        ("Agility 75 — Elves", "Agility 75 — Elves"),
+        ("Agility (level 75)", "Agility (level 75)"),
+        ("Mining (level 75) for Elves", "Mining (level 75) for Elves"),
+        ("Mining (lvl 75)", "Mining (lvl 75)"),
+        ("Agility 75 (current level 33)", "Agility 75"),
+        ("Agility 75 (have level 33)", "Agility 75"),
+        ("Agility 75 (you have 33 Agility)", "Agility 75"),
+        ("Agility 75, have 33", "Agility 75"),
+    ]
+    steps = [
+        {"kind": "skill", "label": label, "target_key": label.split()[0], "target_level": 75}
+        for label, _ in labels
+    ]
+    reminder = "Bring logs (have 33)"
+    steps.append(TASK | {"label": reminder})
+    proposal = propose(player, model, "create_note", {"title": "Skills", "steps": steps})
+    assert [s["label"] for s in proposal["payload"]["steps"]] == [
+        *(expected for _, expected in labels),
+        reminder,
+    ]
+
+
+def test_citation_only_proposals_do_not_offer_or_write_empty_changes(player, model):
+    nid = player.post("/notes", 201, title="Plan", steps=[TASK])["id"]
+    for kind, payload, error in (
+        ("create_note", {"title": "[E1]"}, "title"),
+        ("rewrite_note", {"note_id": nid, "expected_version": 1, "title": "[E6, E7]"}, "title"),
+        ("add_to_note", {"note_id": nid, "body_md": "[E1]"}, "append"),
+        (
+            "add_to_note",
+            {"note_id": nid, "body_md": "[E1]", "steps": [TASK | {"label": "Bake cake [E6]"}]},
+            "already",
+        ),
+        ("create_note", {"title": "A", "steps": [TASK | {"label": "[E1]"}]}, "label"),
+    ):
+        model.turns.clear()
+        model.calls(("propose_action", {"proposal_type": kind, "payload": payload}))
+        model.says("Please clarify.")
+        assert not player.post("/ask", question="Edit my note")["proposals"]
+        assert error in model.tool_results()[0]
+    proposal = propose(player, model, "add_to_note", {"note_id": nid, "body_md": "More"})
+    proposal["payload"]["body_md"] = "[E6, E7]"
+    player.post("/proposals/apply", 422, **proposal)
+    assert player.get("/notes/" + nid)["version"] == 1
 
 
 def test_ai_privacy_and_withholding(player, model):
