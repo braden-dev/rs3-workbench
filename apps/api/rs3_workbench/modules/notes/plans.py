@@ -5,14 +5,10 @@ import sqlite3
 from rs3_workbench.core.accounts import AccountContext
 from rs3_workbench.core.skills import SKILLS
 from rs3_workbench.curated import SkillingUnlock
-from rs3_workbench.db.guides import load_guide
 from rs3_workbench.db.knowledge import quest_key
-from rs3_workbench.db.quest_prerequisites import Prerequisites
 from rs3_workbench.errors import NotFoundError
-from rs3_workbench.modules.notes.models import Generate, NoteDraft, StepDraft, Target
-from rs3_workbench.modules.quests.catalogue import load_catalogue
-from rs3_workbench.modules.quests.eligibility import skill_checks
-from rs3_workbench.modules.skilling.progress import quests_by_name
+from rs3_workbench.modules.notes.models import MAX_STEPS, Generate, NoteDraft, StepDraft, Target
+from rs3_workbench.modules.quests.catalogue import load_quest_path
 
 
 def starter(
@@ -24,21 +20,20 @@ def starter(
     final = []
     details = []
     if body.kind == "quest":
-        graph = Prerequisites(db)
-        quest = quests_by_name(load_catalogue(db, ctx)).get(quest_key(title))
-        if not quest:
+        path = load_quest_path(db, ctx, title)
+        if not path:
             raise NotFoundError("Unknown quest")
-        title = graph.page(quest.page)
-        quests = [r.target for r in graph.direct(title) if r.kind == "quest"]
-        details.extend(r.text for r in graph.direct(title) if r.kind != "quest" and r.text)
-        if found := load_guide(db, title):
-            checks, _ = skill_checks(ctx, found[0].requirements)
-            for req in checks:
-                if req.skill and req.level and req.label != f"{req.level} {req.skill}":
-                    # The guide offers an alternative. Keep that choice in plain language.
-                    details.append(req.label)
-                elif req.skill and req.level:
-                    levels[req.skill] = max(levels.get(req.skill, 0), req.level)
+        title = path.target.page
+        quests = [q.page for q in path.remaining]
+        details.extend(r.label for r in path.direct if r.kind == "other")
+        details.extend(f"Partial completion of {q}" for q in quests if quest_key(q) in path.partial)
+        details.extend(path.alternatives)
+        levels = {skill: check.level for skill, check in path.skills.items() if check.level}
+        # Keep the goal and skill targets even when the entire path won't fit.
+        room = MAX_STEPS - len(levels) - 1
+        if len(quests) > room:
+            details.append("Some later prerequisite quests did not fit in this plan.")
+            quests = quests[:room]
         final = [StepDraft(kind="quest", target_key=title, label=title)]
     else:
         unlock = next(
@@ -58,7 +53,11 @@ def starter(
         StepDraft(kind="skill", label=f"{name} {level}", target_key=name, target_level=level)
         for name, level in levels.items()
     )
-    return NoteDraft(title=title, body_md="\n".join(f"- {d}" for d in details), steps=steps + final)
+    return NoteDraft(
+        title=title,
+        body_md="\n".join(f"- {d}" for d in dict.fromkeys(details)),
+        steps=steps + final,
+    )
 
 
 def targets(

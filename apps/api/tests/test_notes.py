@@ -482,3 +482,111 @@ def test_plan_xp_target_cannot_verify_quest_rewards(player, model):
     model.says(allowed)
     result = player.post("/ask", question="What target did I set?")
     assert result["text"] == allowed + "\n\n" + PARTLY_WITHHELD
+
+
+def test_append_skips_duplicates_in_preview_and_after_concurrent_edit(player, model):
+    quest = {"kind": "quest", "target_key": "Making History", "label": "History"}
+    skill = {"kind": "skill", "target_key": "Agility", "target_level": 75, "label": "Train"}
+    item = {"kind": "item", "target_key": "Bucket of milk", "label": "Milk"}
+    nid = player.post("/notes", 201, title="Plan", steps=[quest, skill, TASK])["id"]
+    path = f"/notes/{nid}"
+    append = propose(
+        player,
+        model,
+        "add_to_note",
+        {
+            "note_id": nid,
+            "steps": [
+                quest | {"target_key": "MAKING HISTORY (quest)", "label": "Again"},
+                skill | {"target_key": "agility"},
+                {"kind": "text", "label": "  BAKE    CAKE "},
+                item,
+                item | {"target_key": "bucket of milk", "label": "Again"},
+                skill | {"target_level": 80},
+                skill | {"target_level": None, "target_xp": 75},
+            ],
+        },
+    )
+    assert [s["label"] for s in append["payload"]["steps"]] == ["Milk", "Train", "Train"]
+    player.post(path + "/steps", 201, expected_version=1, **item)
+    applied = player.post("/proposals/apply", **append)
+    steps = player.get(path)["steps"]
+    assert [s["kind"] for s in steps] == ["quest", "skill", "text", "item", "skill", "skill"]
+    assert steps[-2]["target_level"] == 80
+    assert steps[-1]["target_xp"] == 75
+    undo(player, applied)
+    assert player.get(path)["steps"] == steps[:4]
+
+
+def test_duplicate_only_append_has_no_button_or_write(player, model):
+    nid = player.post("/notes", 201, title="Plan")["id"]
+    payload = {"note_id": nid, "steps": [TASK]}
+    pending = propose(player, model, "add_to_note", payload)
+    path = f"/notes/{nid}"
+    player.post(path + "/steps", 201, expected_version=1, **TASK)
+    error = player.post("/proposals/apply", 422, **pending)
+    assert "Those steps are already in the note" in str(error)
+    assert player.get(path)["version"] == 2
+    model.turns.clear()
+    model.calls(("propose_action", {"proposal_type": "add_to_note", "payload": payload}))
+    model.says("Already there.")
+    assert not player.post("/ask", question="Add this task")["proposals"]
+    assert model.tool_results() == ["ERROR: Those steps are already in the note"]
+    body = propose(player, model, "add_to_note", payload | {"body_md": "Useful"})
+    assert body["payload"]["steps"] == []
+    player.post("/proposals/apply", **body)
+    note = player.get(path)
+    assert note["body_md"] == "Useful"
+    assert note["total_count"] == 1
+
+
+def test_append_checks_step_limit_after_dedupe_and_again_on_apply(player, model):
+    steps = [{"kind": "text", "label": f"Task {n}"} for n in range(199)]
+    nid = player.post("/notes", 201, title="Plan", steps=steps)["id"]
+    payload = {"note_id": nid, "steps": [steps[0], TASK, TASK]}
+    pending = propose(player, model, "add_to_note", payload)
+    assert len(pending["payload"]["steps"]) == 1
+    path = f"/notes/{nid}"
+    player.post(path + "/steps", 201, expected_version=1, kind="text", label="Something else")
+    error = player.post("/proposals/apply", 422, **pending)
+    assert "at most 200 steps" in str(error)
+    assert player.get(path)["version"] == 2
+    model.turns.clear()
+    model.calls(("propose_action", {"proposal_type": "add_to_note", "payload": payload}))
+    model.says("This plan is full.")
+    assert not player.post("/ask", question="Add this task")["proposals"]
+    assert "at most 200 steps" in model.tool_results()[0]
+
+
+def test_rewrite_keeps_first_step_per_kind_and_target(player, model):
+    linked = player.post("/notes", 201, title="Other")["id"]
+    nid = player.post("/notes", 201, title="Plan", steps=[TASK, TASK])["id"]
+    steps = [
+        TASK,
+        sub(linked),
+        *(
+            {"kind": kind, "label": kind, "target_key": "Lumbridge"}
+            for kind in ("item", "wiki", "place")
+        ),
+    ]
+    duplicates = [dict(s, label="duplicate", target_key=s["target_key"].upper()) for s in steps[1:]]
+    proposal = propose(
+        player,
+        model,
+        "rewrite_note",
+        {
+            "note_id": nid,
+            "expected_version": 1,
+            "steps": [
+                *steps,
+                {"kind": "text", "label": "BAKE \t cake", "checked": True},
+                *duplicates,
+            ],
+        },
+    )
+    assert [s["label"] for s in proposal["payload"]["steps"]] == [s["label"] for s in steps]
+    assert proposal["payload"]["steps"][0]["checked"]
+    player.post("/proposals/apply", **proposal)
+    saved = player.get(f"/notes/{nid}")["steps"]
+    assert saved[0]["checked"]
+    assert [s["kind"] for s in saved] == ["text", "note", "item", "wiki", "place"]

@@ -56,7 +56,8 @@ class StepDraft(ToolArgs):
         return self
 
 
-Steps = Annotated[list[StepDraft], Field(max_length=200)]
+MAX_STEPS = 200
+Steps = Annotated[list[StepDraft], Field(max_length=MAX_STEPS)]
 
 
 class NoteDraft(ToolArgs):
@@ -93,7 +94,7 @@ class ChangeStep(Versioned):
 
 
 class Reorder(Versioned):
-    step_ids: list[Key] = Field(max_length=200)
+    step_ids: list[Key] = Field(max_length=MAX_STEPS)
 
 
 class Generate(ToolArgs):

@@ -10,6 +10,11 @@ interface Release {
 
 export const releases: [Release, ...Release[]] = [
   {
+    version: "0.11.2",
+    Improved: "Plan from quest and Ask AI show the remaining quests in order, with skill targets from saved guides.",
+    Fixed: "Ask AI can still suggest note edits after a long lookup, skips duplicate steps and no longer mistakes your note for an item.",
+  },
+  {
     version: "0.11.1",
     Improved: "Read and edit notes beside your plan, or switch between Notes and Steps on smaller screens. Completed steps fold away, and you can expand locked quests to see what’s missing.",
     Fixed: "Notes recognize saves that succeeded even if the reply was lost. Ask AI understands more ways to describe plan progress.",

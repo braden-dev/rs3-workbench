@@ -1,4 +1,4 @@
-"""Direct quest dependencies. Keep the module's titles even without an infobox catalogue."""
+"""Quest dependencies. Keep the module's titles even without an infobox catalogue."""
 
 import sqlite3
 
@@ -55,3 +55,26 @@ class Prerequisites:
     def direct(self, title: str) -> list[Prerequisite]:
         """One hop only, even if two pages point at one another."""
         return self._by_page.get(quest_key(self.page(title)), [])
+
+    def chain(self, title: str, *, skip: set[str] | frozenset[str] = frozenset()) -> list[str]:
+        """Visit dependencies first, pruning branches at completed quest keys."""
+        root = self.page(title)
+        seen: set[str] = set()
+        ordered = []
+        # An explicit stack keeps even a malformed, very deep wiki graph bounded.
+        stack = [(root, False)]
+        while stack:
+            page, leaving = stack.pop()
+            if leaving:
+                if page != root:
+                    ordered.append(page)
+                continue
+            key = quest_key(page)
+            if key in seen or (page != root and key in skip):
+                continue
+            seen.add(key)
+            stack.append((page, True))
+            for entry in reversed(self.direct(page)):
+                if entry.kind in ("quest", "partial_quest") and entry.target:
+                    stack.append((entry.target, False))
+        return ordered

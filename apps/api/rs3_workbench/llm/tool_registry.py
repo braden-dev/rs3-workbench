@@ -327,8 +327,9 @@ class ToolRegistry:
         return ToolSpec(
             name=PROPOSE_TOOL,
             description=(
-                "Offer the player a one-click change to their workspace. Use it only when they "
-                f"ask for something to be added, tracked or ticked off. Kinds:\n{kinds}"
+                "Offer the player a one-click change to their workspace — creating, adding to, "
+                "updating, removing from, or reorganizing notes/plans, or tracking quests and "
+                f"items. Kinds:\n{kinds}"
             ),
             parameters={
                 "type": "object",

@@ -1,5 +1,7 @@
 """Module:Questreq/data from a single Wiki read through the player-facing views."""
 
+import sqlite3
+
 import pytest
 
 from rs3_workbench.adapters.quest_prerequisites import MODULE, parse_prerequisites
@@ -202,3 +204,159 @@ def test_run_rechecks_progress_and_retains_unexplained_jagex_lock(
         assert misc["label"] == "Ability to enter Morytania"
         assert misc["status"] == "unknown"
         assert any("not yet eligible" in c["label"] for c in checks) == (progress == "COMPLETED")
+
+
+def test_chain_orders_shared_partial_dependencies_once_and_breaks_cycles(knowledge: Database):
+    with knowledge.write() as conn:
+        save_prerequisites(
+            conn,
+            parse_prerequisites(
+                """return {["A"]={"B","D","Misc:Visit town"}, ["B"]={"Partial:C"},
+                ["C"]={"a (quest)"}, ["D"]={"c","B"}}"""
+            ),
+        )
+        graph = Prerequisites(conn)
+        assert graph.chain("A") == ["C", "B", "D"]
+        # C is still needed through D even when the B branch is complete.
+        assert graph.chain("A", skip={"b"}) == ["c", "D"]
+        assert [r.target for r in graph.direct("A")] == ["B", "D", ""]
+        assert not graph.chain("Unknown")
+
+
+def _save_requirements(conn: sqlite3.Connection, page: str, levels: dict[str, int]) -> None:
+    from rs3_workbench.adapters.wiki_pages import QuestRequirements, QuickGuide, SkillNeed
+    from rs3_workbench.core.steps import StepDraft
+    from rs3_workbench.db.guides import save_guide
+    from tests.fakes import START
+
+    guide = QuickGuide(
+        quest_page=page,
+        guide_title=page,
+        content_hash=page,
+        requirements=QuestRequirements(
+            skills=[SkillNeed(skill=skill, level=level) for skill, level in levels.items()]
+        ),
+        sections=[],
+        steps=[StepDraft(title="Start")],
+    )
+    save_guide(conn, guide, origin="test", fetched_at=START)
+
+
+def test_quest_points_stay_in_plan_text_for_target_and_prerequisite(player: Client) -> None:
+    with player.http.app.state.services.knowledge.write() as conn:
+        save_prerequisites(conn, parse_prerequisites('return {["Finale"]={"Bridge"}}'))
+        _save_requirements(conn, "Bridge", {"Quest points": 107, "Mining": 45})
+        _save_requirements(conn, "Finale", {"Mining": 50})
+    for target, level in (("Bridge", 45), ("Finale", 50)):
+        plan = player.post("/notes/generate", 201, kind="quest", target_key=target)
+        assert plan["body_md"] == "- 107 Quest points"
+        assert [
+            (s["target_key"], s["target_level"]) for s in plan["steps"] if s["kind"] == "skill"
+        ] == [("Mining", level)]
+
+
+def test_completed_branch_prunes_unknown_ancestors_in_plan_and_card(
+    player: Client, model: ScriptedModel, upstream: FakeUpstream
+) -> None:
+    progress = {"Finale": "NOT_STARTED", "Bridge": "COMPLETED"}
+    serve_players(upstream, {"Iron A": player_payload({}, progress)})
+    player.post(f"/accounts/{player.account_id}/sync")
+    with player.http.app.state.services.knowledge.write() as conn:
+        save_prerequisites(
+            conn,
+            parse_prerequisites(
+                'return {["Finale"]={"Bridge"}, ["Bridge"]={"Anachronia base camp tutorial"}}'
+            ),
+        )
+    plan = player.post("/notes/generate", 201, kind="quest", target_key="Finale")
+    assert [s["target_key"] for s in plan["steps"]] == ["Finale"]
+    facts = quest(player, model, "Finale")["facts"]
+    assert "Requirement (met): Bridge" in facts
+    assert "Anachronia base camp tutorial" not in str(facts)
+
+
+@pytest.mark.parametrize("with_guide", [True, False])
+def test_card_and_plan_share_remaining_chain_and_highest_skills(
+    player: Client, model: ScriptedModel, upstream: FakeUpstream, with_guide: bool
+):
+    progress = {
+        "Finale": "NOT_STARTED",
+        "Bridge": "STARTED",
+        "Beginning": "NOT_STARTED",
+        "Finished": "COMPLETED",
+    }
+    payload = player_payload({"Mining": 25, "Agility": 50, "Fishing": 90}, progress)
+    payload["quests"]["3"]["eligible"] = True
+    serve_players(upstream, {"Iron A": payload})
+    player.post(f"/accounts/{player.account_id}/sync")
+    upstream.requests.clear()
+    with player.http.app.state.services.knowledge.write() as conn:
+        save_prerequisites(
+            conn,
+            parse_prerequisites(
+                """return {["Finale"]={"Bridge"}, ["Bridge"]={"Beginning","Finished"}}"""
+            ),
+        )
+        guides = {
+            "Bridge": {"Agility": 56, "Mining": 55, "Fishing": 65},
+            "Beginning": {"Mining": 12},
+            "Finished": {"Cooking": 95, "Mining": 90},
+        }
+        if with_guide:
+            guides["Finale"] = {"Agility": 75}
+        for page, levels in guides.items():
+            _save_requirements(conn, page, levels)
+    facts = quest(player, model, "Finale")["facts"]
+    assert "Remaining prerequisite quest chain: Beginning (ready) → Bridge (in progress)" in facts
+    assert "Prerequisite skill (unmet) for Bridge: 55 Mining" in facts
+    assert not any("Fishing" in fact or "Cooking" in fact for fact in facts)
+    assert ("56 Agility" in str(facts)) is not with_guide
+    assert ("75 Agility" in str(facts)) is with_guide
+    plan = player.post("/notes/generate", 201, kind="quest", target_key="Finale")
+    assert [s["target_key"] for s in plan["steps"] if s["kind"] == "quest"] == [
+        "Beginning",
+        "Bridge",
+        "Finale",
+    ]
+    assert sorted(
+        (s["target_key"], s["target_level"]) for s in plan["steps"] if s["kind"] == "skill"
+    ) == [("Agility", 75 if with_guide else 56), ("Fishing", 65), ("Mining", 55)]
+    assert plan["steps"][-1]["target_key"] == "Finale"
+    assert not upstream.requests
+
+    progress["Finale"] = "COMPLETED"
+    serve_players(upstream, {"Iron A": player_payload({}, progress)})
+    player.post(f"/accounts/{player.account_id}/sync")
+    facts = quest(player, model, "Finale")["facts"]
+    assert not any("Remaining prerequisite" in f or "Prerequisite skill" in f for f in facts)
+
+
+def test_plan_keeps_unknown_quests_once_and_reserves_the_goal_at_the_step_limit(player: Client):
+    from rs3_workbench.adapters.quest_prerequisites import Prerequisite
+
+    title = "Chef's Assistant"
+    with player.http.app.state.services.knowledge.write() as conn:
+        save_prerequisites(
+            conn,
+            parse_prerequisites(
+                """return {["Chef's Assistant"]={"B","B"}, ["B"]={"Partial:C"},
+                ["C"]={"Chef's Assistant"}}"""
+            ),
+        )
+    plan = player.post("/notes/generate", 201, kind="quest", target_key=title)
+    assert [s["target_key"] for s in plan["steps"] if s["kind"] == "quest"] == ["C", "B", title]
+    assert "Partial completion of C" in plan["body_md"]
+    with player.http.app.state.services.knowledge.write() as conn:
+        save_prerequisites(
+            conn,
+            [
+                Prerequisite(title if i == 0 else f"Quest {i}", "quest", f"Quest {i + 1}", "", 0)
+                for i in range(1100)
+            ],
+        )
+    plan = player.post("/notes/generate", 201, kind="quest", target_key=title)
+    assert plan["total_count"] == 200
+    assert plan["steps"][0]["target_key"] == "Quest 1100"
+    assert plan["steps"][-1]["target_key"] == title
+    assert any(s["kind"] == "skill" for s in plan["steps"])
+    assert "did not fit" in plan["body_md"]

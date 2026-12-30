@@ -3,16 +3,24 @@
 import sqlite3
 from collections.abc import Callable, Iterable
 from datetime import date, datetime
-from typing import Any, Literal, get_args
+from typing import Any, Literal, NamedTuple, get_args
 
 from pydantic import BaseModel, Field
 
 from rs3_workbench.adapters.quest_order import QuestOrderEntry
 from rs3_workbench.adapters.wiki_pages import PARSER_VERSION, QuestRequirements
 from rs3_workbench.core.accounts import AccountContext
+from rs3_workbench.core.requirements import Requirement
+from rs3_workbench.core.skills import canonical_skill
 from rs3_workbench.db.knowledge import normalise_name, quest_key
 from rs3_workbench.db.quest_order import load_quest_order
-from rs3_workbench.modules.quests.eligibility import Progress, QuestChecks, Source, judge
+from rs3_workbench.modules.quests.eligibility import (
+    Progress,
+    QuestChecks,
+    Source,
+    judge,
+    skill_checks,
+)
 
 QuestType = Literal["quest", "miniquest", "subquest"]
 Sort = Literal["optimal", "status", "name", "difficulty", "series", "timeline", "qp", "release"]
@@ -62,6 +70,12 @@ class QuestSummary(BaseModel):
 # ------------------------------------------------------------------------------- loading
 
 
+class _Catalogue(NamedTuple):
+    quests: list[QuestSummary]
+    checks: QuestChecks
+    guides: dict[str, tuple[str, QuestRequirements]]
+
+
 def load_catalogue(
     conn: sqlite3.Connection, ctx: AccountContext, *, separate_prerequisites: bool = False
 ) -> list[QuestSummary]:
@@ -69,6 +83,12 @@ def load_catalogue(
 
     The last of these lives in ``workspace.db``, so there is something even without the others.
     """
+    return _load_catalogue(conn, ctx, separate_prerequisites=separate_prerequisites).quests
+
+
+def _load_catalogue(
+    conn: sqlite3.Connection, ctx: AccountContext, *, separate_prerequisites: bool = False
+) -> _Catalogue:
     needs = {
         row["quest_page"].casefold(): (
             row["quest_page"],
@@ -118,7 +138,65 @@ def load_catalogue(
             prerequisites=checks.direct(quest.page),
             separate_prerequisites=separate_prerequisites,
         )
-    return found
+    return _Catalogue(found, checks, needs)
+
+
+class QuestPath(NamedTuple):
+    target: QuestSummary
+    direct: list[Requirement]
+    remaining: list[QuestSummary]
+    partial: set[str]
+    skills: dict[str, Requirement]
+    alternatives: list[str]
+
+
+def load_quest_path(conn: sqlite3.Connection, ctx: AccountContext, title: str) -> QuestPath | None:
+    """Share the catalogue's progress and cached requirements across the whole path."""
+    quests, checks, guides = _load_catalogue(conn, ctx)
+    by_page = {q.page.casefold(): q for q in quests}
+    by_name = {quest_key(name): q for q in quests for name in (q.name, q.page)}
+    target = by_page.get(title.casefold()) or by_name.get(quest_key(title))
+    if not target:
+        return None
+    remaining = []
+    seen = {quest_key(target.page)}
+    if target.progress != "COMPLETED":
+        completed = {key for key, q in by_name.items() if q.progress == "COMPLETED"}
+        for page in checks.graph.chain(target.page, skip=completed):
+            quest = by_page.get(page.casefold()) or by_name.get(quest_key(page))
+            if not quest:
+                quest = QuestSummary(name=page, page=page)
+            key = quest_key(quest.page)
+            if quest.progress != "COMPLETED" and key not in seen:
+                seen.add(key)
+                remaining.append(quest)
+
+    partial: set[str] = set()
+    full: set[str] = set()
+    skills: dict[str, Requirement] = {}
+    alternatives = []
+    # Prefer the target on ties. Its own requirements already appear on its card.
+    for quest in (target, *remaining):
+        for entry in checks.graph.direct(quest.page):
+            if entry.kind == "partial_quest":
+                partial.add(quest_key(entry.target))
+            elif entry.kind == "quest":
+                full.add(quest_key(entry.target))
+        if not quest.has_guide:
+            continue
+        requirements, _ = skill_checks(ctx, guides[quest.page.casefold()][1])
+        for check in requirements:
+            skill = canonical_skill(check.skill or "")
+            if not skill or not check.level or check.label != f"{check.level} {check.skill}":
+                # The wiki also puts quest points and alternative routes in the skill list.
+                alternatives.append(check.label)
+                continue
+            previous = skills.get(skill)
+            if previous is None or check.level > (previous.level or 0):
+                skills[skill] = check.model_copy(update={"quest": quest.page})
+    return QuestPath(
+        target, checks.direct(target.page), remaining, partial - full, skills, alternatives
+    )
 
 
 def _from_wiki(row: sqlite3.Row) -> QuestSummary:

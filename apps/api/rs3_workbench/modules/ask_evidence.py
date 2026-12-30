@@ -96,7 +96,7 @@ class EvidenceFinder:
                     or ["No tracked checklists"],
                 )
             )
-        mentions = self._mentions(question)
+        mentions = self._mentions(question, note_open=ctx.note_id is not None)
         for ref in mentions:
             if ref.kind in ("item", "material"):
                 cards += self._items.lookup_item(ctx, ItemArgs(item=ref.name))
@@ -126,7 +126,7 @@ class EvidenceFinder:
         card = travel_card(options[0].matched_on, options)
         return [card.model_copy(update={"title": f"Travel for {label}"})]
 
-    def _mentions(self, question: str) -> list[EntityRef]:
+    def _mentions(self, question: str, *, note_open: bool = False) -> list[EntityRef]:
         """Names of known things in the question, longest first, without overlaps."""
         # "Light" can itself be an item. A category isn't a request for that item.
         question = re.sub(r"\blight[ -]+sources?\b", " / ", question, flags=re.I)
@@ -139,7 +139,18 @@ class EvidenceFinder:
                 name = " ".join(words[start : start + size])
                 if used & set(span) or len(name) < 3:
                     continue
+                # Longer names have priority. For the item "Note" alone, require an
+                # acquisition phrase ("get a note") or a standalone item search.
+                if name.casefold() in ("note", "notes"):
+                    before = " ".join(words[max(0, start - 2) : start]).casefold()
+                    obtaining = re.fullmatch(r"(?:get|find|obtain|buy|loot|receive) a", before)
+                    if name.casefold() == "notes" or (
+                        not obtaining and (note_open or len(words) > 1)
+                    ):
+                        continue
                 match = self._entities.resolve(name, {"item", "material", "quest", "guide"})
+                if not match and name.casefold() == "bank notes":
+                    match = self._entities.resolve("Bank note", {"item"})
                 if match:
                     used |= set(span)
                     found.setdefault(match.ref.page_name, match.ref)

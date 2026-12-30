@@ -8,6 +8,7 @@ from pydantic import Field
 
 from rs3_workbench.core.accounts import AccountContext
 from rs3_workbench.db.connection import Database
+from rs3_workbench.db.knowledge import quest_key
 from rs3_workbench.errors import StaleVersionError, ValidationFailedError
 from rs3_workbench.llm.schemas import ProposalType
 from rs3_workbench.llm.tool_registry import (
@@ -21,7 +22,15 @@ from rs3_workbench.llm.tool_registry import (
 )
 from rs3_workbench.modules.notes import store
 from rs3_workbench.modules.notes.live import Live
-from rs3_workbench.modules.notes.models import Key, NoteDraft, Steps, Text, Version
+from rs3_workbench.modules.notes.models import (
+    MAX_STEPS,
+    Key,
+    NoteDraft,
+    StepDraft,
+    Steps,
+    Text,
+    Version,
+)
 
 READ_BYTES = 8192
 
@@ -50,6 +59,16 @@ class Rewrite(ReadArgs):
     steps: Steps | None = None
 
 
+def _step_key(step: StepDraft) -> tuple[str, str] | tuple[str, str, int | None, int | None]:
+    if step.kind == "text":
+        return step.kind, " ".join(step.label.split()).casefold()
+    if step.kind == "quest":
+        return step.kind, quest_key(step.target_key)
+    if step.kind == "skill":
+        return step.kind, step.target_key.casefold(), step.target_level, step.target_xp
+    return step.kind, step.target_key.casefold()
+
+
 class NoteProposal:
     def __init__(
         self, workspace: Database, kind: ProposalType, description: str, payload: type[ToolArgs]
@@ -63,24 +82,41 @@ class NoteProposal:
         if isinstance(payload, NoteDraft):
             return f"Create note “{payload.title}”", None
         with self.workspace.read() as conn:
-            row = store.require(conn, ctx.account.account.id, payload.note_id)
-            self._check(payload, row["version"], row["body_md"])
+            draft = store.snapshot(conn, ctx.account.account.id, payload.note_id)
+            self._prepare_edit(payload, draft)
             if isinstance(payload, Append):
-                return f"Append to “{row['title']}”", None
-            return f"Rewrite “{row['title']}”", row["version"]
+                return f"Append to “{draft.title}”", None
+            return f"Rewrite “{draft.title}”", draft.version
 
-    def _check(self, payload: Append | Rewrite, version: int | None, body: str) -> None:
+    def _prepare_edit(self, payload: Append | Rewrite, draft: store.Snapshot) -> None:
+        """Normalize the preview and recheck against the latest steps inside the write."""
         if isinstance(payload, Rewrite):
-            if version != payload.expected_version:
+            if draft.version != payload.expected_version:
                 raise StaleVersionError("Read the latest note before rewriting")
-            if payload.body_md is not None and len(body.encode()) > READ_BYTES:
+            if payload.body_md is not None and len(draft.body_md.encode()) > READ_BYTES:
                 raise ValidationFailedError(
                     "The note is truncated. Use add_to_note or ask the player to edit it directly."
                 )
             if payload.title is None and payload.body_md is None and payload.steps is None:
                 raise ValidationFailedError("Specify what to replace")
-        elif not payload.body_md and not payload.steps:
+        elif not payload.body_md.strip() and not payload.steps:
             raise ValidationFailedError("Specify what to append")
+        if payload.steps:
+            existing = {_step_key(s) for s in draft.steps} if isinstance(payload, Append) else set()
+            unique = {}
+            for step in payload.steps:
+                key = _step_key(step)
+                if key in existing:
+                    continue
+                first = unique.setdefault(key, step)
+                if isinstance(payload, Rewrite) and step.checked:
+                    first.checked = True
+            if isinstance(payload, Append):
+                if not unique and not payload.body_md.strip():
+                    raise ValidationFailedError("Those steps are already in the note")
+                if len(draft.steps) + len(unique) > MAX_STEPS:
+                    raise ValidationFailedError(f"A note can have at most {MAX_STEPS} steps")
+            payload.steps = list(unique.values())
 
     def apply(
         self,
@@ -97,10 +133,12 @@ class NoteProposal:
                 message="Note created", note_id=nid, post_apply_version=1, undo={"id": nid}
             )
         nid = payload.note_id
+        if isinstance(payload, Rewrite) and expected_version != payload.expected_version:
+            raise StaleVersionError("Read the latest note before rewriting")
         draft = store.snapshot(
             conn, aid, nid, expected_version if isinstance(payload, Rewrite) else None
         )
-        self._check(payload, expected_version, draft.body_md)
+        self._prepare_edit(payload, draft)
         undo = {"id": nid, "before": draft.model_dump()}
         if isinstance(payload, Append):
             if payload.body_md:
@@ -239,14 +277,24 @@ def register_notes(registry: ToolRegistry, workspace: Database, knowledge: Datab
     )
     registry.add_proposal(
         NoteProposal(
-            workspace, "add_to_note", "Append Markdown and/or steps to the latest note.", Append
+            workspace,
+            "add_to_note",
+            "Append new Markdown and/or typed steps to a note (existing duplicate steps are "
+            "skipped). Prefer kind='quest', 'skill', 'item', 'wiki', 'place' or 'note' over "
+            "plain 'text' tasks. Do NOT use for removing or replacing steps — use rewrite_note "
+            "instead.",
+            Append,
         )
     )
     registry.add_proposal(
         NoteProposal(
             workspace,
             "rewrite_note",
-            "Read first. Replace only supplied fields. Use add_to_note if the body is truncated.",
+            "Read the note first and pass its expected_version. Use this whenever removing, "
+            "replacing, deduplicating, or reordering steps or editing note text. Only pass "
+            "fields you want to change; keep existing valid steps unless asked to remove them. "
+            "Always use typed steps ('quest', 'skill', 'item') rather than plain 'text' tasks "
+            "for game entities.",
             Rewrite,
         )
     )

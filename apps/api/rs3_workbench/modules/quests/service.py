@@ -43,10 +43,12 @@ from rs3_workbench.errors import (
     ValidationFailedError,
 )
 from rs3_workbench.modules.quests.catalogue import (
+    QuestPath,
     QuestSummary,
     QuestType,
     Sort,
     load_catalogue,
+    load_quest_path,
     sort_quests,
 )
 from rs3_workbench.modules.quests.eligibility import QuestChecks, skill_checks
@@ -196,10 +198,9 @@ class QuestService:
         found = [quest for quest in catalogue if wanted in normalise_name(quest.name)]
         return _pages(sorted(sort_quests(found, "name"), key=distance))
 
-    def summary(self, ctx: AccountContext, page: str) -> QuestSummary | None:
-        """What the catalogue has on a quest."""
-        quests = self._catalogue(ctx)
-        return next((q for q in quests if q.page.casefold() == page.casefold()), None)
+    def quest_path(self, ctx: AccountContext, page: str) -> QuestPath | None:
+        with self._db.read() as conn:
+            return load_quest_path(conn, ctx, page)
 
     def xp_rewards(
         self, ctx: AccountContext, skill: str, *, include_completed: bool = False

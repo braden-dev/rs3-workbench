@@ -12,7 +12,7 @@ from rs3_workbench.adapters.wiki_html import clip
 from rs3_workbench.adapters.wiki_pages import QuickGuide, wiki_url
 from rs3_workbench.api.deps import AccountDep
 from rs3_workbench.core.accounts import AccountContext
-from rs3_workbench.core.requirements import Requirement
+from rs3_workbench.core.requirements import Requirement, Status
 from rs3_workbench.core.runs import (
     PreviewApproval,
     ReconcileReport,
@@ -20,6 +20,7 @@ from rs3_workbench.core.runs import (
     finish_in,
 )
 from rs3_workbench.core.skills import canonical_skill
+from rs3_workbench.db.knowledge import quest_key
 from rs3_workbench.errors import ValidationFailedError
 from rs3_workbench.llm.schemas import ProposalType
 from rs3_workbench.llm.tool_registry import (
@@ -31,7 +32,7 @@ from rs3_workbench.llm.tool_registry import (
     ToolRegistry,
 )
 from rs3_workbench.modules.base import PulseCard, RequestContext
-from rs3_workbench.modules.quests.catalogue import QuestSummary, QuestType, Sort
+from rs3_workbench.modules.quests.catalogue import QuestPath, QuestSummary, QuestType, Sort
 from rs3_workbench.modules.quests.service import (
     CAN_START,
     CANNOT_START,
@@ -150,7 +151,8 @@ class QuestsModule:
             Tool(
                 "get_quest_requirements",
                 "Whether this character has completed, started or can start a quest, and what it "
-                "needs (skills, items, fights). Also for checking access to a place that a quest "
+                "needs (remaining prerequisite chain, skills from saved guides, items, fights). "
+                "Also for checking access to a place that a quest "
                 "unlocks.",
                 QuestArgs,
                 self.lookup_quest,
@@ -189,19 +191,22 @@ class QuestsModule:
         if len(pages) > 1:
             return [_which_quest_card(pages)]
         guide = service.cached_guide(pages[0])
-        quest = service.summary(account, guide.quest_page if guide else pages[0])
+        path = service.quest_path(account, guide.quest_page if guide else pages[0])
         if guide:
-            card = quest_card(account, service.prep(account, guide), quest)
+            card = quest_card(account, service.prep(account, guide), path.target if path else None)
             if (
                 ctx.quest_page
                 and guide.steps
                 and ctx.quest_page.casefold() == guide.quest_page.casefold()
             ):
                 card.facts.append(f"First step: {guide.steps[0].title}")
-            return [card]
-        if not quest:
+        elif path:
+            card = catalogue_card(account, path.target, path.direct)
+        else:
             return []
-        return [catalogue_card(account, quest, service.checks(account).direct(quest.page))]
+        if path and path.remaining:
+            card.facts.extend(_path_facts(path))
+        return [card]
 
     def suggest_next(self, ctx: ToolContext, args: NextQuestsArgs) -> list[EvidenceCard]:
         quests = self._service.search(ctx.account, hide_completed=True)
@@ -386,6 +391,27 @@ def _which_quest_card(pages: list[str]) -> EvidenceCard:
             *more,
         ],
     )
+
+
+def _path_facts(path: QuestPath) -> list[str]:
+    direct = {quest_key(check.quest) for check in path.direct if check.quest}
+    facts = []
+    if any(quest_key(q.page) not in direct for q in path.remaining):
+        chain = []
+        for quest in path.remaining:
+            if quest.progress == "STARTED":
+                status = "in progress"
+            elif quest.eligible is not None:
+                status = "ready" if quest.eligible else "locked"
+            else:
+                status = "unknown"
+            partial = ", partial completion" if quest_key(quest.page) in path.partial else ""
+            chain.append(f"{quest.page} ({status}{partial})")
+        facts.append("Remaining prerequisite quest chain: " + " → ".join(chain))
+    for check in path.skills.values():
+        if check.quest != path.target.page and check.status is not Status.MET:
+            facts.append(f"Prerequisite skill ({check.status}) for {check.quest}: {check.label}")
+    return facts
 
 
 def quest_card(

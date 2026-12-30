@@ -6,8 +6,11 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import httpx
+import pytest
 
-from tests.fakes import Client, ScriptedModel, propose, undo
+from rs3_workbench.db.knowledge import add_entity
+from rs3_workbench.llm.orchestrator import MAX_TOOL_ROUNDS
+from tests.fakes import Client, ScriptedModel, chat, propose, undo
 
 
 def start_quest(player: Client) -> dict[str, Any]:
@@ -46,13 +49,75 @@ def test_answers_cite_real_evidence_only(player: Client, model: ScriptedModel) -
     assert "Getting Rune bar" in sent["messages"][1]["content"]
 
 
-def test_tool_loop_stops_after_four_rounds(player: Client, model: ScriptedModel) -> None:
+def test_proxy_ignoring_all_tool_limits_still_stops(player: Client, model: ScriptedModel) -> None:
     model.calls(("search_names", {"query": "steel"}))  # repeated for ever
     answer = player.post("/ask", question="What now?")
-    assert [request["tool_choice"] for request in model.requests[:-1]] == [*["auto"] * 4, "none"]
-    assert answer["tool_rounds"] == 4
+    assert [request["tool_choice"] for request in model.requests[:-1]] == [*["auto"] * 7, "none"]
+    assert answer["tool_rounds"] == 7
+    assert "tools" not in model.requests[-1]
     assert answer["mode"] == "deterministic"
     assert answer["error"]
+
+
+@pytest.mark.parametrize("kind", ["rewrite_note", "add_to_note"])
+def test_can_propose_after_all_lookups(player: Client, model: ScriptedModel, kind: str) -> None:
+    nid = player.post("/notes", 201, title="My plan")["id"]
+    model.calls(("read_note", {"note_id": nid}))
+    for _ in range(MAX_TOOL_ROUNDS - 1):
+        model.calls(("get_character_profile", {}))
+    payload = {"note_id": nid, "body_md": "Updated plan"}
+    if kind == "rewrite_note":
+        payload["expected_version"] = 1
+    # A proxy can still send a lookup alongside the proposal despite the filtered tools.
+    model.calls(
+        ("get_item_sources", {"item": "Rune bar"}),
+        ("propose_action", {"proposal_type": kind, "payload": payload}),
+    )
+    model.says("Review the proposed edit below.")
+    message = chat(player, "Please update my note", note_id=nid)[-1]["message"]
+    reserved, final = model.requests[MAX_TOOL_ROUNDS:]
+    assert reserved["tool_choice"] == "auto"
+    assert [spec["function"]["name"] for spec in reserved["tools"]] == ["propose_action"]
+    assert "Lookups are finished" in reserved["messages"][-1]["content"]
+    assert final["tool_choice"] == "none"
+    blocked, offered = model.tool_results()[-2:]
+    assert blocked == "ERROR: Lookups are finished"
+    assert "Shown to the player" in offered
+    assert not any(c["kind"] == "item" for c in message["cards"])
+    assert message["content"] == "Review the proposed edit below."
+    (proposal,) = message["proposals"]
+    assert proposal["proposal_type"] == kind
+    assert player.get(f"/notes/{nid}")["body_md"] == ""
+    player.post("/proposals/apply", **proposal)
+    assert player.get(f"/notes/{nid}")["body_md"] == "Updated plan"
+
+
+def test_reserved_turn_can_answer_directly(player: Client, model: ScriptedModel) -> None:
+    for _ in range(MAX_TOOL_ROUNDS):
+        model.calls(("get_character_profile", {}))
+    model.says("Your skills have not been synced [E1].")
+    answer = player.post("/ask", question="What are my skills?")
+    assert answer["text"] == "Your skills have not been synced [E1]."
+    assert len(model.requests) == MAX_TOOL_ROUNDS + 1
+    assert model.requests[-1]["tool_choice"] == "auto"
+
+
+@pytest.mark.parametrize("reason", ["stop", "length", "tool_calls"])
+def test_empty_reserved_turn_recovers_with_text_only(
+    player: Client, model: ScriptedModel, reason: str
+) -> None:
+    for _ in range(MAX_TOOL_ROUNDS):
+        model.calls(("get_character_profile", {}))
+    model.turns.append({"message": {"content": None, "tool_calls": []}, "finish_reason": reason})
+    model.says("Your skills have not been synced [E1].")
+    answer = player.post("/ask", question="What are my skills?")
+    assert answer["error"] is None
+    assert answer["text"] == "Your skills have not been synced [E1]."
+    assert answer["tool_rounds"] == MAX_TOOL_ROUNDS
+    reserved, recovery = model.requests[MAX_TOOL_ROUNDS:]
+    assert reserved["tool_choice"] == "auto"
+    assert recovery["tool_choice"] == "none"
+    assert "Skills: unknown" in model.tool_results()[-1]
 
 
 def test_tool_arguments_are_validated_and_scoped(player: Client, model: ScriptedModel) -> None:
@@ -207,15 +272,18 @@ def test_profiles_can_be_saved_and_never_hold_keys(boot: Callable[..., Client]) 
 
 
 def test_empty_final_turn_gets_one_tool_free_answer(player: Client, model: ScriptedModel) -> None:
-    for _ in range(4):
+    for _ in range(MAX_TOOL_ROUNDS - 1):
         model.calls(("get_character_profile", {}))
+    model.calls(("propose_action", {"proposal_type": "create_note", "payload": {"title": "Plan"}}))
     model.says("")
     model.says("Your skills have not been synced [E1].")
     answer = player.post("/ask", question="What light source can/should I use?")
-    assert answer["tool_rounds"] == 4
+    assert answer["tool_rounds"] == MAX_TOOL_ROUNDS
+    assert len(answer["proposals"]) == 1
     assert answer["error"] is None
     assert answer["text"] == "Your skills have not been synced [E1]."
-    assert len(model.requests) == 6
+    assert len(model.requests) == MAX_TOOL_ROUNDS + 2
+    assert model.requests[-2]["tool_choice"] == "none"
     assert "Lookups are finished" in model.requests[-2]["messages"][-1]["content"]
     last = model.requests[-1]
     assert "tools" not in last
@@ -225,13 +293,41 @@ def test_empty_final_turn_gets_one_tool_free_answer(player: Client, model: Scrip
 
 
 def test_category_does_not_prefetch_light(player: Client, model: ScriptedModel) -> None:
-    from rs3_workbench.db.knowledge import add_entity
-
     with player.http.app.state.services.knowledge.write() as conn:
         add_entity(conn, kind="item", page_name="Light", name="Light", source="test")
     model.says("Try a lantern.")
     for question in ("what light source can/should I use?", "Which light sources work?"):
         assert player.post("/ask", question=question)["evidence"] == []
+
+
+def test_personal_notes_are_not_items(player: Client, model: ScriptedModel) -> None:
+    with player.http.app.state.services.knowledge.write() as conn:
+        for name in ("Note", "Notes", "Bank note", "Dwellberries"):
+            add_entity(conn, kind="item", page_name=name, name=name, source="test")
+    nid = player.post("/notes", 201, title="Plan")["id"]
+    model.says("Let me check.")
+    for note_id in (None, nid):
+        for question in (
+            "please add something useful to my note",
+            "edit this note",
+            "remove that from the note",
+            "search my notes",
+            "find the note about farming",
+            "can you get the note and clean it up",
+            "open my farming note",
+            "add this to note",
+        ):
+            cards = chat(player, question, note_id=note_id)[-1]["message"]["cards"]
+            assert not any(card["title"].startswith("Getting Note") for card in cards)
+    assert not chat(player, "edit note", note_id=nid)[-1]["message"]["cards"]
+    for item, title in (
+        ("dwellberries", "Dwellberries"),
+        ("a note", "Note"),
+        ("a bank note", "Bank note"),
+        ("bank notes", "Bank note"),
+    ):
+        cards = chat(player, f"where do I get {item}?", note_id=nid)[-1]["message"]["cards"]
+        assert [card["title"] for card in cards] == [f"Getting {title}"]
 
 
 def test_charge_alternative_is_explicit(

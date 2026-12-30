@@ -38,11 +38,11 @@ terminal. Get a package from the [newest release](https://github.com/braden-dev/
 [build it](#building-the-desktop-app).
 
 ```sh
-sudo dnf install ./RS3-Workbench-0.11.1-1.x86_64.rpm                            # Fedora
-chmod +x RS3*.AppImage && ./RS3-Workbench_0.11.1_amd64.AppImage                 # any other Linux
+sudo dnf install ./RS3-Workbench-0.11.2-1.x86_64.rpm                            # Fedora
+chmod +x RS3*.AppImage && ./RS3-Workbench_0.11.2_amd64.AppImage                 # any other Linux
 ```
 
-On Windows, run `RS3-Workbench_0.11.1_x64-setup.exe`. It has no certificate that Windows knows, so
+On Windows, run `RS3-Workbench_0.11.2_x64-setup.exe`. It has no certificate that Windows knows, so
 SmartScreen warns you the first time: **More info**, then **Run anyway**.
 
 It has two modes. Switch under **Settings › Desktop & Connection**, or with the connection
@@ -314,7 +314,7 @@ Web, Windows filename-collision, and OpenAPI verification first, then builds and
 signature, and publishes the release automatically as Latest with `latest.json`:
 
 ```sh
-git tag v0.11.1 && git push origin v0.11.1
+git tag v0.11.2 && git push origin v0.11.2
 ```
 
 The workflow needs the secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. It
@@ -334,8 +334,8 @@ TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$(cat ~/.tauri/rs3-workbench.key.pass)" \
   pnpm tauri bundle --bundles rpm,appimage --config "$signed"
 cd ../..
 uv run --project apps/api python apps/desktop/scripts/collect_release.py --allow-partial \
-  v0.11.1 apps/desktop/src-tauri/target/release/bundle release
-gh release create v0.11.1 release/* --verify-tag --title "RS3 Workbench v0.11.1"
+  v0.11.2 apps/desktop/src-tauri/target/release/bundle release
+gh release create v0.11.2 release/* --verify-tag --title "RS3 Workbench v0.11.2"
 ```
 
 Such a release has nothing for Windows: copies there say so until there is one that does. And an AppImage
@@ -369,15 +369,15 @@ On the server, next to `docker-compose.yml`:
 4. `docker compose up -d --build`
 
 `/releases/` needs no sign-in, because the updater can't sign in: **whoever can reach the server can
-download the app.** Only `latest.json` and the packages in folders such as `v0.11.1` are handed out,
+download the app.** Only `latest.json` and the packages in folders such as `v0.11.2` are handed out,
 whatever else is in there. If a proxy in front of the server signs people in, it has to let `/releases/`
 through, and `RS3WB_ALLOWED_HOSTS` has to list the name the app uses, such as `rs3.bradenk.dev`.
 
 Then, for each release, once it is published on GitHub:
 
 ```sh
-gh release download v0.11.1 --dir release
-uv run --project apps/api python apps/desktop/scripts/publish_homelab.py v0.11.1 release
+gh release download v0.11.2 --dir release
+uv run --project apps/api python apps/desktop/scripts/publish_homelab.py v0.11.2 release
 ```
 
 The server then has the packages too, but its `latest.json` still names those on GitHub. For one that
