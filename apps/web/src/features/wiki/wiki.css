@@ -175,6 +175,18 @@
   }
 }
 
+@container wiki (width < 28rem) {
+  .wiki-bar {
+    gap: 0.15rem;
+    padding-inline: 0.3rem;
+  }
+
+  .wiki-bar > button,
+  .wiki-live {
+    padding-inline: 0.4rem;
+  }
+}
+
 /* The way back to the side panel is written out for longer, as its icon says less. */
 @container wiki (28rem <= width < 46rem) {
   .wiki-to-aside .wiki-bar-label {

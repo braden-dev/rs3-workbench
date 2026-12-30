@@ -392,6 +392,25 @@ test.each([["Ctrl", { ctrlKey: true }], ["Command", { metaKey: true }]])(
   },
 );
 
+test("minimizing keeps both scroll positions, even before the last frame is saved", async () => {
+  show();
+  fireEvent.click(opener());
+  await screen.findByText("All about Whip");
+  middleClick(linkInside("to Demon"));
+  await scrollTo(300);
+  fireEvent.click(tab("Demon"));
+  await screen.findByText("All about Demon");
+  fireEvent.scroll(scroller(), { target: { scrollTop: 125 } });
+  fireEvent.click(button("Minimize wiki"));
+  expect(isClosed()).toBe(true);
+  history.back();
+  await screen.findByText("All about Demon");
+  expect(currentTab()).toBe("Demon");
+  expect(scroller().scrollTop).toBe(125);
+  fireEvent.click(tab("Whip"));
+  expect(scroller().scrollTop).toBe(300);
+});
+
 test("each tab has a history and a place in its article of its own", async () => {
   show();
   fireEvent.click(opener());

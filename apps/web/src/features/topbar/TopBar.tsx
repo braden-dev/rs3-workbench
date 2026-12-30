@@ -16,8 +16,11 @@ export function TopBar() {
   const account = useAccount();
   const group = useGroups().data?.find((g) => g.id === account.group_id);
   const isBehindDrawer = useIsDrawerOpen();
-  const { show } = useWiki();
-  const { isNarrow, tab, hasBack, hasForward } = useWorkspace();
+  const { show, minimize, tabs } = useWiki();
+  const { isNarrow, tab, hasBack, hasForward, isWikiShown } = useWorkspace();
+  const resume = !isWikiShown && tabs.length > 0;
+  const wikiLabel = isWikiShown ? "Hide the wiki"
+    : resume ? `Resume Wiki (${tabs.length} open ${tabs.length === 1 ? "tab" : "tabs"})` : "Open Wiki";
   return (
     <>
       <header className="topbar" inert={isBehindDrawer}>
@@ -70,9 +73,11 @@ export function TopBar() {
         {!isNarrow && <Tabs />}
         <div className="topbar-end">
           <DesktopControls />
-          <button type="button" className="icon-button quiet" aria-label="Open Wiki"
-            title="Search the RuneScape Wiki" onClick={show}>
+          <button type="button" className="icon-button quiet wiki-toggle" aria-label={wikiLabel}
+            title={isWikiShown || resume ? wikiLabel : "Search the RuneScape Wiki"}
+            onClick={isWikiShown ? minimize : show}>
             <Icon name="book" size={18} />
+            {resume && <small>{tabs.length}</small>}
           </button>
           <FeedbackButton tab={tab} />
           <SyncStats />

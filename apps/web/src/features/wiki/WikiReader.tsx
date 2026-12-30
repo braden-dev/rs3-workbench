@@ -60,7 +60,9 @@ interface WikiState extends WikiTabs {
   show: () => void;
   /** Puts it out of sight. The tabs stay as they are. */
   hide: () => void;
-  /** The same, to get to the side panel. */
+  /** Return the full width to the workspace without closing tabs. */
+  minimize: () => void;
+  /** Switch to Lookup or Ask AI, keeping the tabs. */
   showAside: () => void;
   /** What the reader is in, wherever that is by now. */
   panel: RefObject<HTMLElement | null>;
@@ -100,6 +102,17 @@ export function WikiReaderProvider({ children }: { children: ReactNode }) {
     setWikiShown(true);
   }, [setWikiShown]);
   const hide = useCallback(() => setWikiShown(false), [setWikiShown]);
+  const minimize = useCallback(() => {
+    // A scroll event may still be waiting for the next frame when the reader unmounts.
+    const scroller = panel.current?.querySelector(".wiki-scroller");
+    if (active && scroller?.querySelector(".wiki-article")) {
+      scrolledTo.set(placeOf(active), scroller.scrollTop);
+    }
+    // If a drawer is underneath the modal, its own Wiki button gets focus instead.
+    opener.current = document.querySelector(".topbar:not([inert]) .wiki-toggle");
+    hide();
+    if (!isNarrow) setAsideOpen(false);
+  }, [active, scrolledTo, hide, isNarrow, setAsideOpen]);
   const showAside = useCallback(() => {
     opener.current = null; // going on from there, not from the link that was followed
     setWikiShown(false);
@@ -140,12 +153,13 @@ export function WikiReaderProvider({ children }: { children: ReactNode }) {
       isDocked: isOpen && !isNarrow,
       show,
       hide,
+      minimize,
       showAside,
       panel,
       hadFocus,
       scrolledTo,
     }),
-    [state, active, read, isOpen, isNarrow, show, hide, showAside, scrolledTo],
+    [state, active, read, isOpen, isNarrow, show, hide, minimize, showAside, scrolledTo],
   );
   return (
     <WikiReaderContext value={read}>
@@ -168,7 +182,7 @@ export function WikiReader({ isModal = false }: { isModal?: boolean }) {
 const HOME: Place = { page: "" };
 
 function Reader({ tab, isModal }: { tab: WikiTab | undefined; isModal: boolean }) {
-  const { tabs, activeId, change, read, hide, showAside, panel, hadFocus, scrolledTo } = useWiki();
+  const { tabs, activeId, change, read, hide, minimize, showAside, panel, hadFocus, scrolledTo } = useWiki();
   const [isAssistantOn] = useAssistant();
   const place = tab ? placeOf(tab) : HOME;
   const { data: article, error, refetch } = useWikiArticle(place.page);
@@ -334,8 +348,17 @@ function Reader({ tab, isModal }: { tab: WikiTab | undefined; isModal: boolean }
         <button
           type="button"
           className="icon-button quiet"
+          aria-label="Minimize wiki"
+          title="Minimize wiki (keep tabs open)"
+          onClick={minimize}
+        >
+          <Icon name="panel-right" />
+        </button>
+        <button
+          type="button"
+          className="icon-button quiet"
           aria-label="Close the wiki"
-          title={hasStrip ? "Close all tabs" : "Close"}
+          title={tab ? "Close all tabs" : "Close the wiki"}
           onClick={() => { change({ type: "close-all" }); hide(); }}
         >
           <Icon name="x" />

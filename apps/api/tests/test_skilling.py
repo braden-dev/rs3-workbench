@@ -42,17 +42,20 @@ def test_before_either_sync(fresh: Client) -> None:
 )
 def test_guides_keep_alternatives(fresh: Client, mode: str) -> None:
     player = fresh.add_account("Test", mode, is_members=False)
-    pages = {
-        s["skill"]: s["primary_guide"]["page"] for s in player.get("/skilling/overview")["skills"]
+    standard = {
+        "Agility": "Agility training",
+        "Hunter": "Hunter training",
+        "Constitution": "Free-to-play Constitution training",
+        "Dungeoneering": "Free-to-play Dungeoneering training",
     }
-    for skill in SKILLS:
-        prefix = "Ironman Mode/Guide"
-        if skill in {"Attack", "Defence", "Strength"}:
-            assert pages[skill] == prefix + "/Melee"
-        elif skill in {"Agility", "Hunter", "Constitution", "Dungeoneering"}:
-            assert pages[skill] == prefix
+    for row in player.get("/skilling/overview")["skills"]:
+        skill, guide = row["skill"], row["primary_guide"]
+        if skill in standard:
+            assert guide["page"] == standard[skill]
         else:
-            assert pages[skill] == f"{prefix}/{skill}"
+            topic = "Melee" if skill in {"Attack", "Defence", "Strength"} else skill
+            assert guide["label"] == "Ironman"
+            assert guide["page"] == f"Ironman Mode/Guide/{topic}"
     assert [g["page"] for g in player.get("/skilling/Mining")["guides"]] == [
         "Ironman Mode/Guide/Mining",
         "Free-to-play Mining training",
@@ -61,6 +64,20 @@ def test_guides_keep_alternatives(fresh: Client, mode: str) -> None:
     ]
     assert player.get("/skilling/Defence")["guides"][1]["page"] == "Defence training"
     assert player.get("/skilling/Necromancy")["guides"][1]["page"] == "Necromancy training"
+
+
+def test_ironman_training_links_are_skill_specific(fresh: Client) -> None:
+    player = fresh.add_account("Test", "ironman")
+    for skill in ("Hunter", "Agility", "Constitution", "Dungeoneering"):
+        guides = player.get(f"/skilling/{skill}")["guides"]
+        prefix = "Pay-to-play " if skill in {"Constitution", "Dungeoneering"} else ""
+        assert guides[0]["page"] == f"{prefix}{skill} training"
+        assert guides[0]["label"] == "P2P"
+        assert all("Ironman" not in g["label"] and "Ironman" not in g["page"] for g in guides)
+    for skill in ("Herblore", "Mining"):
+        guide = player.get(f"/skilling/{skill}")["guides"][0]
+        assert guide["label"] == "Ironman"
+        assert guide["page"] == f"Ironman Mode/Guide/{skill}"
 
 
 def test_quest_xp_and_cross_skill_milestones(fresh: Client, upstream: FakeUpstream) -> None:

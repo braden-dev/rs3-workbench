@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { api, data } from "../../api/client";
 import { accountKey, useAccountParam, useRecordUnlocks } from "../../api/hooks";
+import { useAccount } from "../../state/account";
 import { useWorkspace } from "../../state/workspace";
 import { Empty, Pending } from "../../ui/bits";
 import { formatNumber } from "../../ui/format";
@@ -21,6 +22,7 @@ const groups = [
 
 export function SkillDetail({ skill, overview, onGoal }: { skill: string; overview: Overview; onGoal: () => void }) {
   const query = useAccountParam();
+  const account = useAccount();
   const [assistant] = useAssistant();
   const { record, isPending } = useRecordUnlocks();
   const { setPendingQuestion, setAsideOpen, setAsidePanel, setWikiShown } = useWorkspace();
@@ -30,7 +32,9 @@ export function SkillDetail({ skill, overview, onGoal }: { skill: string; overvi
     queryFn: () => data(api.GET("/api/skilling/{skill}", { params: { query, path: { skill } } })),
   });
   if (!detail.data) return <Pending error={detail.error} onRetry={() => void detail.refetch()} />;
-  const { level, guides, key_unlocks, quest_xp, methods } = detail.data;
+  const { level, key_unlocks, quest_xp, methods } = detail.data;
+  // Older servers sent the general Ironman hub as a training guide.
+  const guides = detail.data.guides.filter((guide) => guide.page !== "Ironman Mode/Guide");
   function ask() {
     const from = level === null ? "" : ` from level ${level}`;
     setPendingQuestion(
@@ -69,6 +73,12 @@ export function SkillDetail({ skill, overview, onGoal }: { skill: string; overvi
             </WikiLink>
           ))}
         </div>
+        {account.account_mode !== "main" && !guides.some((guide) => guide.label === "Ironman") && (
+          <small className="muted">
+            No separate Ironman guide on the wiki for {skill} — the standard training guide applies.{" "}
+            <WikiLink url="https://runescape.wiki/w/Ironman_Mode/Guide">All Ironman guides</WikiLink>
+          </small>
+        )}
       </div>
       {key_unlocks.length > 0 && (
         <section className="panel">

@@ -25,10 +25,6 @@ class Guide(View):
 def guides(skill: str, ctx: AccountContext) -> list[Guide]:
     # The wiki groups melee, but not Defence training. Four skills lack Ironman subpages.
     melee = skill in {"Attack", "Strength", "Defence"}
-    iron = "Ironman Mode/Guide"
-    dedicated = skill not in {"Agility", "Hunter", "Constitution", "Dungeoneering"}
-    if dedicated:
-        iron += "/" + ("Melee" if melee else skill)
     pages = []
     if skill in {"Defence", "Necromancy"}:
         pages.append(("General", f"{skill} training"))
@@ -41,10 +37,9 @@ def guides(skill: str, ctx: AccountContext) -> list[Guide]:
             pages.reverse()
     else:
         pages.append(("P2P", f"{skill} training"))
-    if ctx.policy.is_ironman:
-        pages.insert(0, ("Ironman" if dedicated else "Ironman basics", iron))
-    elif dedicated:
-        pages.append(("Ironman", iron))
+    if skill not in {"Agility", "Hunter", "Constitution", "Dungeoneering"}:
+        iron = "Ironman Mode/Guide/" + ("Melee" if melee else skill)
+        pages.insert(0 if ctx.policy.is_ironman else len(pages), ("Ironman", iron))
     pages.append(("Overview", skill))
     return [Guide(label=label, page=page, url=wiki_url(page)) for label, page in pages]
 

@@ -10,6 +10,11 @@ interface Release {
 
 export const releases: [Release, ...Release[]] = [
   {
+    version: "0.11.4",
+    Added: "Minimize the Wiki to give your workspace more room. The book button shows how many tabs are open and takes you back to where you left off.",
+    Fixed: "Ironman characters now see the standard training guide first for Hunter, Agility, Constitution and Dungeoneering.",
+  },
+  {
     version: "0.11.3",
     Improved: "Ask AI can link quests and items in your notes and give individual items Lookup and Wishlist buttons. Quest plans now show your current levels for prerequisite skills.",
     Fixed: "Ask AI keeps chat citations out of notes and leaves current levels to the live progress display.",

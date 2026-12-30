@@ -328,6 +328,58 @@ test("the wiki takes the place of the side panel, and gives it back as it was", 
   expect(screen.queryByRole("button", { name: /^Wiki \(/ })).toBeNull();
 });
 
+test.each([false, true])("minimize and resume Wiki tabs (narrow: %s)", async (narrow) => {
+  setWidth(narrow);
+  await readBesideTheWork();
+  // Open another article via the reader, keeping the first tab in the background.
+  const input = screen.getByLabelText("Search RS3 Wiki");
+  server.answers["GET /api/wiki/search"] = [{ title: "Bank", snippet: "Storage" }];
+  fireEvent.change(input, { target: { value: "Bank" } });
+  fireEvent.click(await screen.findByLabelText("Open Bank in new tab"));
+  fireEvent.click(screen.getByRole("tab", { name: "Bank" }));
+  await screen.findByText("All about Bank");
+  const minimize = screen.getByLabelText("Minimize wiki");
+  minimize.focus();
+  fireEvent.click(minimize);
+  expect(screen.queryByLabelText("Search RS3 Wiki")).toBeNull();
+  expect(isInert(".wiki-behind")).toBe(false);
+  if (narrow) {
+    expect(localStorage.getItem("rs3wb.aside")).toBeNull();
+  } else {
+    expect(workspace().className).toBe("workspace workspace-alone");
+    expect(aside().hidden).toBe(true);
+    expect(screen.queryByRole("separator")).toBeNull();
+    expect(restore()).toBeTruthy();
+  }
+  const resume = screen.getByLabelText("Resume Wiki (2 open tabs)");
+  expect(resume.textContent).toBe("2");
+  expect(document.activeElement).toBe(resume);
+  fireEvent.click(resume);
+  expect(screen.getByRole(narrow ? "dialog" : "region", { name: "Bank, on the RuneScape Wiki" })).toBeTruthy();
+  expect(screen.getByRole("tab", { selected: true }).textContent).toBe("Bank");
+  expect(screen.getByRole("tab", { name: "Cook's Assistant" })).toBeTruthy();
+  expect(resume.querySelector("small")).toBeNull();
+  fireEvent.click(screen.getByLabelText("Close the wiki"));
+  expect(screen.getByLabelText("Open Wiki")).toBe(resume);
+  fireEvent.click(resume);
+  expect(screen.queryByRole("tab")).toBeNull();
+  expect(screen.getByText(/Search for an item, quest or activity/)).toBeTruthy();
+});
+
+test("the top bar toggles the docked wiki and browser history restores each view", async () => {
+  await readBesideTheWork();
+  fireEvent.click(screen.getByLabelText("Hide the wiki"));
+  expect(workspace().className).toBe("workspace workspace-alone");
+  fireEvent.click(screen.getByLabelText("Resume Wiki (1 open tab)"));
+  expect(reader()!.textContent).toContain("All about Cook's Assistant");
+  history.back();
+  await screen.findByLabelText("Resume Wiki (1 open tab)");
+  expect(workspace().className).toBe("workspace workspace-alone");
+  history.forward();
+  await screen.findByText("All about Cook's Assistant");
+  expect(workspace().className).toBe("workspace workspace-wiki");
+});
+
 test("the wiki has its place also where the side panel was put away", async () => {
   localStorage.setItem("rs3wb.aside", "collapsed");
   await readBesideTheWork();

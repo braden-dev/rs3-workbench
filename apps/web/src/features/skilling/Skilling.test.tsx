@@ -219,6 +219,8 @@ test("all milestones, gated methods, lamp choices and a jump to a quest page", a
 
 test("guides use the reader and a place brings back Lookup with the map request", async () => {
   const hub = within(await open());
+  expect(hub.queryByText(/No separate Ironman guide/)).toBeNull();
+  expect(hub.queryByText("All Ironman guides")).toBeNull();
   const first = hub.getAllByRole("link")[0]!;
   expect(first.textContent).toBe("Ironman");
   fireEvent.click(first);
@@ -227,6 +229,58 @@ test("guides use the reader and a place brings back Lookup with the map request"
   await waitFor(() => expect(param("/api/wiki/page")).toBe(guide.page));
   fireEvent.click(hub.getAllByRole("button", { name: "North mine" })[0]!);
   await waitFor(() => expect(param("/api/places/resolve")).toBe("Varrock"));
+});
+
+function standardTraining(skill: string) {
+  const page = ["Constitution", "Dungeoneering"].includes(skill)
+    ? `Pay-to-play ${skill} training` : `${skill} training`;
+  const primary = { label: "P2P", page, url: "https://runescape.wiki/w/" + page.replaceAll(" ", "_") };
+  server.answers["/api/skilling/overview"] = {
+    skills: [{ ...skills[0], skill, primary_guide: primary }],
+    is_synced: true, lowest_skills: [skill], total_level: 40,
+  };
+  server.answers[`/api/skilling/${skill}`] = {
+    ...(server.answers["/api/skilling/Mining"] as Detail), skill, guides: [primary],
+  };
+  return primary.url;
+}
+
+test.each(["Hunter", "Agility", "Constitution", "Dungeoneering"])(
+  "%s training comes first and the Ironman hub is a separate link", async (skill) => {
+    const url = standardTraining(skill);
+    const hub = within(await open(skill));
+    const first = hub.getAllByRole("link")[0]!;
+    expect(first.textContent).toBe("P2P");
+    expect(first.getAttribute("href")).toBe(url);
+    expect(hub.queryByText("Ironman basics")).toBeNull();
+    const all = hub.getByRole("link", { name: "All Ironman guides" });
+    expect(all.closest(".skill-pills")).toBeNull();
+    expect(all.parentElement?.textContent).toContain(
+      `No separate Ironman guide on the wiki for ${skill} — the standard training guide applies.`,
+    );
+    expect(all.getAttribute("href")).toBe("https://runescape.wiki/w/Ironman_Mode/Guide");
+  },
+);
+
+test("the generic Ironman link from an older server appears only below the pills", async () => {
+  standardTraining("Hunter");
+  const detail = server.answers["/api/skilling/Hunter"] as Detail;
+  detail.guides.unshift({
+    label: "Ironman basics", page: "Ironman Mode/Guide", url: "https://runescape.wiki/w/Ironman_Mode/Guide",
+  });
+  const hub = within(await open("Hunter"));
+  expect(hub.getAllByRole("link")[0]!.textContent).toBe("P2P");
+  expect(hub.queryByText("Ironman basics")).toBeNull();
+  expect(hub.getByRole("link", { name: "All Ironman guides" })).toBeTruthy();
+});
+
+test("a main sees only the standard Hunter guides", async () => {
+  server.answers["/api/accounts"] = [{ id: "One", rsn: "One", account_mode: "main", is_members: true }];
+  standardTraining("Hunter");
+  const hub = within(await open("Hunter"));
+  expect(hub.getByText("P2P")).toBeTruthy();
+  expect(hub.queryByText(/No separate Ironman guide/)).toBeNull();
+  expect(hub.queryByText("All Ironman guides")).toBeNull();
 });
 
 test("Ask AI opens and focuses an editable question without sending it", async () => {
