@@ -166,3 +166,66 @@ test("a blank title warns when leaving and the unsaved draft survives reopening"
   fireEvent.change(screen.getByLabelText("Note title"), { target: { value: note.title } });
   await screen.findByText("Saved");
 });
+
+test("a lost save reply followed by matching server text is already saved", async () => {
+  server.patch.mockRejectedValueOnce(new Error("Lost reply")).mockResolvedValueOnce(stale());
+  server.latest.mockReturnValueOnce(
+    Response.json({ ...note, title: "New", body_md: "Draft", version: 2 }),
+  );
+  const field = show();
+  fireEvent.change(screen.getByLabelText("Note title"), { target: { value: "New" } });
+  fireEvent.change(field, { target: { value: "Draft" } });
+  fireEvent.click(await screen.findByText("Retry"));
+  await screen.findByText("Saved");
+  expect(server.patch).toHaveBeenCalledTimes(2);
+  expect(server.reads).toEqual(["/api/notes/demo"]);
+  expect(field.value).toBe("Draft");
+});
+
+test("typing after a lost save reply rebases the newer draft onto our earlier save", async () => {
+  const committed = { ...note, version: 2, body_md: "Draft" };
+  server.patch
+    .mockRejectedValueOnce(new Error("Lost reply"))
+    .mockResolvedValueOnce(stale())
+    .mockResolvedValueOnce(Response.json({ ...committed, version: 3, body_md: "Draft and more" }));
+  server.latest.mockReturnValueOnce(Response.json(committed));
+  const field = show();
+  fireEvent.change(field, { target: { value: "Draft" } });
+  await screen.findByText("Retry");
+  fireEvent.change(field, { target: { value: "Draft and more" } });
+  await screen.findByText("Saved");
+  expect(field.value).toBe("Draft and more");
+  expect(server.patch.mock.calls.map(([b]) => [b.expected_version, b.body_md])).toEqual([
+    [1, "Draft"],
+    [1, "Draft and more"],
+    [2, "Draft and more"],
+  ]);
+  expect(server.reads).toEqual(["/api/notes/demo"]);
+});
+
+test("a late network failure still flushes newer typing after its debounce has fired", async () => {
+  let drop!: (reason: Error) => void;
+  server.patch
+    .mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          drop = reject;
+        }),
+    )
+    .mockResolvedValueOnce(stale())
+    .mockResolvedValueOnce(Response.json({ ...note, version: 3, body_md: "New draft" }));
+  server.latest.mockReturnValueOnce(Response.json({ ...note, version: 2, body_md: "Draft" }));
+  const field = show();
+  fireEvent.change(field, { target: { value: "Draft" } });
+  await waitFor(() => expect(server.patch).toHaveBeenCalledTimes(1));
+  fireEvent.change(field, { target: { value: "New draft" } });
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  });
+  drop(new Error("Lost reply"));
+  await screen.findByText("Saved");
+  expect(server.patch.mock.calls[2]![0]).toMatchObject({
+    expected_version: 2,
+    body_md: "New draft",
+  });
+});

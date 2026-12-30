@@ -62,7 +62,9 @@ class QuestSummary(BaseModel):
 # ------------------------------------------------------------------------------- loading
 
 
-def load_catalogue(conn: sqlite3.Connection, ctx: AccountContext) -> list[QuestSummary]:
+def load_catalogue(
+    conn: sqlite3.Connection, ctx: AccountContext, *, separate_prerequisites: bool = False
+) -> list[QuestSummary]:
     """Quests from the wiki catalogue, the saved guides and the character's own quest list.
 
     The last of these lives in ``workspace.db``, so there is something even without the others.
@@ -114,6 +116,7 @@ def load_catalogue(conn: sqlite3.Connection, ctx: AccountContext) -> list[QuestS
             jagex_says=jagex_says.get(page),
             needs=requirements,
             prerequisites=checks.direct(quest.page),
+            separate_prerequisites=separate_prerequisites,
         )
     return found
 

@@ -1034,7 +1034,7 @@ test("an open note follows chat, with a reviewable rewrite and versioned toast U
   await show();
   fireEvent.click(screen.getByRole("button", { name: "Notes" }));
   fireEvent.click(await screen.findByRole("button", { name: /Mining trip/ }));
-  fireEvent.click(await screen.findByRole("button", { name: "Ask AI about plan" }));
+  fireEvent.click(await within(screen.getByRole("main")).findByRole("button", { name: "Ask AI" }));
   await within(chat()).findByText("Open note · Mining trip");
   await ask("Rewrite my note");
   expect(latest().sent.body).toMatchObject({ note_id: note.id });

@@ -1,10 +1,11 @@
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import { api, ApiError, data } from "../../api/client";
 import { accountKey } from "../../api/hooks";
 import { useIsCurrent } from "../../state/identity";
 import { useNotify } from "../../state/toasts";
-import { noteKey, useTargets, type Note, type Target } from "./hooks";
+import { cacheNote, noteKey, useTargets, type Note, type Target } from "./hooks";
 
 type Fields = Pick<Note, "title" | "body_md">;
 type DraftState = Fields & { status: string; dirty: boolean; conflict: boolean };
@@ -18,6 +19,7 @@ class TextConflict extends Error {}
 class SaveQueue {
   private timer?: ReturnType<typeof setTimeout>;
   private sending = false;
+  private unanswered: Fields[] = [];
   private synced: Fields & { version: number };
   private note: Pick<Note, "id" | "account_id">;
   private listeners = new Set<() => void>();
@@ -79,9 +81,14 @@ class SaveQueue {
       void this.flush();
     }
   }
+  discard() {
+    this.unanswered = [];
+    queues.get(this.client)?.delete(this.note.id);
+  }
   private async save(fields: Fields, retry = true): Promise<Note | undefined> {
     const { id: note_id, account_id } = this.note;
     const params = { query: { account_id }, path: { note_id } };
+    this.unanswered.push(fields);
     try {
       return await data(
         api.PATCH("/api/notes/{note_id}", {
@@ -90,14 +97,19 @@ class SaveQueue {
         }),
       );
     } catch (error) {
+      // A definite rejection can't be a lost success. Keep ambiguous network failures.
+      if (error instanceof ApiError && error.status >= 400 && error.status < 500) {
+        this.unanswered.pop();
+      }
       if (!(error instanceof ApiError && error.isConflict)) throw error;
       if (!this.current()) return;
       const latest = await data(api.GET("/api/notes/{note_id}", { params }));
       if (!this.current()) return;
-      if (latest.title !== this.synced.title || latest.body_md !== this.synced.body_md) {
-        throw new TextConflict();
-      }
-      // A step, pin or other metadata changed. Keep newer keystrokes queued.
+      const matches = (draft: Fields) =>
+        latest.title === draft.title && latest.body_md === draft.body_md;
+      if (matches(fields)) return latest;
+      // A previous save may have committed even though its response never arrived.
+      if (!matches(this.synced) && !this.unanswered.some(matches)) throw new TextConflict();
       this.synced = latest;
       if (!retry) throw new Error("The plan is still changing. Retry to save your edits.");
       return this.save(fields, false);
@@ -112,36 +124,37 @@ class SaveQueue {
       return;
     }
     const { id: note_id, account_id } = this.note;
+    const unchanged = () => title === this.state.title && body_md === this.state.body_md;
     this.sending = true;
     this.update({ status: "Saving…" });
     try {
       const saved = await this.save({ title, body_md });
       if (!saved || !this.current()) return;
       this.synced = saved;
-      const key = noteKey(account_id, note_id);
-      void this.client.cancelQueries({ queryKey: key });
-      this.client.setQueryData<Note>(key, (cached) =>
-        cached && cached.version > saved.version ? cached : saved,
-      );
+      this.unanswered = [];
+      cacheNote(this.client, saved);
       for (const name of ["notes", "note-targets", "note"]) {
         void this.client.invalidateQueries({
           queryKey: accountKey(account_id, name),
           refetchType: name === "notes" ? "active" : "none",
         });
       }
-      if (title === this.state.title && body_md === this.state.body_md) {
+      if (unchanged()) {
         this.update({ status: "Saved", dirty: false });
         if (!this.listeners.size) queues.get(this.client)?.delete(note_id);
       }
     } catch (error) {
       if (!this.current()) return;
       const conflict = error instanceof TextConflict;
-      const status = conflict
-        ? "Conflict · Your edits are unsaved. Copy them before reloading."
-        : "Not saved · " + String(error);
-      this.update({ conflict, status });
-      if (!this.listeners.size) this.notify(new Error(status));
-      return;
+      // If the debounce fired while waiting for a lost reply, still send the newer text.
+      if (conflict || unchanged()) {
+        const status = conflict
+          ? "Conflict · Your edits are unsaved. Copy them before reloading."
+          : "Not saved · " + String(error);
+        this.update({ conflict, status });
+        if (!this.listeners.size) this.notify(new Error(status));
+        return;
+      }
     } finally {
       this.sending = false;
     }
@@ -149,7 +162,15 @@ class SaveQueue {
   };
 }
 
-export function Editor({ note, close }: { note: Note; close: () => void }) {
+export function Editor({
+  note,
+  close,
+  actionHost,
+}: {
+  note: Note;
+  close: () => void;
+  actionHost?: HTMLElement | null;
+}) {
   const client = useQueryClient();
   const current = useIsCurrent();
   const notify = useNotify();
@@ -225,8 +246,17 @@ export function Editor({ note, close }: { note: Note; close: () => void }) {
       area.current?.setSelectionRange(cursor, cursor);
     });
   }
+  const action = (
+    <button
+      className="primary-action"
+      disabled={!draft.title.trim() || (draft.dirty && draft.status === "Saving…")}
+      onClick={() => (draft.dirty ? void queue.flush() : close())}
+    >
+      {draft.dirty && draft.title.trim() && draft.status !== "Saving…" ? "Retry" : "Done"}
+    </button>
+  );
   return (
-    <div className="panel note-editor">
+    <div className="note-editor">
       <div className="note-row">
         <input
           aria-label="Note title"
@@ -239,24 +269,21 @@ export function Editor({ note, close }: { note: Note; close: () => void }) {
         {draft.conflict ? (
           <button
             onClick={() => {
-              queues.get(client)?.delete(note.id);
+              queue.discard();
               void client.invalidateQueries({ queryKey: noteKey(note.account_id, note.id) });
               close();
             }}
           >
             Discard edits &amp; reload
           </button>
+        ) : actionHost ? (
+          createPortal(action, actionHost)
         ) : (
-          <button
-            className="primary-action"
-            disabled={!draft.title.trim() || (draft.dirty && draft.status === "Saving…")}
-            onClick={() => (draft.dirty ? void queue.flush() : close())}
-          >
-            {draft.dirty && draft.title.trim() && draft.status !== "Saving…" ? "Retry" : "Done"}
-          </button>
+          action
         )}
       </div>
       <textarea
+        autoFocus
         aria-label="Note body"
         ref={area}
         rows={12}

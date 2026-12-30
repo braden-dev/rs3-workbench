@@ -219,6 +219,14 @@ def _plan_supports(sentence: str, plan: PlanFacts) -> bool:
     )
     if progress:
         return progress.groups() == (str(plan.done), str(plan.total))
+    completed = re.fullmatch(
+        r"you (?:have )?completed (\d+)(?: of |\s*/\s*)(\d+) steps?", text, re.IGNORECASE
+    )
+    if completed:
+        return completed.groups() == (str(plan.done), str(plan.total))
+    upcoming = re.fullmatch(r"next,? train ([a-z]+) to level (\d{1,3})", text, re.IGNORECASE)
+    if upcoming:
+        return (canonical_skill(upcoming[1]), int(upcoming[2])) == plan.next_level
     target = re.fullmatch(
         r"(?:your |train )?([a-z]+) (?:target(?: is|:)? |to )"
         r"(?:level (\d{1,3})|(\d{1,3}(?:,\d{3}){1,2}|\d{1,9}) xp)",

@@ -70,6 +70,7 @@ class PlanFacts:
     total: int
     levels: frozenset[tuple[str, int]]
     xp: frozenset[tuple[str, int]]
+    next_level: tuple[str, int] | None = None
 
 
 class EvidenceCard(BaseModel):

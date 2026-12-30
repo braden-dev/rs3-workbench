@@ -38,7 +38,7 @@ class Live:
     @cached_property
     def quests(self) -> dict[str, QuestSummary]:
         with self.knowledge.read() as db:
-            return quests_by_name(load_catalogue(db, self.ctx))
+            return quests_by_name(load_catalogue(db, self.ctx, separate_prerequisites=True))
 
     @cached_property
     def tracked(self) -> dict[str, tuple[int, int]]:

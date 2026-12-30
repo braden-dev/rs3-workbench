@@ -194,9 +194,13 @@ def register_notes(registry: ToolRegistry, workspace: Database, knowledge: Datab
                 ],
             )
             skills = [step for step in note.steps if step.kind == "skill"]
+            next_step = note.do_next
             card._plan = PlanFacts(
                 done=note.done_count,
                 total=note.total_count,
+                next_level=(next_step.target_key, next_step.target_level)
+                if next_step and next_step.kind == "skill" and next_step.target_level
+                else None,
                 levels=frozenset((s.target_key, s.target_level) for s in skills if s.target_level),
                 xp=frozenset((s.target_key, s.target_xp) for s in skills if s.target_xp),
             )

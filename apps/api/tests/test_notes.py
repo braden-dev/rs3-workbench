@@ -384,10 +384,25 @@ def test_ground_only_typed_plan_progress_and_targets(player, model):
     price = "Prayer potion costs 5 gp"
     skill = {"kind": "skill", "label": "Cook", "target_key": "Cooking", "target_level": 32}
     n = player.post(
-        "/notes", 201, title="Plan", body_md=reward, steps=[skill, TASK | {"label": price}]
+        "/notes",
+        201,
+        title="Next, train Prayer to level 32",
+        body_md=reward,
+        steps=[skill, TASK | {"label": price}, skill | {"target_level": 45}],
     )
-    good = ["You have 0 of 2 steps done", "Cooking target level 32", "Train Cooking to level 32"]
+    good = [
+        "You have 0 of 3 steps done",
+        "You have completed 0 of 3 steps",
+        "Cooking target level 32",
+        "Train Cooking to level 32",
+        "Next, train Cooking to level 32",
+    ]
     bad = [
+        "Next, train Prayer to level 32",
+        "Next, train Cooking to level 45",
+        "Next, train Cooking to level 32 for 5 gp",
+        "You have completed 1 of 3 steps",
+        "You have completed 0 of 2 steps",
         price,
         reward,
         "Prayer target level 32",

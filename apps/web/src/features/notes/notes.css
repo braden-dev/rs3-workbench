@@ -68,65 +68,396 @@
   flex: 1;
   min-width: 4rem;
 }
-.note-next {
-  background: color-mix(in srgb, var(--gold) 7%, var(--bg-surface));
-  border: 1px solid color-mix(in srgb, var(--gold) 40%, transparent);
-  border-radius: var(--radius);
-  padding: 0.7rem 1rem;
+.notes {
+  container: notes / inline-size;
 }
-.note-next strong,
-.note-picker button[aria-pressed="true"],
-.note-context {
+/* Dialogs otherwise shrink to the heading because their forms are size-contained. */
+form.notes {
+  width: min(26rem, 100vw - 3.5rem);
+}
+.note-actions {
+  gap: 0.4rem;
+}
+.note-options {
+  position: relative;
+}
+.note-options > button {
+  padding-inline: 0.55rem;
+}
+.note-options > .panel {
+  position: absolute;
+  z-index: 2;
+  inset: calc(100% + 0.3rem) 0 auto auto;
+  width: 10rem;
+  padding: 0.35rem;
+  gap: 0.15rem;
+  border-color: var(--line-strong);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 30%);
+}
+.note-options > .panel > button {
+  justify-self: stretch;
+  justify-content: start;
+  background: transparent;
+  border-color: transparent;
+}
+.note-options > .panel > button:last-child {
+  color: var(--rose);
+}
+.note-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: var(--gap);
+}
+.note-layout > .panel {
+  grid-template-columns: minmax(0, 1fr);
+}
+@container notes (min-width: 50rem) {
+  .note-layout.with-plan {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  }
+  .notes .note-switch {
+    display: none;
+  }
+}
+@container notes (width < 50rem) {
+  .with-plan[data-pane="notes"] .note-steps,
+  .with-plan[data-pane="steps"] .note-content {
+    display: none;
+  }
+}
+.note-content > header,
+.note-steps > header {
+  justify-content: space-between;
+}
+.note-content h2.note-flex {
+  flex-basis: auto;
+}
+.note-content > footer {
+  border-top: 1px solid var(--line);
+  padding-top: 0.75rem;
+  margin-top: 0.35rem;
+  font-size: 0.9rem;
+}
+.note-content > footer h3 {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.note-content .note-prompt {
+  width: 100%;
+  min-height: 8rem;
+  flex-direction: column;
+  border: 1px dashed var(--line-strong);
+  background: var(--bg-input);
   color: var(--gold);
 }
-.note-step {
-  border-bottom: 1px solid var(--line);
-  padding: 0.7rem 0;
-  gap: 0.8rem;
-}
-.note-step .quiet {
-  padding: 0.2rem 0.45rem;
-}
-.note-step input[type="checkbox"] {
-  width: 1.15rem;
-  height: 1.15rem;
-  accent-color: var(--emerald);
-}
-.note-step:has(:checked) :is(strong, .link) {
-  color: var(--emerald);
-}
-.note-step .note-flex {
-  flex-basis: 9rem;
-}
-.note-step .note-flex > small {
-  display: block;
-  margin: 0.2rem 0;
-}
-.note-add {
-  margin-top: 0.8rem;
-}
-.note-add input[type="number"] {
-  width: 8rem;
-}
 .note-body {
-  line-height: 1.75;
+  line-height: 1.68;
   overflow: auto;
+  padding: 0.2rem;
 }
 .note-body > * + * {
-  margin-top: 0.65rem;
+  margin-block: 0.7rem 0;
+}
+.note-body :is(h1, h2, h3) {
+  line-height: 1.35;
+}
+.note-body > * + :is(h1, h2, h3) {
+  margin-top: 1.15rem;
+}
+.note-body h1 {
+  font-size: 1.35rem;
+}
+.note-body h2 {
+  font-size: 1.15rem;
+}
+.note-body h3 {
+  font-size: 1rem;
+}
+.note-body :is(ul, ol) {
+  padding-inline-start: 1.4rem;
+  list-style: revert;
+}
+.note-body li + li {
+  margin-top: 0.22rem;
+}
+.note-body li::marker {
+  color: var(--gold);
+}
+.note-body blockquote {
+  margin-inline: 0;
+  padding-left: 0.85rem;
+  border-left: 3px solid var(--gold);
+  color: var(--muted);
 }
 .note-body pre,
 .note-diff pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.note-chip {
+.note-body pre {
+  padding: 0.6rem;
+  background: var(--bg-input);
+  border-radius: var(--radius-small);
+}
+.note-body .note-chip {
   padding: 0.05rem 0.4rem;
   min-height: 1.6rem;
   display: inline-flex;
   flex-wrap: wrap;
   color: var(--gold);
   vertical-align: baseline;
+  font-size: 0.92em;
+}
+.note-steps {
+  container: steps / inline-size;
+}
+.note-steps h2 small {
+  font-weight: 400;
+}
+.note-steps header progress {
+  width: 24%;
+}
+.note-next {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  background: color-mix(in srgb, var(--gold) 7%, var(--bg-surface));
+  border: 1px solid color-mix(in srgb, var(--gold) 40%, transparent);
+  border-radius: var(--radius-small);
+  padding: 0.5rem 0.7rem;
+}
+.note-next strong {
+  display: block;
+  font-size: 0.8rem;
+}
+.note-next strong,
+.note-picker button[aria-pressed="true"],
+.note-context {
+  color: var(--gold);
+}
+.note-next button,
+.note-step .note-extra {
+  flex: none;
+  font-size: 0.83rem;
+  padding: 0.2rem 0.48rem;
+  min-height: 1.95rem;
+}
+.note-step {
+  --status: var(--muted);
+  flex-wrap: nowrap;
+  border-bottom: 1px solid var(--line);
+  min-height: 3.3rem;
+  padding-block: 0.4rem;
+  gap: 0.45rem;
+  font-size: 0.93rem;
+  line-height: 1.34;
+}
+.note-step:is([data-status="completed"], [data-status="ready"]) {
+  --status: var(--emerald);
+}
+.note-step[data-status="in_progress"] {
+  --status: var(--gold);
+}
+.note-step[data-status="locked"] {
+  --status: var(--rose);
+}
+.note-mark,
+.note-step input[type="checkbox"] {
+  flex: none;
+  width: 1.1rem;
+  margin: 0;
+  text-align: center;
+  accent-color: var(--emerald);
+}
+.note-mark,
+.note-step .note-quest-meta,
+.note-step .note-locked {
+  color: var(--status);
+}
+.note-step-main {
+  flex: 1;
+  min-width: 0;
+}
+.note-step-title,
+.note-skill-meta,
+.note-controls {
+  display: flex;
+  align-items: center;
+}
+.note-step-title,
+.note-skill-meta {
+  gap: 0.4rem;
+}
+.note-step-title .link,
+.note-step-title .link:hover:not(:disabled) {
+  display: block;
+  color: var(--text);
+  font-weight: 600;
+  text-decoration: none;
+}
+.note-step-title .link:hover:not(:disabled) {
+  color: var(--gold);
+  text-decoration: underline;
+}
+.note-step-title .link,
+.note-locked > :first-child {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.note-kind {
+  color: var(--muted);
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  font-size: 0.7rem;
+  padding: 0.05rem 0.35rem;
+  border-radius: 1rem;
+  flex: none;
+}
+.note-kind[data-kind="skill"] {
+  color: var(--emerald);
+}
+.note-kind[data-kind="quest"] {
+  color: var(--indigo);
+}
+.note-kind[data-kind="item"] {
+  color: var(--gold);
+}
+.note-kind[data-kind="note"] {
+  color: #d7a6f2;
+}
+.note-kind[data-kind="wiki"] {
+  color: #98ceee;
+}
+.note-kind[data-kind="place"] {
+  color: #f3b390;
+}
+.note-step small,
+.note-step .note-locked {
+  font-size: 0.8rem;
+}
+.note-skill-meta {
+  flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
+}
+.note-skill-meta progress {
+  flex: 1 1 1rem;
+  max-width: 5rem;
+  min-width: 1rem;
+}
+.note-skill-meta span,
+.note-locked > :not(:first-child) {
+  flex: none;
+}
+.note-step .note-locked {
+  display: flex;
+  min-height: 0;
+  border: none;
+  background: transparent;
+  padding: 0;
+  gap: 0.25rem;
+}
+.note-reasons {
+  padding: 0.45rem 0 0.1rem 1rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+  list-style: disc;
+}
+.note-controls {
+  flex: none;
+  opacity: 0.35;
+  transition: opacity 150ms;
+}
+.note-step:is(:hover, :focus-within) .note-controls {
+  opacity: 1;
+}
+.note-controls .quiet {
+  width: 1.65rem;
+  min-height: 2rem;
+  padding: 0;
+  color: var(--text);
+  font-size: 1rem;
+}
+.note-controls .quiet:last-child:hover {
+  color: var(--rose);
+}
+@media (hover: none) {
+  .notes .note-step .note-controls {
+    opacity: 0.8;
+  }
+}
+.note-steps .note-completed {
+  width: 100%;
+  justify-content: start;
+  padding-inline: 0;
+  margin-top: 0.25rem;
+  font-size: 0.9rem;
+}
+.note-add {
+  gap: 0.4rem;
+  font-size: 0.86rem;
+}
+.note-add .note-flex {
+  flex-basis: 7rem;
+}
+.note-add input[type="number"] {
+  width: 7rem;
+}
+.note-add > :is(input, select, button) {
+  padding-inline-start: 0.5rem;
+}
+@container steps (width < 25rem) {
+  .note-step,
+  .note-step-title,
+  .note-skill-meta {
+    gap: 0.22rem;
+  }
+  .note-step .note-extra {
+    padding-inline: 0.3rem;
+    font-size: 0.76rem;
+  }
+  .note-step small {
+    font-size: 0.74rem;
+  }
+  .note-add .note-flex {
+    flex-basis: 5rem;
+  }
+  .note-step-title {
+    font-size: 0.84rem;
+  }
+  .note-step-title .link {
+    white-space: normal;
+  }
+  .note-step .skill-icon {
+    width: 1rem;
+    height: 1rem;
+  }
+}
+/* Let the XP line use the space beneath Set goal on a phone. */
+@container steps (width < 23rem) {
+  .note-step:has(.note-skill-meta) {
+    display: grid;
+    grid-template-columns: 1.1rem minmax(0, 1fr) auto auto;
+    row-gap: 0;
+    padding-block: 0.3rem;
+  }
+  .note-step:has(.note-skill-meta) .note-mark {
+    grid-area: 2 / 1;
+  }
+  .note-step-main:has(.note-skill-meta) {
+    display: contents;
+  }
+  .note-skill-meta {
+    grid-area: 2 / 2 / 3 / 4;
+  }
+  .note-step:has(.note-skill-meta) .note-extra {
+    min-height: 1.6rem;
+    padding-block: 0;
+  }
+  .note-step:has(.note-skill-meta) .note-controls {
+    grid-area: 1 / 4 / 3;
+  }
 }
 .note-editor textarea {
   width: 100%;
@@ -184,13 +515,6 @@
   .tabs .aside-toggle {
     max-width: 3.6rem;
     white-space: normal;
-  }
-  .note-step {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-  }
-  .note-step > .note-row {
-    grid-column: 2;
   }
 }
 @media (54rem <= width < 68rem) {

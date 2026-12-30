@@ -10,6 +10,11 @@ interface Release {
 
 export const releases: [Release, ...Release[]] = [
   {
+    version: "0.11.1",
+    Improved: "Read and edit notes beside your plan, or switch between Notes and Steps on smaller screens. Completed steps fold away, and you can expand locked quests to see what’s missing.",
+    Fixed: "Notes recognize saves that succeeded even if the reply was lost. Ask AI understands more ways to describe plan progress.",
+  },
+  {
     version: "0.11.0",
     Added: "Keep personal notes for each character. Turn a quest or milestone into a plan, link other notes with [[, and see what to do next as your stats change.",
     Improved: "Save quests, skills, items and Wiki pages to notes. Ask AI can read your plans and suggest edits for you to review, apply or undo.",

@@ -72,6 +72,7 @@ def judge(
     jagex_says: bool | None,
     needs: QuestRequirements | None,
     prerequisites: list[Requirement],
+    separate_prerequisites: bool = False,
 ) -> Verdict:
     """The most specific thing that is known to be in the way, or else what Jagex says.
 
@@ -90,7 +91,9 @@ def judge(
             if progress != "STARTED"
             else []
         )
-        if quests:
+        if separate_prerequisites:
+            missing.extend(f"Needs {quest}" for quest in quests)
+        elif quests:
             remaining = len(quests) - 3
             extra = (
                 f" + {remaining} more quest{'s' if remaining != 1 else ''}" if remaining > 0 else ""

@@ -5,9 +5,12 @@ import { api, data } from "../../api/client";
 import { useAccountParam, useAction } from "../../api/hooks";
 import { useNotify } from "../../state/toasts";
 import { useWorkspace } from "../../state/workspace";
+import { formatNumber } from "../../ui/format";
+import { SkillIcon } from "../skilling/Goals";
 import { useWiki } from "../wiki/WikiReader";
 import {
   useLibrary,
+  useOnLatest,
   useTargets,
   type Draft,
   type Link,
@@ -68,9 +71,9 @@ function detail(s: Link) {
   if (s.status !== "manual") pieces.push(s.status.replace("_", " "));
   if (s.guide_total) pieces.push(s.guide_done + "/" + s.guide_total + " guide steps");
   if (s.current_level != null) pieces.push("Level " + s.current_level);
-  if (s.remaining_xp != null) pieces.push(s.remaining_xp.toLocaleString() + " XP left");
+  if (s.remaining_xp != null) pieces.push(formatNumber(Math.round(s.remaining_xp)) + " XP left");
   if (s.percent != null) pieces.push(s.percent + "%");
-  return [...pieces, ...s.reasons].join(" · ");
+  return pieces.join(" · ");
 }
 
 interface MarkdownNode {
@@ -122,10 +125,15 @@ export function Body({ note }: { note: Pick<Note, "body_md" | "links"> }) {
           button: ({ value }) => {
             const t = note.links[Number(value)];
             if (!t) return null;
+            const summary = detail(t);
             return (
-              <button className="note-chip" title={detail(t)} onClick={() => open(t)}>
+              <button
+                className="note-chip"
+                title={[summary, ...t.reasons].join(" · ")}
+                onClick={() => open(t)}
+              >
                 {t.label}
-                {detail(t) && <small>{detail(t)}</small>}
+                {summary && <small>{summary}</small>}
               </button>
             );
           },
@@ -146,44 +154,50 @@ export function Body({ note }: { note: Pick<Note, "body_md" | "links"> }) {
   );
 }
 
-export function Steps({ note }: { note: Note }) {
+export function Steps({ note, dismiss }: { note: Note; dismiss: () => void }) {
   const query = useAccountParam();
   const open = useOpen();
   const notify = useNotify();
   const path = { note_id: note.id };
-  const expected_version = note.version;
+  const onLatest = useOnLatest();
   const change = useAction(
-    (action: { step: Step; op: "check" | "wish" | "delete" | "up" | "down" }) => {
-      const { step, op } = action;
-      const params = { path: { ...path, step_id: step.id }, query };
-      if (op === "delete")
+    (
+      action:
+        | { step: Step; op: "check" | "wish" | "delete" }
+        | { step: Step; op: "swap"; neighbor: Step },
+    ) =>
+      onLatest(note, (expected_version) => {
+        const { step, op } = action;
+        const params = { path: { ...path, step_id: step.id }, query };
+        if (op === "delete")
+          return data(
+            api.DELETE("/api/notes/{note_id}/steps/{step_id}", {
+              params: { ...params, query: { ...query, expected_version } },
+            }),
+          );
+        if (op === "swap") {
+          // Move one row in its visible group, keeping the other group's slots intact.
+          const step_ids = note.steps.map((s) =>
+            s.id === step.id ? action.neighbor.id : s.id === action.neighbor.id ? step.id : s.id,
+          );
+          return data(
+            api.PUT("/api/notes/{note_id}/steps/reorder", {
+              params: { query, path },
+              body: { step_ids, expected_version },
+            }),
+          );
+        }
         return data(
-          api.DELETE("/api/notes/{note_id}/steps/{step_id}", {
-            params: { ...params, query: { ...query, expected_version } },
+          api.PATCH("/api/notes/{note_id}/steps/{step_id}", {
+            params,
+            body: {
+              expected_version,
+              add_to_wishlist: op === "wish",
+              checked: op === "check" ? !step.checked : undefined,
+            },
           }),
         );
-      if (op === "up" || op === "down") {
-        const step_ids = note.steps.map((s) => s.id);
-        step_ids.splice(step.position, 1);
-        step_ids.splice(step.position + (op === "up" ? -1 : 1), 0, step.id);
-        return data(
-          api.PUT("/api/notes/{note_id}/steps/reorder", {
-            params: { query, path },
-            body: { step_ids, expected_version },
-          }),
-        );
-      }
-      return data(
-        api.PATCH("/api/notes/{note_id}/steps/{step_id}", {
-          params,
-          body: {
-            expected_version,
-            add_to_wishlist: op === "wish",
-            checked: op === "check" ? !step.checked : undefined,
-          },
-        }),
-      );
-    },
+      }),
   );
   const goal = useAction(
     (s: Step) =>
@@ -199,15 +213,109 @@ export function Steps({ note }: { note: Note }) {
       ),
     { onSuccess: () => notify("Skill goal saved") },
   );
+  const [expanded, setExpanded] = useState(false);
+  const remaining = note.steps.filter((step) => step.status !== "completed");
+  const completed = note.steps.filter((step) => step.status === "completed");
   const next = note.do_next;
   const busy = change.isPending;
-  return (
-    <>
-      {next && (
-        <div className="note-row note-next">
-          <strong>Do next</strong>
-          <span className="note-flex">{next.label}</span>
+
+  function row(step: Step, index: number, group: Step[]) {
+    const done = step.status === "completed";
+    return (
+      <div className="note-step" key={step.id} data-status={step.status}>
+        {step.manual ? (
+          <input
+            type="checkbox"
+            aria-label={step.label}
+            checked={done}
+            disabled={busy}
+            onChange={() => change.mutate({ step, op: "check" })}
+          />
+        ) : (
+          <span className="note-mark" aria-hidden="true">
+            {marks[step.status]}
+          </span>
+        )}
+        {step.kind === "skill" && <SkillIcon skill={step.target_key} />}
+        <div className="note-step-main">
+          <div className="note-step-title">
+            {step.kind === "text" ? (
+              <strong>{step.label}</strong>
+            ) : (
+              <button className="link" title={step.label} onClick={() => open(step)}>
+                {step.label}
+              </button>
+            )}
+            <span className="note-kind" data-kind={step.kind}>
+              {kinds[step.kind]}
+            </span>
+          </div>
+          <StepMeta step={step} />
+        </div>
+        {step.kind === "item" && !step.wishlist_item_id && (
           <button
+            className="note-extra"
+            disabled={busy}
+            onClick={() => change.mutate({ step, op: "wish" })}
+          >
+            + Wishlist
+          </button>
+        )}
+        {step.kind === "skill" && !done && (
+          <button
+            className="note-extra"
+            disabled={goal.isPending}
+            onClick={() => goal.mutate(step)}
+          >
+            Set goal
+          </button>
+        )}
+        <div className="note-controls">
+          {(["up", "down", "delete"] as const).map((op) => {
+            const neighbor = group[index + (op === "up" ? -1 : 1)];
+            return (
+              <button
+                key={op}
+                className="quiet"
+                aria-label={(op === "delete" ? "Delete " : "Move " + op + " ") + step.label}
+                disabled={busy || (op !== "delete" && !neighbor)}
+                onClick={() =>
+                  change.mutate(
+                    op === "delete" ? { step, op } : { step, op: "swap", neighbor: neighbor! },
+                  )
+                }
+              >
+                {{ up: "↑", down: "↓", delete: "×" }[op]}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <section className="panel note-steps" aria-label="Plan steps">
+      <header className="note-row">
+        <h2>
+          Plan steps <small>· {remaining.length} remaining</small>
+        </h2>
+        {note.steps.length ? (
+          <progress aria-label="Plan progress" value={completed.length} max={note.steps.length} />
+        ) : (
+          <button className="quiet" onClick={dismiss}>
+            Cancel
+          </button>
+        )}
+      </header>
+      {next && (
+        <div className="note-next">
+          <span>
+            <strong>Do next</strong>
+            {next.label}
+          </span>
+          <button
+            className="primary-action"
             disabled={busy}
             onClick={() =>
               next.kind === "text" ? change.mutate({ step: next, op: "check" }) : open(next)
@@ -217,73 +325,103 @@ export function Steps({ note }: { note: Note }) {
           </button>
         </div>
       )}
-      <section className="panel note-steps">
-        <h2>Steps</h2>
-        {note.steps.map((step) => (
-          <div className="note-step" key={step.id}>
-            <input
-              type="checkbox"
-              aria-label={step.label}
-              checked={step.status === "completed"}
-              disabled={busy || !step.manual}
-              onChange={() => change.mutate({ step, op: "check" })}
-            />
-            <div className="note-flex">
-              <div className="note-row">
-                {step.kind === "text" ? (
-                  <strong>{step.label}</strong>
-                ) : (
-                  <button className="link" onClick={() => open(step)}>
-                    {step.label}
-                  </button>
-                )}
-                <small>
-                  {kinds[step.kind]}
-                  {step.wishlist_item_id ? " · Wishlist" : ""}
-                </small>
-              </div>
-              {detail(step) && <small>{detail(step)}</small>}
-              <div className="note-row">
-                {step.kind !== "text" && (
-                  <button className="quiet" onClick={() => open(step)}>
-                    {actions[step.kind]}
-                  </button>
-                )}
-                {step.kind === "item" && !step.wishlist_item_id && (
-                  <button disabled={busy} onClick={() => change.mutate({ step, op: "wish" })}>
-                    + Wishlist
-                  </button>
-                )}
-                {step.kind === "skill" && (
-                  <button disabled={goal.isPending} onClick={() => goal.mutate(step)}>
-                    Set skill goal
-                  </button>
-                )}
-              </div>
-            </div>
-            <div className="note-row">
-              {(["up", "down", "delete"] as const).map((op) => (
-                <button
-                  key={op}
-                  className="quiet"
-                  aria-label={(op === "delete" ? "Delete " : "Move " + op + " ") + step.label}
-                  disabled={
-                    busy ||
-                    (op === "up" && !step.position) ||
-                    (op === "down" && step.position === note.total_count - 1)
-                  }
-                  onClick={() => change.mutate({ step, op })}
-                >
-                  {{ up: "↑", down: "↓", delete: "×" }[op]}
-                </button>
-              ))}
-            </div>
-          </div>
-        ))}
-        <StepForm note={note} />
-      </section>
-    </>
+      <div>
+        {remaining.map(row)}
+        {!!completed.length && (
+          <>
+            <button
+              className="quiet note-completed"
+              aria-expanded={expanded}
+              onClick={() => setExpanded(!expanded)}
+            >
+              <span aria-hidden="true">{expanded ? "▾" : "▸"}</span> Completed ({completed.length})
+            </button>
+            {expanded && completed.map(row)}
+          </>
+        )}
+      </div>
+      <StepForm note={note} />
+    </section>
   );
+}
+
+const marks = {
+  completed: "✓",
+  in_progress: "◐",
+  ready: "●",
+  locked: "✕",
+  unknown: "?",
+  manual: "",
+};
+
+function compactXp(xp: number) {
+  if (xp >= 999_500) return Number((xp / 1_000_000).toFixed(2)) + "M";
+  if (xp >= 100_000) return Math.round(xp / 1000) + "k";
+  return formatNumber(xp);
+}
+
+function StepMeta({ step }: { step: Step }) {
+  const [expanded, setExpanded] = useState(false);
+  const { status, reasons, current_level, remaining_xp, guide_total, guide_done } = step;
+  if (status === "completed") {
+    return (
+      <small>
+        {current_level != null ? "Level " + current_level + " · Complete" : "Completed"}
+      </small>
+    );
+  }
+  if (status === "unknown") return <small>Progress unknown</small>;
+  if (step.kind === "skill") {
+    const xp = Math.round(remaining_xp ?? 0);
+    return (
+      <small className="note-skill-meta">
+        <span>
+          Lvl {current_level}
+          {step.target_level && " / " + step.target_level}
+        </span>
+        {step.percent != null && (
+          <progress aria-label={step.target_key + " progress"} value={step.percent} max={100} />
+        )}
+        <span title={formatNumber(xp) + " XP left"}>{compactXp(xp)} XP left</span>
+      </small>
+    );
+  }
+  if (status === "locked" && reasons.length) {
+    const first = reasons
+      .slice(0, 2)
+      .map((reason) => reason.replace(/ \(have \d+\)$/, "").replace(/^Needs /, ""));
+    return (
+      <>
+        <button
+          className="note-locked"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+          title={reasons.join("\n")}
+        >
+          <span>Locked · {first.join(", ")}</span>
+          {reasons.length > 2 && !expanded && <span>+{reasons.length - 2} more</span>}
+          <span aria-hidden="true">{expanded ? "▴" : "▾"}</span>
+        </button>
+        {expanded && (
+          <ul className="note-reasons">
+            {reasons.map((r, i) => (
+              <li key={i}>{r}</li>
+            ))}
+          </ul>
+        )}
+      </>
+    );
+  }
+  if (step.kind === "quest")
+    return (
+      <small className="note-quest-meta">
+        {status === "ready" ? "Ready to start" : status === "locked" ? "Locked" : "In progress"}
+        {!!guide_total && " · " + guide_done + "/" + guide_total + " guide steps"}
+      </small>
+    );
+  if (step.wishlist_item_id) return <small>On wishlist</small>;
+  if (step.percent != null) return <small>{Math.round(step.percent)}% complete</small>;
+  return null;
 }
 
 function StepForm({ note }: { note: Note }) {
@@ -294,13 +432,19 @@ function StepForm({ note }: { note: Note }) {
   const [value, setValue] = useState("1");
   const notes = useLibrary("", kind === "note");
   const local = useTargets(text, !["note", "text", "wiki"].includes(kind));
+  const onLatest = useOnLatest();
   const add = useAction(
     (body: Draft) =>
-      data(
-        api.POST("/api/notes/{note_id}/steps", {
-          params: { query, path: { note_id: note.id } },
-          body: { ...body, expected_version: note.version },
-        }),
+      onLatest(
+        note,
+        (expected_version) =>
+          data(
+            api.POST("/api/notes/{note_id}/steps", {
+              params: { query, path: { note_id: note.id } },
+              body: { ...body, expected_version },
+            }),
+          ),
+        true,
       ),
     { onSuccess: () => setText("") },
   );
@@ -362,7 +506,7 @@ function StepForm({ note }: { note: Note }) {
       ) : (
         <input
           aria-label="Step name"
-          placeholder={kind === "text" ? "What needs doing?" : kinds[kind] + " name"}
+          placeholder={kinds[kind] + " name"}
           className="note-flex"
           required
           maxLength={kind === "text" ? 500 : 200}
@@ -402,7 +546,7 @@ function StepForm({ note }: { note: Note }) {
         </>
       )}
       <button className="primary-action" disabled={!name || add.isPending}>
-        Add step
+        + Add step
       </button>
     </form>
   );

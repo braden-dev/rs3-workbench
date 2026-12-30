@@ -143,6 +143,14 @@ def test_each_view_names_the_same_blocker(
     reasons = quests["Plague's End"]["locked_reasons"]
     assert "Needs Within the Light, Catapult Construction, Making History + 1 more quest" in reasons
     assert "Needs 75 Mining (have 60)" in reasons
+    step = {"kind": "quest", "target_key": "Plague's End", "label": "Unlock Prifddinas"}
+    plan = player.post("/notes", 201, title="Prifddinas", steps=[step])
+    assert plan["steps"][0]["reasons"][-4:] == [
+        "Needs Within the Light",
+        "Needs Catapult Construction",
+        "Needs Making History",
+        "Needs Extra",
+    ]
     rewards = player.get("/skilling/Attack")["quest_xp"]["close_to_unlock"]
     assert next(q for q in rewards if q["quest"] == "Biohazard")["missing_requirements"] == [
         "Needs Plague City"
